@@ -356,6 +356,22 @@ button { touch-action: manipulation; }
 .ps-founder-figs div:last-child { border-bottom: 1px solid var(--ps-line); }
 .ps-founder-figs dt { color: var(--ps-muted); font-size: 15px; }
 .ps-founder-figs dd { margin: 0; color: var(--ps-navy); font-size: 30px; font-weight: 500; letter-spacing: -0.02em; font-variant-numeric: tabular-nums lining-nums; }
+/* PSV2-10 the close, the page's #book: one large heading, the offer said once, the button and the phone. Every word is the homepage's. */
+.ps-cta-sec { padding: 112px 0 120px; }
+.ps-cta { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 56px; align-items: end; }
+.ps-cta-h2 { margin: 0; color: var(--ps-navy); font-size: var(--ps-fs-display); font-weight: 500; line-height: 1.04; letter-spacing: -0.035em; }
+.ps-cta-h2 em { color: var(--ps-gold-text); font-style: normal; }
+.ps-cta-line { margin: 0; color: var(--ps-ink); font-size: var(--ps-fs-lead); line-height: 1.6; }
+.ps-cta-line strong { font-weight: 600; }
+.ps-cta-offer { margin: 14px 0 0; color: var(--ps-muted); font-size: var(--ps-fs-body); line-height: 1.6; }
+.ps-cta-list { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 22px 0 0; padding: 16px 0 0; border-top: 1px solid var(--ps-line); list-style: none; }
+.ps-cta-list li { display: inline-flex; align-items: center; gap: 8px; color: var(--ps-ink); font-size: 15px; font-weight: 500; }
+.ps-cta-mark { color: var(--ps-teal); font-weight: 700; }
+.ps-cta-cap .ps-cta-mark { color: var(--ps-gold-text); font-size: 12px; }
+.ps-cta-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; margin-top: 28px; }
+.ps-cta-btn { min-height: 54px; padding: 0 30px; font-size: 16px; }
+.ps-cta-tel { display: inline-flex; align-items: center; min-height: 44px; color: var(--ps-navy); font-size: 16px; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.ps-cta-tel:hover { color: var(--ps-teal); }
 @media (max-width: 900px) {
   .ps-hero { padding: 48px 0 64px; }
   .ps-hero-in { grid-template-columns: minmax(0, 1fr); gap: 44px; }
@@ -374,6 +390,8 @@ button { touch-action: manipulation; }
   .ps-sec-cards { grid-template-columns: minmax(0, 1fr); }
   .ps-founder-sec { padding: 64px 0; }
   .ps-founder { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .ps-cta-sec { padding: 80px 0 88px; }
+  .ps-cta { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .ps-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 20px; }
 }
 @media (max-width: 768px) {
@@ -435,6 +453,8 @@ button { touch-action: manipulation; }
   .ps-secure-sec { padding: 48px 0 64px; }
   .ps-founder-sec { padding: 48px 0; }
   .ps-founder-quote blockquote { font-size: 20px; }
+  .ps-cta-sec { padding: 56px 0 64px; }
+  .ps-cta-btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -911,6 +931,25 @@ button { touch-action: manipulation; }
         <div><dt>Hours logged</dt><dd>1,200+</dd></div>
         <div><dt>Admin staff</dt><dd>$0</dd></div>
       </dl>
+    </div>
+  </div>
+</section>
+<section class="ps-cta-sec" id="book" aria-labelledby="bookTitle">
+  <div class="ps-wrap ps-cta">
+    <h2 class="ps-cta-h2" id="bookTitle">Stop running your agency like it's <em>1998</em></h2>
+    <div class="ps-cta-body">
+      <p class="ps-cta-line">Book a 20-minute call. We'll show you the exact system we install, what it would look like inside your agency, and what we'd charge to build it for you. <strong>No pressure. No obligation. No demo wizardry.</strong></p>
+      <p class="ps-cta-offer">We build first. You pay after. Live in 7 days or you owe us nothing. That's the whole offer.</p>
+      <ul class="ps-cta-list">
+        <li><span class="ps-cta-mark" aria-hidden="true">✓</span>Build first</li>
+        <li><span class="ps-cta-mark" aria-hidden="true">✓</span>Pay after</li>
+        <li><span class="ps-cta-mark" aria-hidden="true">✓</span>Live in 7 days</li>
+        <li class="ps-cta-cap"><span class="ps-cta-mark" aria-hidden="true">●</span>3 agencies at a time</li>
+      </ul>
+      <div class="ps-cta-btns">
+        <a class="ps-btn ps-btn-gold ps-cta-btn" href="#book" data-ps-book>Build My Systems Today</a>
+        <a class="ps-cta-tel" href="tel:+16473828047">Call (647) 382 8047</a>
+      </div>
     </div>
   </div>
 </section>
