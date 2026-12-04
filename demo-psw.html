@@ -83,30 +83,41 @@
   try { if (window.Notification) { Object.defineProperty(Notification, 'permission', { get: function () { return 'denied'; } }); Notification.requestPermission = function () { return Promise.resolve('denied'); }; } } catch (e) { }
   try { Object.defineProperty(window, 'PublicKeyCredential', { value: undefined, configurable: true }); } catch (e) { }
 }());
-
-/* SECTION 2. The fake database and the routes the PSW app reads when it opens. Every person, phone and address here
+/* DATA. The fake database every portal shares, its helpers, and the routes every portal calls. Every person, phone and address here
    is invented (555 numbers; the demo agency's own sample client). Shapes follow the answers recorded from the demo
    agency on 2026-12-03 and the server's code (server.js 0505b4f4). Words written for the demo are marked CLAUDE. */
 (function () {
   'use strict';
   var PX = window.PXDemo, R = PX.route;
   var TZ = 'America/Toronto';
+  function torontoDate(d) { return (d || new Date()).toLocaleDateString('en-CA', { timeZone: TZ }); }
+  function torontoHM(d) { return (d || new Date()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ }); }
+  function hmToMin(hm) { if (!hm) return null; var p = String(hm).split(':'); var h = +p[0], m = +p[1]; return isNaN(h) || isNaN(m) ? null : h * 60 + m; }
+  PX.torontoDate = torontoDate; PX.torontoHM = torontoHM; PX.hmToMin = hmToMin;
   function dstr(d) { return d.toLocaleDateString('en-CA', { timeZone: TZ }); }
   function addDays(ds, n) { var d = new Date(ds + 'T12:00:00'); d.setDate(d.getDate() + n); return dstr(d); }
   function uuid() { return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, function () { return (Math.random() * 16 | 0).toString(16); }); }
   var TODAY = dstr(new Date());
-  var PIN = 'DEMO';   // known only to this fake server; never a real PIN
 
+  var HQ_PSW_NULLS = ['hourly_rate', 'psw_code', 'probation_end', 'availability', 'availability_days', 'availability_shifts', 'availability_note', 'availability_until', 'nacc_number', 'nacc_expiry', 'hscpoa_number', 'hscpoa_status', 'vsc_date', 'vsc_expiry', 'tb_test_date', 'covid_vax_status', 'address', 'emergency_contact', 'nacc_cert_url', 'vsc_url'];
+  var HQ_CLIENT_NULLS = ['emergency_contact_1_relation', 'emergency_contact_2_relation', 'consent_version', 'referral_source', 'physician_name', 'physician_phone', 'allergies', 'dnr_status', 'poa_name', 'poa_phone', 'home_access_instructions', 'insurance_provider', 'insurance_policy', 'service_agreement_url', 'assessment_date', 'reassessment_due', 'client_photo_url'];
+  function fill(o, keys) { keys.forEach(function (k) { if (!(k in o)) o[k] = null; }); return o; }
   var db = PX.db = {
     agency: { agency_name: 'Demo Home Care', brand_primary: '#3d7a8a', brand_accent: '#c8a96e', logo_url: null,
               owner_name: 'Demo Office', owner_phone: '905 555 0188' },   // CLAUDE: owner name (recorded value was a real name)
     psws: [
-      { full_name: 'Amara Osei', status: 'active', psw_rate: 21.5, start_date: '2025-04-07',
+      fill({ id: 'a1d0c9e2-5b3f-4e71-8c2a-0f9e8d7c6b01', full_name: 'Amara Osei', email: 'amara.osei@demohomecare.test', phone: '905 555 0121', status: 'active', psw_rate: 21.5, start_date: '2025-04-07', created_at: '2025-04-01T13:00:00.000+00:00',
         psw_cert_url: 'demo/psw-cert.pdf', psw_cert_expiry: null, police_check_url: 'demo/police-check.pdf', police_check_expiry: null,
         cpr_cert_url: 'demo/cpr.pdf', cpr_cert_expiry: addDays(TODAY, 240), first_aid_url: 'demo/first-aid.pdf', first_aid_expiry: addDays(TODAY, 24),
-        employment_agreement_url: 'demo/employment-agreement.pdf', employment_agreement_signed_at: '2025-04-02T15:10:00.000+00:00' },
-      { full_name: 'Xavier Boateng', status: 'active', psw_rate: 21.5 },
-      { full_name: 'Yolanda Ferreira', status: 'active', psw_rate: 22 }
+        employment_agreement_url: 'demo/employment-agreement.pdf', employment_agreement_signed_at: '2025-04-02T15:10:00.000+00:00' }, HQ_PSW_NULLS),
+      fill({ id: 'b2e1d0f3-6c4a-4f82-9d3b-1a0f9e8d7c02', full_name: 'Xavier Boateng', email: 'xavier.boateng@demohomecare.test', phone: '905 555 0132', status: 'active', psw_rate: 21.5, start_date: '2025-06-16', created_at: '2025-06-10T13:00:00.000+00:00',
+        psw_cert_url: 'demo/psw-cert-x.pdf', psw_cert_expiry: null, police_check_url: 'demo/police-check-x.pdf', police_check_expiry: null,
+        cpr_cert_url: 'demo/cpr-x.pdf', cpr_cert_expiry: addDays(TODAY, 300), first_aid_url: 'demo/first-aid-x.pdf', first_aid_expiry: addDays(TODAY, 300),
+        employment_agreement_url: 'demo/employment-agreement-x.pdf', employment_agreement_signed_at: '2025-06-11T15:00:00.000+00:00' }, HQ_PSW_NULLS),
+      fill({ id: 'c3f2e1a4-7d5b-4a93-8e4c-2b1a0f9e8d03', full_name: 'Yolanda Ferreira', email: 'yolanda.ferreira@demohomecare.test', phone: '905 555 0143', status: 'active', psw_rate: 22, start_date: '2025-09-02', created_at: '2025-08-28T13:00:00.000+00:00',
+        psw_cert_url: 'demo/psw-cert-y.pdf', psw_cert_expiry: null, police_check_url: 'demo/police-check-y.pdf', police_check_expiry: null,
+        cpr_cert_url: 'demo/cpr-y.pdf', cpr_cert_expiry: addDays(TODAY, 190), first_aid_url: 'demo/first-aid-y.pdf', first_aid_expiry: addDays(TODAY, 190),
+        employment_agreement_url: 'demo/employment-agreement-y.pdf', employment_agreement_signed_at: '2025-08-29T15:00:00.000+00:00' }, HQ_PSW_NULLS)
     ],
     clients: [
       { first_name: 'Isolde', last_name: 'Varga', email: null, address: '48 Wrenhaven Lane', lat: 43.589, lng: -79.6441,
@@ -124,29 +135,81 @@
         hours_per_week: 32, start_date: null,
         daily_routine: 'Greet Isolde and check the side gate is closed before entering.\nAssist with shower using the gait belt.\nPrepare a low sodium lunch.\nShort walk after lunch if the weather allows.',   // CLAUDE: after the first line
         preferences: 'Prefers morning visits. Likes the radio on low. Dislikes being rushed during transfers.',
-        assigned_psw: 'Amara Osei' }
+        assigned_psw: 'Amara Osei', id: '0b7e3a52-1c4d-4f6e-9a21-5d8c7e2f1a01', client_rate: 38, psw_rate: 21.5, phone: null,
+        family_email: 'petra.halloran@demohomecare.test', start_date: '2025-04-07', created_at: '2025-04-02T14:00:00.000+00:00',
+        consent_given: true, consent_date: '2025-04-02', allergies: 'Penicillin', dnr_status: 'Full code', physician_name: 'Dr. Ansel Brooke', physician_phone: '905 555 0110' },   // CLAUDE: rates, physician
+      // CLAUDE: two more invented clients so HQ has an agency to show (names, addresses, care details all invented).
+      { id: '1c8f4b63-2d5e-4a7f-8b32-6e9d8f3a2b02', first_name: 'Rupert', last_name: 'Lindqvist', email: null, phone: null, address: '9 Fernhollow Crescent', lat: 43.5953, lng: -79.6312,
+        portal_slug: 'rupert-lindqvist-pq7m', status: 'active', requires_two_psw: false, two_psw_reason: null,
+        mobility_level: 'Independent with a cane', cognitive_status: 'Mild memory loss', care_type: 'Companionship', date_of_birth: '1939-07-22',
+        care_notes: 'Retired engineer, lives with his daughter who works days. Enjoys crosswords and a walk to the park bench.',
+        care_directives: 'Remind about lunch and evening medication. Keep the stove off when leaving.',
+        medications: 'Donepezil 5mg at bedtime, Multivitamin every morning', dnr: false,
+        family_contact_name: 'Ingrid Lindqvist', family_phone: '905 555 0173', family_email: 'ingrid.lindqvist@demohomecare.test',
+        emergency_contact_1_name: 'Ingrid Lindqvist', emergency_contact_1_phone: '905 555 0173', emergency_contact_2_name: null, emergency_contact_2_phone: null,
+        summary: 'Companionship and light support three mornings a week while his daughter is at work.',
+        goals: 'Stay active and social. Keep a steady daily routine. Take medication on time.',
+        hours_per_week: 12, start_date: '2025-06-16', daily_routine: 'Greet Rupert and check the stove is off.\nCrossword or a card game.\nWalk to the park bench if the weather allows.\nLunch and a medication reminder.',
+        preferences: 'Likes to talk about bridges and trains. Prefers tea to coffee.', assigned_psw: 'Xavier Boateng',
+        client_rate: 38, psw_rate: 21.5, created_at: '2025-06-10T14:00:00.000+00:00', consent_given: true, consent_date: '2025-06-10' },
+      { id: '2d9a5c74-3e6f-4b8a-9c43-7fae9a4b3c03', first_name: 'Marguerite', last_name: 'Sato', email: null, phone: null, address: '230 Quillfeather Road', lat: 43.5826, lng: -79.6538,
+        portal_slug: 'marguerite-sato-r4wd', status: 'active', requires_two_psw: false, two_psw_reason: null,
+        mobility_level: 'Uses a wheelchair', cognitive_status: 'Alert and oriented', care_type: 'Personal Support', date_of_birth: '1951-11-03',
+        care_notes: 'Former librarian. Uses a wheelchair since a stroke last year. Very independent and likes to direct her own care.',
+        care_directives: 'Two step transfer with the transfer board. Check skin on heels at each evening visit.',
+        medications: 'Metformin 500mg with dinner, Lisinopril 10mg every morning', dnr: false,
+        family_contact_name: 'Kenji Sato', family_phone: '905 555 0185', family_email: 'kenji.sato@demohomecare.test',
+        emergency_contact_1_name: 'Kenji Sato', emergency_contact_1_phone: '905 555 0185', emergency_contact_2_name: null, emergency_contact_2_phone: null,
+        summary: 'Evening personal support every day: dinner, transfers, evening routine and skin checks.',
+        goals: 'Stay safely at home. Keep her skin healthy. Keep blood sugar steady.',
+        hours_per_week: 21, start_date: '2025-09-02', daily_routine: 'Greet Marguerite and ask how her day went.\nPrepare dinner with her.\nEvening routine and skin check on the heels.\nTransfer to bed with the transfer board.',
+        preferences: 'Likes jazz on the radio. Wants to choose her own clothes.', assigned_psw: 'Yolanda Ferreira',
+        client_rate: 38, psw_rate: 22, created_at: '2025-08-28T14:00:00.000+00:00', consent_given: true, consent_date: '2025-08-28' }
     ],
     bookings: [], visits: [], notes: [], incidents: [], offers: []
   };
-
-  // Past visits: Isolde's plan is four days a week, 08:00 to 16:00 (Mon, Tue, Thu, Fri), the last three weeks.
+  db.clients.forEach(function (c) { fill(c, HQ_CLIENT_NULLS); });
+  // Each client's care schedule (days 0 Sunday to 6 Saturday, start time, minutes). CLAUDE: Rupert's and Marguerite's.
+  db.plans = [
+    { client: 'Isolde Varga', psw: 'Amara Osei', days: [1, 2, 4, 5], time: '08:00', minutes: 480 },
+    { client: 'Rupert Lindqvist', psw: 'Xavier Boateng', days: [1, 3, 5], time: '09:00', minutes: 240 },
+    { client: 'Marguerite Sato', psw: 'Yolanda Ferreira', days: [0, 1, 2, 3, 4, 5, 6], time: '17:00', minutes: 180 }
+  ];
+  function hm(min) { return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); }
+  function clientByName(n) { return db.clients.filter(function (c) { return (c.first_name + ' ' + c.last_name) === n; })[0]; }
+  // The visit row as the HQ recording lists it: every field, with nulls where the demo has nothing to say.
+  var VISIT_NULLS = ['original_time_in', 'original_time_out', 'entry_type', 'manual_entry_reason', 'task_photos', 'voice_note_url', 'incident_notes', 'incident_report_url', 'not_home_at', 'not_home_note',
+    'satisfaction_rating', 'satisfaction_comment', 'checkout_distance_m', 'checkout_geofence_status', 'geofence_override_reason', 'geofence_override_by', 'checkout_override_reason', 'eta', 'travel_distance_m', 'travel_duration_s',
+    'arrival_variance_min', 'variance_reason', 'agreed_time', 'agreed_with', 'agreed_method', 'agreed_by', 'agreed_note', 'hq_edited_by', 'hq_edited_at', 'hq_notes', 'psw_observations', 'verified_by', 'verified_at', 'joint_visit_id', 'booking_id', 'agreement_id', 'shift_type'];
+  PX.visitRow = function (o) { var v = { id: uuid(), operator_id: 'demo-op', manual_hours_override: null, incident_reported: false, incident_resolved: false, not_home_resolved: false, sub_8_min: false, hq_edited: false, verified: false };
+    for (var k in o) v[k] = o[k]; return fill(v, VISIT_NULLS); };
+  PX.bookingRow = function (o) { var b = { id: uuid(), operator_id: 'demo-op', client_email: null, client_phone: null, time_in: null, time_out: null, booking_type: 'regular', status: 'scheduled', status_reason: null,
+      recurring: true, series_id: null, joint_booking_id: null, notes: null, cancelled_by: null, cancellation_reason: null, cancelled_at: null, deleted_at: null, agreement_id: null, engagement_id: null, shift_type: null };
+    for (var k in o) b[k] = o[k]; return b; };
+  // Past visits: the last three weeks of every client's schedule, each in at 2 minutes past and out a minute after.
   (function seedVisits() {
-    for (var back = 21; back >= 1; back--) {
-      var ds = addDays(TODAY, -back), wd = new Date(ds + 'T12:00:00').getDay();
-      if ([1, 2, 4, 5].indexOf(wd) < 0) continue;
-      db.visits.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Amara Osei', client_name: 'Isolde Varga', visit_date: ds,
-        time_in: '08:02:00', time_out: '16:01:00', hours_worked: 7.98, manual_hours_override: null, status: 'completed',
-        visit_notes: null, geofence_status: 'inside',
-        visit_summary: 'Amara Osei supported Isolde Varga from 08:02 to 16:01: shower with the gait belt, low sodium lunch, and a short walk. Isolde was in good spirits.' });   // CLAUDE
-    }
+    db.plans.forEach(function (pl) {
+      var c = clientByName(pl.client), first = pl.psw.split(' ')[0], start = hmToMin(pl.time);
+      for (var back = 21; back >= 1; back--) {
+        var ds = addDays(TODAY, -back), wd = new Date(ds + 'T12:00:00').getDay(); if (pl.days.indexOf(wd) < 0) continue;
+        var tin = hm(start + 2), tout = hm(start + pl.minutes + 1), hrs = Math.round((pl.minutes - 1) / 60 * 100) / 100;
+        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', hours_worked: hrs, status: 'completed', visit_stage: 'complete',
+          checkin_time: ds + 'T' + tin + ':00', created_at: ds + 'T' + tin + ':00.000-05:00', updated_at: ds + 'T' + tout + ':00.000-05:00', visit_notes: null, geofence_status: 'pass', checkin_distance_m: 6, checkin_lat: c.lat, checkin_lng: c.lng,
+          tasks_completed: ['Personal care', 'Meal prepared', 'Medication reminder'], client_mood: 'Good',
+          visit_summary: pl.psw + ' supported ' + pl.client + ' from ' + tin + ' to ' + tout + '. ' + first + ' noted a good visit with no concerns.' }));   // CLAUDE: summary
+      }
+    });
   }());
-  // Messages in the server's own formats (as recorded), dated from the seed.
+  // Messages in the server's own formats (as recorded). The office writes as sender 'lance', the code the server
+  // uses for the office (B65); the PSW app's unread badge counts only that sender. It is never shown on screen.
   (function seedNotes() {
-    var first = db.visits.length ? db.visits[0].visit_date : TODAY;
-    db.notes.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Amara Osei', sender: 'Demo Office', direction: 'hq_to_psw', read: true, sender_type: 'office',
+    var first = db.visits.length ? db.visits.filter(function (v) { return v.psw_name === 'Amara Osei'; })[0].visit_date : TODAY;
+    db.notes.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Amara Osei', sender: 'lance', direction: 'hq_to_psw', read: true, sender_type: 'office',
       message: 'New shift assigned: Isolde Varga on ' + first + ' at 08:00. Check your portal for details.', created_at: addDays(first, -2) + 'T14:00:00.000+00:00' });
-    db.notes.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Amara Osei', sender: 'Demo Office', direction: 'hq_to_psw', read: false, sender_type: 'office',
-      message: 'Reminder: Isolde’s family asked that the side gate stay closed for the dog.', created_at: addDays(TODAY, -1) + 'T21:15:00.000+00:00' });   // CLAUDE
+    db.notes.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Amara Osei', sender: 'lance', direction: 'hq_to_psw', read: false, sender_type: 'office',
+      message: 'Reminder: Isolde\u2019s family asked that the side gate stay closed for the dog.', created_at: addDays(TODAY, -1) + 'T21:15:00.000+00:00' });   // CLAUDE
+    db.notes.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Xavier Boateng', sender: 'Xavier Boateng', direction: 'psw_to_hq', read: false, sender_type: 'caregiver',
+      message: 'Rupert asked if we can move Friday to 10:00 this week.', created_at: addDays(TODAY, -1) + 'T15:40:00.000+00:00' });   // CLAUDE
   }());
 
   // The server's certificate rule, as in server.js certStatusFor and CERT_RULES.
@@ -164,11 +227,95 @@
   function myClients(name) { return db.clients.filter(function (c) { return c.assigned_psw === name && c.status === 'active'; }); }
   function pinOk(q, b) { return true; }   // the demo has one signed in caregiver; the lock screen never shows
   PX.today = function () { return TODAY; }; PX.uuid = uuid; PX.addDays = addDays; PX.fullName = fullName;
+  PX.certStatusFor = certStatusFor; PX.pswByName = psw; PX.myClients = myClients;
+
+  // Pay: periods end on the last Friday of each month (pay_schedule last_friday, as recorded).
+  function lastFriday(y, m) { var d = new Date(Date.UTC(y, m + 1, 0, 12)); while (d.getUTCDay() !== 5) d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
+  function periodFor(ds) {
+    var d = new Date(ds + 'T12:00:00'), y = d.getFullYear(), m = d.getMonth(), end = lastFriday(y, m);
+    if (ds > end) { m++; if (m > 11) { m = 0; y++; } end = lastFriday(y, m); }
+    var pm = m - 1, py = y; if (pm < 0) { pm = 11; py--; }
+    return { start: addDays(lastFriday(py, pm), 1), end: end };
+  }
+  function label(p, paid) { var f = function (s, o) { return new Date(s + 'T12:00:00').toLocaleDateString('en-US', o); };
+    return f(p.start, { month: 'short', day: 'numeric' }) + ', ' + f(p.end, { month: 'short', day: 'numeric' }) + (paid ? ' · Paid ' + f(p.end, { month: 'long', day: 'numeric', year: 'numeric' }) : ''); }
+  PX.periodFor = periodFor; PX.payLabel = label;
+
+  // Today and the week ahead. Isolde's booking starts at the next 5 minute mark plus 10 minutes after the page opens,
+  // so a visitor arrives inside the server's 30 minute window (8 hours, her usual shift). Marguerite's visit is in
+  // progress right now, checked in 35 minutes ago at her door, so HQ's live map has a caregiver on it (the server's
+  // rule: in_progress visits with a check in location). Every other day of every plan, today to 7 days out, is a
+  // scheduled booking; a slot already over today is a completed visit instead.
+  (function seedWeek() {
+    var now = new Date(), nowMin = hmToMin(torontoHM(now)), today = torontoDate(now);
+    var m = nowMin + 10; m = Math.ceil(m / 5) * 5; if (m > 23 * 60 + 55) m = 23 * 60 + 55;
+    db.bookings.push(PX.bookingRow({ client_name: 'Isolde Varga', psw_name: 'Amara Osei', assigned_to: 'Amara Osei', scheduled_date: today, scheduled_time: hm(m) + ':00',
+      duration_minutes: 480, recurring: false, location: '48 Wrenhaven Lane', created_at: new Date(now.getTime() - 3 * 86400000).toISOString() }));
+    var mg = clientByName('Marguerite Sato'), startM = Math.max(0, nowMin - 35), mHM = hm(Math.floor(startM / 5) * 5);
+    var mb = PX.bookingRow({ client_name: 'Marguerite Sato', psw_name: 'Yolanda Ferreira', assigned_to: 'Yolanda Ferreira', scheduled_date: today, scheduled_time: mHM + ':00', duration_minutes: 180, location: mg.address, created_at: new Date(now.getTime() - 5 * 86400000).toISOString() });
+    db.bookings.push(mb);
+    var tin = hm(startM);
+    db.visits.push(PX.visitRow({ psw_name: 'Yolanda Ferreira', client_name: 'Marguerite Sato', visit_date: today, time_in: tin + ':00', time_out: null, hours_worked: null, status: 'in_progress', visit_stage: 'in_progress',
+      checkin_time: new Date(now.getTime() - 35 * 60000).toISOString(), created_at: new Date(now.getTime() - 35 * 60000).toISOString(), updated_at: new Date(now.getTime() - 35 * 60000).toISOString(),
+      booking_id: mb.id, geofence_status: 'pass', checkin_distance_m: 4, checkin_lat: mg.lat + 0.00003, checkin_lng: mg.lng + 0.00002, arrival_variance_min: 0, tasks_completed: null, client_mood: null, visit_summary: null, visit_notes: null }));
+    for (var d = 0; d <= 7; d++) {
+      var ds = addDays(today, d), wd = new Date(ds + 'T12:00:00').getDay();
+      db.plans.forEach(function (pl) {
+        if (pl.days.indexOf(wd) < 0) return;
+        if (d === 0 && (pl.client === 'Isolde Varga' || pl.client === 'Marguerite Sato')) return;   // their today items are above
+        var c = clientByName(pl.client), st = hmToMin(pl.time);
+        var bk = PX.bookingRow({ client_name: pl.client, psw_name: pl.psw, assigned_to: pl.psw, scheduled_date: ds, scheduled_time: pl.time + ':00', duration_minutes: pl.minutes, location: c.address, created_at: addDays(today, -7) + 'T14:00:00.000+00:00' });
+        if (d === 0 && st + pl.minutes <= nowMin) {
+          var a1 = hm(st + 2), a2 = hm(st + pl.minutes + 1); bk.time_in = a1; bk.time_out = a2;
+          db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: a1 + ':00', time_out: a2 + ':00', hours_worked: Math.round((pl.minutes - 1) / 60 * 100) / 100, status: 'completed', visit_stage: 'complete',
+            checkin_time: ds + 'T' + a1 + ':00', created_at: ds + 'T' + a1 + ':00.000-05:00', updated_at: ds + 'T' + a2 + ':00.000-05:00', booking_id: bk.id, geofence_status: 'pass', checkin_distance_m: 5, checkin_lat: c.lat, checkin_lng: c.lng,
+            tasks_completed: ['Personal care', 'Meal prepared'], client_mood: 'Good', visit_summary: pl.psw + ' visited ' + pl.client + ' from ' + a1 + ' to ' + a2 + '. No concerns.', visit_notes: null }));   // CLAUDE
+        }
+        db.bookings.push(bk);
+      });
+    }
+  }());
+  PX.hm = hm; PX.clientByName = clientByName;
 
   R('GET', '/hq/branding', function () { var a = db.agency; return { success: true, agency_name: a.agency_name, brand_primary: a.brand_primary, brand_accent: a.brand_accent, logo_url: a.logo_url, owner_name: a.owner_name, owner_phone: a.owner_phone }; });
+  // Visit forms, as server.js: GET /hq/forms reads visit_forms (newest first, optional client, visit and date
+  // filters); POST /visit/forms/submit upserts one form per visit and form name.
+  db.visit_forms = db.visit_forms || [];
+  R('GET', '/hq/forms', function (q) {
+    var f = db.visit_forms.filter(function (x) { return (!q.query.client_name || x.client_name === q.query.client_name) && (!q.query.visit_id || x.visit_id === q.query.visit_id) && (q.query.submitted_only !== 'true' || x.submitted); })
+      .sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; }).slice(0, 200);
+    return { success: true, forms: f, total: f.length };
+  });
+  R('POST', '/visit/forms/submit', function (q) {
+    var b = q.body; if (!b.psw_name) return { status: 400, json: { error: 'psw_name and pin required' } };
+    if (!b.form_name) return { status: 400, json: { error: 'form_name required' } };
+    var at = new Date().toISOString(), row = db.visit_forms.filter(function (x) { return x.visit_id === b.visit_id && x.form_name === b.form_name; })[0];
+    if (!row) { row = { id: PX.uuid(), operator_id: 'demo-op', visit_id: b.visit_id, created_at: at }; db.visit_forms.push(row); }
+    row.psw_name = b.psw_name; row.client_name = b.client_name; row.form_name = b.form_name; row.items = b.items; row.submitted = true; row.submitted_at = at;
+    return { success: true, submitted_at: at, form_id: row.id };
+  });
+
+  // A stand in for the Supabase library: the app connects its live channel here, and the engine can call it later.
+  var channels = PX.channels = [];
+  window.supabase = { createClient: function () { return {
+    channel: function (name) { var ch = { name: name, handlers: [], on: function (ev, filter, cb) { ch.handlers.push({ ev: ev, filter: filter, cb: cb }); return ch; },
+      subscribe: function (cb) { if (cb) setTimeout(function () { cb('SUBSCRIBED'); }, 50); return ch; }, unsubscribe: function () { return Promise.resolve('ok'); } };
+      channels.push(ch); return ch; },
+    removeChannel: function (ch) { var i = channels.indexOf(ch); if (i >= 0) channels.splice(i, 1); return Promise.resolve('ok'); } }; } };
+
+}());
+/* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
+   out, the note), each ported from server.js 0505b4f4. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, TODAY = PX.today();
+  var PIN = 'DEMO';   // known only to this fake server; never a real PIN
+  var addDays = PX.addDays, uuid = PX.uuid, fullName = PX.fullName, certStatusFor = PX.certStatusFor, psw = PX.pswByName, myClients = PX.myClients, periodFor = PX.periodFor, label = PX.payLabel;
   R('GET', '/psw/notes/:psw_name', function (q) {
     return { success: true, notes: db.notes.filter(function (n) { return n.psw_name === q.params.psw_name; }).sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }) };
   });
+  // As server.js: psw_notes has one read column, a boolean; the route sets it and answers { success }.
+  R('PATCH', '/psw/note/:id/read', function (q) { db.notes.forEach(function (n) { if (n.id === q.params.id) n.read = true; }); return { success: true }; });
   R('GET', '/psw/incidents', function () { return { success: true, incidents: db.incidents.slice() }; });
   R('GET', '/psw/shift-offers', function () { return { success: true, offers: db.offers.slice(), total: db.offers.length }; });
   R('GET', '/psw/clients/:psw_name', function (q) {
@@ -203,16 +350,6 @@
       .map(function (v) { return { id: v.id, visit_date: v.visit_date, client_name: v.client_name, time_in: v.time_in, time_out: v.time_out, visit_notes: v.visit_notes, visit_summary: v.visit_summary }; });
     return { success: true, psw_record: rec, recent_visits: recent };
   });
-  // Pay: periods end on the last Friday of each month (pay_schedule last_friday, as recorded).
-  function lastFriday(y, m) { var d = new Date(Date.UTC(y, m + 1, 0, 12)); while (d.getUTCDay() !== 5) d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
-  function periodFor(ds) {
-    var d = new Date(ds + 'T12:00:00'), y = d.getFullYear(), m = d.getMonth(), end = lastFriday(y, m);
-    if (ds > end) { m++; if (m > 11) { m = 0; y++; } end = lastFriday(y, m); }
-    var pm = m - 1, py = y; if (pm < 0) { pm = 11; py--; }
-    return { start: addDays(lastFriday(py, pm), 1), end: end };
-  }
-  function label(p, paid) { var f = function (s, o) { return new Date(s + 'T12:00:00').toLocaleDateString('en-US', o); };
-    return f(p.start, { month: 'short', day: 'numeric' }) + ', ' + f(p.end, { month: 'short', day: 'numeric' }) + (paid ? ' · Paid ' + f(p.end, { month: 'long', day: 'numeric', year: 'numeric' }) : ''); }
   R('GET', '/psw/pay-summary', function (q) {
     var name = q.query.psw_name, p = psw(name) || {}, rate = p.psw_rate || 0;
     var mine = db.visits.filter(function (v) { return v.psw_name === name && v.status === 'completed'; });
@@ -243,14 +380,6 @@
     return { success: true, paystubs: out };
   });
 
-  // A stand in for the Supabase library: the app connects its live channel here, and the engine can call it later.
-  var channels = PX.channels = [];
-  window.supabase = { createClient: function () { return {
-    channel: function (name) { var ch = { name: name, handlers: [], on: function (ev, filter, cb) { ch.handlers.push({ ev: ev, filter: filter, cb: cb }); return ch; },
-      subscribe: function (cb) { if (cb) setTimeout(function () { cb('SUBSCRIBED'); }, 50); return ch; }, unsubscribe: function () { return Promise.resolve('ok'); } };
-      channels.push(ch); return ch; },
-    removeChannel: function (ch) { var i = channels.indexOf(ch); if (i >= 0) channels.splice(i, 1); return Promise.resolve('ok'); } }; } };
-
   // Signed in from the start, as Amara Osei: the lock screen is never shown and no PIN is ever asked for.
   window.addEventListener('load', function () {
     setTimeout(function () {
@@ -259,7 +388,7 @@
   });
 }());
 
-/* SECTION 3. Today's visit: on my way, check in, check out, the note. Each answer and rule is ported from server.js
+/* PSW APP, TODAY'S VISIT. On my way, check in, check out, the note: on my way, check in, check out, the note. Each answer and rule is ported from server.js
    0505b4f4 (/visit/en-route, /visit/checkin, /visit/checkout, /visit/generate-note, /visit/submit-note). */
 (function () {
   'use strict';
@@ -275,18 +404,6 @@
     var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
     return Math.round(Rm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))); }
   PX.notify = PX.notify || function () { };   // step 4 sends each change to the other portals' live channels
-
-  // Today's booking: Isolde, starting at the next 5 minute mark plus 10 minutes after the page opens, so a visitor
-  // arrives inside the server's 30 minute window. 8 hours, her usual shift.
-  (function seedToday() {
-    var now = new Date(), m = hmToMin(torontoHM(now)) + 10; m = Math.ceil(m / 5) * 5; if (m > 23 * 60 + 55) m = 23 * 60 + 55;
-    var hm = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-    db.bookings.push({ id: PX.uuid(), operator_id: 'demo-op', client_name: 'Isolde Varga', psw_name: 'Amara Osei', assigned_to: 'Amara Osei',
-      scheduled_date: torontoDate(now), scheduled_time: hm + ':00', time_in: null, time_out: null, duration_minutes: 480, booking_type: 'regular',
-      status: 'scheduled', recurring: false, series_id: null, joint_booking_id: null, location: '48 Wrenhaven Lane', notes: null,
-      cancelled_by: null, cancellation_reason: null, cancelled_at: null, deleted_at: null, agreement_id: null, shift_type: null,
-      created_at: new Date(now.getTime() - 3 * 86400000).toISOString() });
-  }());
 
   // The phone's location: at the client's door (12 m accuracy), so check in passes the 150 m rule as it would there.
   PX.here = function () { var b = db.bookings.filter(function (x) { return x.scheduled_date === torontoDate() && x.status === 'scheduled'; })[0];
@@ -307,23 +424,6 @@
     db.care_plan_acks = db.care_plan_acks.filter(function (a) { return !(a.psw_name === b.psw_name && a.client_name === b.client_name); });
     db.care_plan_acks.push({ operator_id: 'demo-op', psw_name: b.psw_name, client_name: b.client_name, acked_at: now, created_at: now });
     return { success: true, acked_at: now };
-  });
-
-  // Visit forms, as server.js: GET /hq/forms reads visit_forms (newest first, optional client, visit and date
-  // filters); POST /visit/forms/submit upserts one form per visit and form name.
-  db.visit_forms = db.visit_forms || [];
-  R('GET', '/hq/forms', function (q) {
-    var f = db.visit_forms.filter(function (x) { return (!q.query.client_name || x.client_name === q.query.client_name) && (!q.query.visit_id || x.visit_id === q.query.visit_id) && (q.query.submitted_only !== 'true' || x.submitted); })
-      .sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; }).slice(0, 200);
-    return { success: true, forms: f, total: f.length };
-  });
-  R('POST', '/visit/forms/submit', function (q) {
-    var b = q.body; if (!b.psw_name) return { status: 400, json: { error: 'psw_name and pin required' } };
-    if (!b.form_name) return { status: 400, json: { error: 'form_name required' } };
-    var at = new Date().toISOString(), row = db.visit_forms.filter(function (x) { return x.visit_id === b.visit_id && x.form_name === b.form_name; })[0];
-    if (!row) { row = { id: PX.uuid(), operator_id: 'demo-op', visit_id: b.visit_id, created_at: at }; db.visit_forms.push(row); }
-    row.psw_name = b.psw_name; row.client_name = b.client_name; row.form_name = b.form_name; row.items = b.items; row.submitted = true; row.submitted_at = at;
-    return { success: true, submitted_at: at, form_id: row.id };
   });
 
   R('POST', '/visit/en-route', function (q) {
@@ -400,7 +500,7 @@
     // CLAUDE: the real server writes this summary with AI; the demo writes it from the same facts.
     var summary = v.psw_name + ' visited ' + v.client_name + ' from ' + v.time_in + ' to ' + timeOut + '. ' + (tasks.length ? 'Completed: ' + tasks.join(', ') + '. ' : '') + (b.client_mood ? 'Mood: ' + b.client_mood + '. ' : '') + (b.incident_reported ? 'An incident was reported.' : 'No incidents.');
     var f = { time_out: timeOut, checkout_time: now.toISOString(), tasks_completed: tasks, client_mood: b.client_mood || null, incident_reported: !!b.incident_reported, incident_notes: b.incident_notes || null,
-              observations: b.observations || null, progress_note: b.progress_note || null, status: 'completed', visit_stage: 'completed', hours_worked: parseFloat(hours), sub_8_min: minutes < 8, short_visit: minutes < 8, visit_summary: summary, updated_at: now.toISOString() };
+              observations: b.observations || null, progress_note: b.progress_note || null, meds_given: (Array.isArray(b.meds_given) ? b.meds_given : (b.meds_given ? [b.meds_given] : [])).length ? (Array.isArray(b.meds_given) ? b.meds_given : [b.meds_given]) : null, task_photos: Array.isArray(b.task_photos) && b.task_photos.length ? b.task_photos : null, voice_note_url: b.voice_note_url || null, supply_needs: b.supply_needs || null, status: 'completed', visit_stage: 'complete', hours_worked: parseFloat(hours), sub_8_min: minutes < 8, short_visit: minutes < 8, visit_summary: summary, updated_at: now.toISOString() };
     for (var k in f) v[k] = f[k];
     db.bookings.forEach(function (x) { if (x.id === v.booking_id) { x.time_in = v.time_in; x.time_out = timeOut; } });
     PX.notify('visits', 'UPDATE', v);
@@ -425,9 +525,7 @@
     v.visit_notes = String(b.note_text).trim(); v.updated_at = new Date().toISOString(); PX.notify('visits', 'UPDATE', v);
     return { success: true };
   });
-}());
-
-/* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
+}());/* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
    for it, so the demo adds it to every map through Leaflet's own hooks (the app's code is untouched). The credit
    names whichever tiles the map loads. */
 (function () {
