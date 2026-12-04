@@ -46,7 +46,9 @@
         // Not the demo's server: an outside service (the OSRM routing service). The demo has none, so it answers the
         // way an unreachable service does, and the app takes its own fallback (a straight line, a default ETA).
         if (!hit && u.origin !== RAIL) { entry.status = 'unreachable'; return resolve(Promise.reject(new TypeError('Failed to fetch'))); }
-        if (!hit) { entry.status = 200; return resolve(json(200, { success: false, error: 'This part is not in the demo yet.' })); }
+        // A read the demo does not know answers 200 with success false (the app shows its own empty state); a write answers 501, so an
+        // app that checks only the status says it failed instead of claiming it worked (measured: HQ's onboardClientFull checks only r.ok).
+        if (!hit) { entry.status = method === 'GET' ? 200 : 501; return resolve(json(entry.status, { success: false, error: 'This part is not in the demo yet.' })); }
         var params = {}; hit.keys.forEach(function (k, j) { params[k] = decodeURIComponent(m[j + 1]); });
         var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
         try {
@@ -169,6 +171,17 @@
     bookings: [], visits: [], notes: [], incidents: [], offers: []
   };
   db.clients.forEach(function (c) { fill(c, HQ_CLIENT_NULLS); });
+  // A client row as the clients table makes one (migrations.sql: status 'active', rates 22 and 19, dnr false,
+  // requires_two_psw false, consent_given false, consent_version '1.0'), every other column null.
+  var CLIENT_COLS = ['id', 'first_name', 'last_name', 'email', 'phone', 'address', 'lat', 'lng', 'portal_slug', 'status', 'requires_two_psw', 'two_psw_reason',
+    'mobility_level', 'cognitive_status', 'care_type', 'date_of_birth', 'care_notes', 'care_directives', 'medications', 'dnr', 'family_contact_name', 'family_phone', 'family_email',
+    'emergency_contact_1_name', 'emergency_contact_1_phone', 'emergency_contact_2_name', 'emergency_contact_2_phone', 'summary', 'goals', 'hours_per_week', 'start_date',
+    'daily_routine', 'preferences', 'assigned_psw', 'client_rate', 'psw_rate', 'created_at', 'consent_given', 'consent_date'];
+  PX.newClientRow = function (o) {
+    var c = { status: 'active', client_rate: 22, psw_rate: 19, dnr: false, requires_two_psw: false, consent_given: false, consent_version: '1.0', id: uuid(), created_at: new Date().toISOString() };
+    Object.keys(o).forEach(function (k) { c[k] = o[k]; });
+    fill(c, CLIENT_COLS); return fill(c, HQ_CLIENT_NULLS);
+  };
   // Each client's care schedule (days 0 Sunday to 6 Saturday, start time, minutes). CLAUDE: Rupert's and Marguerite's.
   db.plans = [
     { client: 'Isolde Varga', psw: 'Amara Osei', days: [1, 2, 4, 5], time: '08:00', minutes: 480 },
