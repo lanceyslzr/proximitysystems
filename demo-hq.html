@@ -51,8 +51,11 @@
         var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
         try {
           var out = hit.fn({ params: params, query: query, body: body || {}, method: method });
-          entry.status = (out && out.status) || 200;
-          resolve(json(entry.status, out && out.status ? out.json : out));
+          // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
+          // has a status field of its own (PATCH /hq/booking/:id/status answers status: 'on_hold').
+          var wrapped = !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
+          entry.status = wrapped ? out.status : 200;
+          resolve(json(entry.status, wrapped ? out.json : out));
         } catch (e) {
           entry.status = 500; entry.error = String(e && e.message || e);
           resolve(json(500, { success: false, error: 'Demo engine error' }));
@@ -204,7 +207,12 @@
       for (var back = 21; back >= 1; back--) {
         var ds = addDays(TODAY, -back), wd = new Date(ds + 'T12:00:00').getDay(); if (pl.days.indexOf(wd) < 0) continue;
         var tin = hm(start + 2), tout = hm(start + pl.minutes + 1), hrs = Math.round((pl.minutes - 1) / 60 * 100) / 100;
-        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', hours_worked: hrs, status: 'completed', visit_stage: 'complete',
+        // Its booking, as the server leaves one after the visit: still status scheduled (no route marks a booking completed,
+        // measured in server.js 0505b4f4), the worked times on it as today's finished slots carry them, the visit linked to it.
+        var pb = PX.bookingRow({ client_name: pl.client, psw_name: pl.psw, assigned_to: pl.psw, scheduled_date: ds, scheduled_time: pl.time + ':00', duration_minutes: pl.minutes, location: c.address,
+          created_at: addDays(ds, -7) + 'T14:00:00.000+00:00', time_in: tin, time_out: tout });
+        db.bookings.push(pb);
+        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', hours_worked: hrs, status: 'completed', visit_stage: 'complete', booking_id: pb.id,
           checkin_time: ds + 'T' + tin + ':00', created_at: ds + 'T' + tin + ':00.000-05:00', updated_at: ds + 'T' + tout + ':00.000-05:00', visit_notes: null, geofence_status: 'pass', checkin_distance_m: 6, checkin_lat: c.lat, checkin_lng: c.lng,
           tasks_completed: ['Personal care', 'Meal prepared', 'Medication reminder'], client_mood: 'Good',
           visit_summary: pl.psw + ' supported ' + pl.client + ' from ' + tin + ' to ' + tout + '. ' + first + ' noted a good visit with no concerns.' }));   // CLAUDE: summary
@@ -439,7 +447,8 @@
   });
   R('GET', '/hq/cancellation-requests', function () { return { success: true, requests: [], pending_count: 0 }; });
   R('GET', '/hq/client-time-off', function () { return { success: true, requests: [], pending_count: 0 }; });
-  R('GET', '/hq/psw-time-off', function () { return { success: true, time_off: [] }; });
+  db.timeOff = db.timeOff || [];   // no leave is seeded; POST /hq/booking checks against this list as the server checks psw_time_off
+  R('GET', '/hq/psw-time-off', function () { return { success: true, time_off: copy(db.timeOff) }; });
   R('GET', '/hq/psw-forms', function () { return { success: true, forms: [], total: 0, unacknowledged: 0 }; });
   R('GET', '/hq/ar', function () { return { success: true, invoices: [], total_outstanding: 0, overdue_count: 0, aging_summary: { current: 0, '31-60': 0, '61-90': 0, '90+': 0 } }; });
   R('GET', '/hq/messages/inbox', function (q) {
@@ -545,6 +554,115 @@
     db.logs.push({ id: uuid(), event_type: 'file_note', event_source: '/hq/file-notes', contact_name: b.entity_name, contact_email: null, status: 'success', created_at: new Date().toISOString(),
       payload: { entity_type: b.entity_type, note_type: b.note_type, note_text: b.note_text, added_by: b.added_by || 'lance' } });
     return { success: true, entity_name: b.entity_name, note_type: b.note_type };
+  });
+  // SECTION 4, BOOK A SHIFT. The rules of server.js 0505b4f4 POST /hq/booking, PATCH /hq/booking/:id, PATCH /hq/booking/:id/status,
+  // DELETE /hq/booking/:id and the office branch of POST /psw/note. Nothing is emailed or pushed: the demo has neither.
+  function officeNote(psw, sender, message) {
+    var row = { id: uuid(), operator_id: OP, psw_name: psw, sender: sender, message: message, direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null,
+      created_at: new Date().toISOString() };   // the psw_notes defaults (migrations.sql); sender_type's default UNVERIFIED, null
+    db.notes.push(row); return row;
+  }
+  function logRow(type, source, name, payload) { db.logs.push({ id: uuid(), event_type: type, event_source: source, contact_name: name || null, contact_email: null, status: 'success', payload: payload || null,
+    created_at: new Date().toISOString() }); }
+  // findBookingConflict: same caregiver, same date, not cancelled, not deleted, overlapping minutes (60 when a duration is missing).
+  function conflictFor(psw, date, time, dur, excludeId) {
+    if (!psw || !date || !time) return null;
+    var start = PX.hmToMin(String(time).slice(0, 5)), d = parseInt(dur, 10) || 60;
+    return db.bookings.filter(function (b) { return b.assigned_to === psw && b.scheduled_date === date && b.status !== 'cancelled' && !b.deleted_at && b.id !== excludeId; })
+      .filter(function (b) { var bs = PX.hmToMin(String(b.scheduled_time || '00:00').slice(0, 5)), bd = parseInt(b.duration_minutes, 10) || 60; return start < bs + bd && start + d > bs; })[0] || null;
+  }
+  R('POST', '/hq/booking', function (q) {
+    var b = q.body;
+    if (!b.operator_id || !b.client_name || !b.scheduled_date || !b.scheduled_time || !b.booking_type) return err(400, { error: 'Missing required fields' });
+    var c = conflictFor(b.assigned_to, b.scheduled_date, b.scheduled_time, b.duration_minutes);
+    if (c) return err(409, { error: 'Scheduling conflict', conflict: { psw: b.assigned_to, existing_client: c.client_name, existing_time: c.scheduled_time, existing_duration: parseInt(c.duration_minutes, 10) || 60 },
+      message: b.assigned_to + ' is already booked for ' + c.client_name + ' at ' + c.scheduled_time + ' on ' + b.scheduled_date });
+    var warn = null;
+    if (b.assigned_to) { var lv = db.timeOff.filter(function (t) { return t.psw_name === b.assigned_to && t.from_date <= b.scheduled_date && t.to_date >= b.scheduled_date; })[0];
+      if (lv) { var lbl = { vacation: 'vacation', sick: 'sick leave', off: 'scheduled time off' }[lv.type] || 'time off', msg = b.assigned_to + ' has approved ' + lbl + ' from ' + lv.from_date + ' to ' + lv.to_date + (lv.note ? ' (' + lv.note + ')' : '');
+        if (!b.bulk && !b.override_time_off) return err(409, { error: 'PSW is on approved time off', code: 'PSW_ON_TIME_OFF', conflict: { psw: b.assigned_to, time_off_type: lv.type || null, from_date: lv.from_date, to_date: lv.to_date, note: lv.note || null },
+          can_override: true, message: msg });
+        warn = msg; } }
+    var row = PX.bookingRow({ operator_id: OP, client_name: b.client_name, client_email: b.client_email || null, client_phone: b.client_phone || null, booking_type: b.booking_type, scheduled_date: b.scheduled_date,
+      scheduled_time: b.scheduled_time, duration_minutes: b.duration_minutes || 60, assigned_to: b.assigned_to || null, location: b.location || null, notes: b.notes || null, status: 'scheduled',
+      created_by: b.created_by || 'lance', created_source: 'hq', series_id: b.series_id || null, joint_booking_id: b.joint_booking_id || null, recurring: false, created_at: new Date().toISOString() });
+    db.bookings.push(row);
+    logRow('booking_created', '/hq/booking', b.client_name, { booking_type: b.booking_type, scheduled_date: b.scheduled_date, scheduled_time: b.scheduled_time });
+    if (b.assigned_to) officeNote(b.assigned_to, 'lance', 'New shift assigned: ' + b.client_name + ' on ' + b.scheduled_date + (b.scheduled_time ? ' at ' + b.scheduled_time : '') + '. Check your portal for details.');
+    var out = { success: true, booking: copy(row) }; if (warn) out.time_off_warning = warn; return out;
+  });
+  R('PATCH', '/hq/booking/:id', function (q) {
+    var b = q.body, u = {};
+    ['assigned_to', 'scheduled_date', 'scheduled_time', 'duration_minutes', 'status'].forEach(function (k) { if (b[k] !== undefined) u[k] = b[k]; });
+    var row = db.bookings.filter(function (x) { return x.id === q.params.id; })[0];
+    if (!row) return err(500, { error: 'Booking not found.' });   // CLAUDE wording: the server's .single() fails here with the database's own message
+    Object.keys(u).forEach(function (k) { row[k] = u[k]; });
+    logRow('booking_updated', '/hq/booking/:id', row.client_name, u);
+    if (row.assigned_to && (u.scheduled_date !== undefined || u.scheduled_time !== undefined || u.assigned_to !== undefined)) {
+      officeNote(row.assigned_to, 'lance', u.assigned_to ? 'A shift has been reassigned to you for ' + row.client_name + ' on ' + row.scheduled_date + '. Check your schedule.'
+        : 'Schedule change: your shift for ' + row.client_name + ' on ' + row.scheduled_date + (row.scheduled_time ? ' at ' + row.scheduled_time : '') + ' has been updated. Check your portal.');
+      logRow('schedule_change_notified', 'PATCH /hq/booking/:id', row.assigned_to, { client: row.client_name, date: row.scheduled_date, time: row.scheduled_time });
+    }
+    return { success: true, booking: copy(row), assigned_to: row.assigned_to };
+  });
+  R('PATCH', '/hq/booking/:id/status', function (q) {
+    var b = q.body, st = b.status, reason = b.reason || null, by = b.changed_by || 'hq';
+    if (['scheduled', 'on_hold', 'cancelled'].indexOf(st) < 0) return err(400, { error: 'status must be scheduled, on_hold, or cancelled' });
+    if (st !== 'scheduled' && !reason) return err(400, { error: 'A reason is required to put a shift on hold or cancel it' });
+    var row = db.bookings.filter(function (x) { return x.id === q.params.id; })[0]; if (!row) return err(404, { error: 'Booking not found' });
+    var was = row.status, now = new Date().toISOString();
+    row.status = st; row.status_reason = st === 'scheduled' ? null : reason;
+    if (st === 'cancelled') { row.cancelled_at = now; row.cancelled_by = by; row.cancellation_reason = reason; } else { row.cancelled_at = null; row.cancelled_by = null; row.cancellation_reason = null; }
+    logRow('booking_status_changed', '/hq/booking/:id/status', row.client_name, { status: st, reason: reason, changed_by: by, scheduled_date: row.scheduled_date });
+    if (was !== st && row.assigned_to) { var when = row.scheduled_date + (row.scheduled_time ? ' at ' + row.scheduled_time : '');
+      officeNote(row.assigned_to, 'lance', st === 'on_hold' ? 'A shift was placed on hold: ' + row.client_name + ' on ' + when + '. Reason: ' + reason + '. Check your updated schedule in the portal.'
+        : st === 'cancelled' ? 'A shift was cancelled: ' + row.client_name + ' on ' + when + '. Reason: ' + reason + '. Check your updated schedule in the portal.'
+        : 'A shift is back on: ' + row.client_name + ' on ' + when + '. Check your updated schedule in the portal.'); }
+    return { success: true, booking_id: row.id, status: st, status_reason: row.status_reason };
+  });
+  R('DELETE', '/hq/booking/:id', function (q) {
+    var row = db.bookings.filter(function (x) { return x.id === q.params.id; })[0];
+    if (row) { row.deleted_at = new Date().toISOString(); row.status = 'cancelled';
+      if (row.assigned_to) officeNote(row.assigned_to, 'HQ', 'A shift has been removed: ' + row.client_name + ' on ' + row.scheduled_date + (row.scheduled_time ? ' at ' + row.scheduled_time : '') + '. Check your updated schedule in the portal.'); }
+    return { success: true };
+  });
+  // GET /hq/suggest-psw: the server's scores, and the reason line its own fallback writes when the AI call fails (the demo has no AI).
+  R('GET', '/hq/suggest-psw', function (q) {
+    var cn = q.query.client_name, date = q.query.date;
+    if (!q.query.operator_id || !cn || !date) return err(400, { error: 'operator_id, client_name, and date are required' });
+    var dow = new Date(date + 'T12:00:00').toLocaleDateString('en-CA', { timeZone: 'America/Toronto', weekday: 'long' });
+    var ninety = PX.addDays(PX.torontoDate(), -90), thirty = PX.addDays(PX.torontoDate(), -30);
+    var psws = db.psws.filter(function (p) { return p.status === 'active'; });
+    if (!psws.length) return { success: true, top_suggestions: [], blocked_psws: [], assigned_psw: null };
+    var visits = db.visits.filter(function (v) { return v.client_name === cn && (v.status === 'complete' || v.status === 'completed') && v.visit_date >= ninety; });
+    var booked = {}; db.bookings.forEach(function (b) { if (b.scheduled_date === date && b.status !== 'cancelled' && b.assigned_to) booked[b.assigned_to] = 1; });   // the server's query keeps deleted rows too
+    var off = {}; db.timeOff.forEach(function (t) { if (t.from_date <= date && t.to_date >= date) off[t.psw_name] = t; });
+    var parts = String(cn).trim().split(' '), cl = db.clients.filter(function (c) { return String(c.first_name || '').toLowerCase() === String(parts[0] || '').toLowerCase()
+      && (!parts.slice(1).join(' ') || String(c.last_name || '').toLowerCase() === parts.slice(1).join(' ').toLowerCase()); })[0];
+    var assigned = cl ? cl.assigned_psw || null : null, st = {};
+    visits.forEach(function (v) { var x = st[v.psw_name] = st[v.psw_name] || { count: 0, ratingSum: 0, ratedCount: 0, gpsCount: 0, recentVisits: 0 }; x.count++;
+      if (v.satisfaction_rating) { x.ratingSum += v.satisfaction_rating; x.ratedCount++; } if (v.checkin_lat) x.gpsCount++; if (v.visit_date >= thirty) x.recentVisits++; });
+    var sug = [], blocked = [];
+    psws.forEach(function (p) { var name = p.full_name;
+      if (off[name]) { var t = off[name]; blocked.push({ psw_name: name, block_reason: (t.type === 'vacation' ? 'On vacation' : t.type === 'sick' ? 'Sick leave' : 'Time off') + (t.note ? ': ' + t.note : '') }); return; }
+      if (booked[name]) { blocked.push({ psw_name: name, block_reason: 'Already scheduled on this date' }); return; }
+      var x = st[name] || { count: 0, ratingSum: 0, ratedCount: 0, gpsCount: 0, recentVisits: 0 }, avg = x.ratedCount > 0 ? x.ratingSum / x.ratedCount : 0;
+      var ad = String(p.availability_days || '').toLowerCase(), dayAv = ad.indexOf(dow.toLowerCase().slice(0, 3)) >= 0 || ad.indexOf('all') >= 0 || ad === '' ? 5 : 0;
+      sug.push({ psw_name: name, score: Math.min(50, x.count * 5) + (avg > 0 ? Math.round((avg / 5) * 30) : 0) + (name === assigned ? 15 : 0) + dayAv, visit_count: x.count, recent_visits: x.recentVisits,
+        avg_rating: x.ratedCount > 0 ? Math.round(avg * 10) / 10 : null, gps_rate: x.count > 0 ? Math.round((x.gpsCount / x.count) * 100) : null, is_assigned: name === assigned, day_available: dayAv > 0, reason: '' }); });
+    sug.sort(function (a, b) { return b.score - a.score; });
+    var top = sug.slice(0, 5);
+    top.forEach(function (s) { var r = []; if (s.visit_count > 0) r.push(s.visit_count + ' visit' + (s.visit_count !== 1 ? 's' : '') + ' with this client'); if (s.avg_rating) r.push(s.avg_rating + '★ avg rating');
+      if (s.is_assigned) r.push('assigned PSW'); if (s.day_available) r.push('available ' + dow); s.reason = r.length ? r.join(' · ') : 'No prior history with this client'; });
+    return { success: true, top_suggestions: top, blocked_psws: blocked, assigned_psw: assigned, date: date, day_of_week: dow };
+  });
+  // POST /psw/note, the office branch only (HQ's notifySide). A caregiver's own message stays not in the demo for now.
+  R('POST', '/psw/note', function (q) {
+    var b = q.body; if (!b.psw_name || !b.message || !b.sender) return err(400, { error: 'Missing fields' });
+    if (b.sender === 'psw') return err(501, { success: false, error: 'This part is not in the demo yet.' });
+    var row = officeNote(b.psw_name, b.sender, b.message);
+    logRow('psw_message', '/psw/note', b.psw_name, { sender: b.sender, message: b.message });
+    return { success: true, note: copy(row) };
   });
   R('POST', '/client/onboard/init', function (q) {
     var b = q.body, cn = [b.client_first_name, b.client_last_name].filter(Boolean).join(' ').trim(), email = b.family_email || b.client_email;

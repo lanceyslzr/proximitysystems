@@ -53,8 +53,11 @@
         var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
         try {
           var out = hit.fn({ params: params, query: query, body: body || {}, method: method });
-          entry.status = (out && out.status) || 200;
-          resolve(json(entry.status, out && out.status ? out.json : out));
+          // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
+          // has a status field of its own (PATCH /hq/booking/:id/status answers status: 'on_hold').
+          var wrapped = !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
+          entry.status = wrapped ? out.status : 200;
+          resolve(json(entry.status, wrapped ? out.json : out));
         } catch (e) {
           entry.status = 500; entry.error = String(e && e.message || e);
           resolve(json(500, { success: false, error: 'Demo engine error' }));
@@ -206,7 +209,12 @@
       for (var back = 21; back >= 1; back--) {
         var ds = addDays(TODAY, -back), wd = new Date(ds + 'T12:00:00').getDay(); if (pl.days.indexOf(wd) < 0) continue;
         var tin = hm(start + 2), tout = hm(start + pl.minutes + 1), hrs = Math.round((pl.minutes - 1) / 60 * 100) / 100;
-        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', hours_worked: hrs, status: 'completed', visit_stage: 'complete',
+        // Its booking, as the server leaves one after the visit: still status scheduled (no route marks a booking completed,
+        // measured in server.js 0505b4f4), the worked times on it as today's finished slots carry them, the visit linked to it.
+        var pb = PX.bookingRow({ client_name: pl.client, psw_name: pl.psw, assigned_to: pl.psw, scheduled_date: ds, scheduled_time: pl.time + ':00', duration_minutes: pl.minutes, location: c.address,
+          created_at: addDays(ds, -7) + 'T14:00:00.000+00:00', time_in: tin, time_out: tout });
+        db.bookings.push(pb);
+        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', hours_worked: hrs, status: 'completed', visit_stage: 'complete', booking_id: pb.id,
           checkin_time: ds + 'T' + tin + ':00', created_at: ds + 'T' + tin + ':00.000-05:00', updated_at: ds + 'T' + tout + ':00.000-05:00', visit_notes: null, geofence_status: 'pass', checkin_distance_m: 6, checkin_lat: c.lat, checkin_lng: c.lng,
           tasks_completed: ['Personal care', 'Meal prepared', 'Medication reminder'], client_mood: 'Good',
           visit_summary: pl.psw + ' supported ' + pl.client + ' from ' + tin + ' to ' + tout + '. ' + first + ' noted a good visit with no concerns.' }));   // CLAUDE: summary
