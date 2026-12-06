@@ -223,7 +223,7 @@
         db.bookings.push(pb);
         db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', hours_worked: hrs, status: 'completed', visit_stage: 'complete', booking_id: pb.id,
           checkin_time: ds + 'T' + tin + ':00', created_at: ds + 'T' + tin + ':00.000-05:00', updated_at: ds + 'T' + tout + ':00.000-05:00', visit_notes: null, geofence_status: 'pass', checkin_distance_m: 6, checkin_lat: c.lat, checkin_lng: c.lng,
-          tasks_completed: ['Personal care', 'Meal prepared', 'Medication reminder'], client_mood: 'Good',
+          tasks_completed: JSON.stringify(['Personal care', 'Meal prepared', 'Medication reminder']), client_mood: 'Good',   /* visits.tasks_completed is text in the live database; the server's array is stored as JSON text with no spaces (measured in the live database 2026-12-06: 149 of 149) */
           visit_summary: pl.psw + ' supported ' + pl.client + ' from ' + tin + ' to ' + tout + '. ' + first + ' noted a good visit with no concerns.' }));   // CLAUDE: summary
       }
     });
@@ -297,7 +297,7 @@
           var a1 = hm(st + 2), a2 = hm(st + pl.minutes + 1); bk.time_in = a1; bk.time_out = a2;
           db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: a1 + ':00', time_out: a2 + ':00', hours_worked: Math.round((pl.minutes - 1) / 60 * 100) / 100, status: 'completed', visit_stage: 'complete',
             checkin_time: ds + 'T' + a1 + ':00', created_at: ds + 'T' + a1 + ':00.000-05:00', updated_at: ds + 'T' + a2 + ':00.000-05:00', booking_id: bk.id, geofence_status: 'pass', checkin_distance_m: 5, checkin_lat: c.lat, checkin_lng: c.lng,
-            tasks_completed: ['Personal care', 'Meal prepared'], client_mood: 'Good', visit_summary: pl.psw + ' visited ' + pl.client + ' from ' + a1 + ' to ' + a2 + '. No concerns.', visit_notes: null }));   // CLAUDE
+            tasks_completed: JSON.stringify(['Personal care', 'Meal prepared']), client_mood: 'Good', visit_summary: pl.psw + ' visited ' + pl.client + ' from ' + a1 + ' to ' + a2 + '. No concerns.', visit_notes: null }));   // CLAUDE
         }
         db.bookings.push(bk);
       });
@@ -445,6 +445,59 @@
         hourly_rate: a.hourly_rate, day_rate: a.day_rate, hours_per_day: a.billable_hours_per_day, overtime_note: null, second_person_percent: a.second_person_percent, second_person_note: null,
         days_off: a.days_off || [], scope_of_service: a.scope_of_service, inclusions: a.inclusions, exclusions: a.exclusions, reason_for_change: a.reason_for_change, signed: mine.length > 0,
         signatures: mine.map(function (x) { return { by: x.signer_name, role: x.signer_type, at: x.signed_at, method: x.signature_method }; }) }; }) };
+  });
+
+  // SECTION 2, WHAT A FAMILY DOES. The rules of server.js 0505b4f4 /family/messages/read (8183), /family/message (8210),
+  // /family/rate-visit (19185), /family/time-off (26102) and /family/private-note (27956). Nothing is emailed: the demo has no mail.
+  db.clientTimeOff = db.clientTimeOff || []; db.familyNotes = db.familyNotes || []; db.logs = db.logs || [];   // system_logs (the HQ engine seeds its own; step 4 shares one)
+  function logRow(type, source, name, email, payload, status) { db.logs.push({ id: PX.uuid(), operator_id: OP, event_type: type, event_source: source, contact_name: name || null,
+    contact_email: email || null, status: status || 'success', payload: payload || null, created_at: new Date().toISOString() }); }
+  function pswNote(o) { var row = { id: PX.uuid(), operator_id: OP, direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null, created_at: new Date().toISOString() };
+    Object.keys(o).forEach(function (k) { row[k] = o[k]; }); db.notes.push(row); return row; }   // the psw_notes defaults (migrations.sql); sender_type's default UNVERIFIED, null
+  R('POST', '/family/messages/read', function (q) {
+    var slug = q.body.slug; if (!slug) return err(400, { error: 'slug required' });
+    var f = famCheck(slug, pinFrom(q)); if (!f.ok) return err(f.status, { error: f.error });
+    var now = new Date().toISOString(), n = 0;
+    db.famMessages.forEach(function (m) { if (m.client_slug === slug && m.sender !== 'family' && !m.read_at) { m.read_at = now; n++; } });
+    return { success: true, marked: n };
+  });
+  R('POST', '/family/message', function (q) {
+    var b = q.body, f = famCheck(b.slug, pinFrom(q));
+    if (!f.ok) return err(f.status === 400 ? 401 : f.status, { error: f.error || 'Access denied' });
+    var c = f.client, name = fullName(c);
+    db.famMessages.push({ id: PX.uuid(), operator_id: OP, client_slug: b.slug, sender: 'family', message: b.message, read_at: null, created_at: new Date().toISOString() });
+    logRow('family_message', '/family/message', 'Family of ' + name, c.family_email || null, { message: b.message });
+    var copied = false;
+    if (c.assigned_psw) { pswNote({ psw_name: c.assigned_psw, sender: 'family', message: b.message }); copied = true; }
+    return { success: true, delivered_to_office: true, delivered_to_caregiver: copied, caregiver_name: c.assigned_psw || null };
+  });
+  R('POST', '/family/rate-visit', function (q) {
+    var b = q.body;
+    if (!b.slug || !b.visit_id || !b.rating) return err(400, { error: 'slug, visit_id, rating required' });
+    if (b.rating < 1 || b.rating > 5) return err(400, { error: 'Rating must be 1-5' });
+    var f = famCheck(b.slug, pinFrom(q)); if (!f.ok) return err(f.status, { error: f.error });
+    var c = f.client, v = db.visits.filter(function (x) { return x.id === b.visit_id; })[0];   // the server matches the id and the agency only (P28)
+    if (v) { v.satisfaction_rating = b.rating; v.satisfaction_comment = b.comment || null; v.satisfaction_rated_at = new Date().toISOString(); }
+    logRow('satisfaction_rating', 'family_portal', c.first_name, null, { visit_id: b.visit_id, rating: b.rating, comment: b.comment || '', psw: c.assigned_psw }, b.rating >= 4 ? 'positive' : b.rating === 3 ? 'neutral' : 'negative');
+    return { success: true, rating: b.rating, visit_id: b.visit_id };
+  });
+  R('POST', '/family/time-off', function (q) {
+    var b = q.body; if (!b.slug || !b.from_date || !b.until_date) return err(400, { error: 'slug, from_date and until_date required' });
+    var f = famCheck(b.slug, pinFrom(q)); if (!f.ok) return err(f.status === 400 ? 401 : f.status, { error: f.error || 'Access denied' });
+    var c = f.client, name = fullName(c), now = new Date().toISOString();
+    db.clientTimeOff.push({ id: PX.uuid(), operator_id: OP, client_slug: b.slug, client_name: name, client_id: c.id || null, from_date: b.from_date, until_date: b.until_date, reason: b.reason || null, status: 'pending', created_at: now });
+    pswNote({ psw_name: name || 'client', sender: 'system', direction: 'system_to_hq', read: false,
+      message: name + "'s family requested time off from " + b.from_date + ' to ' + b.until_date + '.' + (b.reason ? ' Reason: ' + b.reason : '') + ' Please review in HQ.' });
+    return { success: true, coordinator_notified: true, note: 'Your time off request has been sent. We will confirm and pause visits for these dates.' };
+  });
+  R('POST', '/family/private-note', function (q) {
+    var b = q.body; if (!b.slug || !b.note) return err(400, { error: 'slug and note required' });
+    var f = famCheck(b.slug, pinFrom(q)); if (!f.ok) return err(f.status === 400 ? 401 : f.status, { error: f.error || 'Access denied' });
+    var c = f.client, name = fullName(c), row = { id: PX.uuid(), operator_id: OP, client_slug: b.slug, client_name: name, note: String(b.note).trim(), from_name: c.family_contact_name || 'Family',
+      visible_to: 'operator', created_at: new Date().toISOString() };
+    db.familyNotes.push(row);
+    logRow('family_private_note', '/family/private-note', name, null, { note_id: row.id, from: c.family_contact_name });
+    return { success: true, note_id: row.id };
   });
 
   window.addEventListener('load', function () {

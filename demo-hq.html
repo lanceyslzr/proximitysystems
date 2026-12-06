@@ -49,8 +49,12 @@
         if (!hit) { entry.status = method === 'GET' ? 200 : 501; return resolve(json(entry.status, { success: false, error: 'This part is not in the demo yet.' })); }
         var params = {}; hit.keys.forEach(function (k, j) { params[k] = decodeURIComponent(m[j + 1]); });
         var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
+        // Request headers, names in lower case as a server reads them (the family portal sends its PIN in x-family-pin).
+        var headers = {}; try { var hs = (init && init.headers) || (input && input.headers) || {};
+          if (typeof Headers !== 'undefined' && hs instanceof Headers) hs.forEach(function (v, k) { headers[String(k).toLowerCase()] = v; });
+          else Object.keys(hs).forEach(function (k) { headers[String(k).toLowerCase()] = hs[k]; }); } catch (e) { }
         try {
-          var out = hit.fn({ params: params, query: query, body: body || {}, method: method });
+          var out = hit.fn({ params: params, query: query, body: body || {}, method: method, headers: headers });
           // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
           // has a status field of its own (PATCH /hq/booking/:id/status answers status: 'on_hold').
           var wrapped = !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
@@ -124,7 +128,8 @@
     ],
     clients: [
       { first_name: 'Isolde', last_name: 'Varga', email: null, address: '48 Wrenhaven Lane', lat: 43.589, lng: -79.6441,
-        portal_slug: 'isolde-varga-kgwt', status: 'active', requires_two_psw: false, two_psw_reason: null,
+        portal_slug: 'isolde-varga-kgwt', status: 'active', schedule: 'Mon, Tue, Thu, Fri, 8:00 to 16:00',   /* CLAUDE: the clients.schedule text, which the family home shows */
+        requires_two_psw: false, two_psw_reason: null,
         mobility_level: 'Ambulatory with walker', cognitive_status: 'Alert and oriented', care_type: 'Personal Support',
         date_of_birth: '1946-03-12',
         care_notes: 'Retired schoolteacher, lives alone. Independent with eating, needs standby assist for bathing and dressing. Prefers morning visits and a short walk after lunch when weather allows. Allergic to penicillin.',
@@ -143,7 +148,8 @@
         consent_given: true, consent_date: '2025-04-02', allergies: 'Penicillin', dnr_status: 'Full code', physician_name: 'Dr. Ansel Brooke', physician_phone: '905 555 0110' },   // CLAUDE: rates, physician
       // CLAUDE: two more invented clients so HQ has an agency to show (names, addresses, care details all invented).
       { id: '1c8f4b63-2d5e-4a7f-8b32-6e9d8f3a2b02', first_name: 'Rupert', last_name: 'Lindqvist', email: null, phone: null, address: '9 Fernhollow Crescent', lat: 43.5953, lng: -79.6312,
-        portal_slug: 'rupert-lindqvist-pq7m', status: 'active', requires_two_psw: false, two_psw_reason: null,
+        portal_slug: 'rupert-lindqvist-pq7m', status: 'active', schedule: 'Mon, Wed, Fri, 9:00 to 13:00',   /* CLAUDE */
+        requires_two_psw: false, two_psw_reason: null,
         mobility_level: 'Independent with a cane', cognitive_status: 'Mild memory loss', care_type: 'Companionship', date_of_birth: '1939-07-22',
         care_notes: 'Retired engineer, lives with his daughter who works days. Enjoys crosswords and a walk to the park bench.',
         care_directives: 'Remind about lunch and evening medication. Keep the stove off when leaving.',
@@ -156,7 +162,8 @@
         preferences: 'Likes to talk about bridges and trains. Prefers tea to coffee.', assigned_psw: 'Xavier Boateng',
         client_rate: 38, psw_rate: 21.5, created_at: '2025-06-10T14:00:00.000+00:00', consent_given: true, consent_date: '2025-06-10' },
       { id: '2d9a5c74-3e6f-4b8a-9c43-7fae9a4b3c03', first_name: 'Marguerite', last_name: 'Sato', email: null, phone: null, address: '230 Quillfeather Road', lat: 43.5826, lng: -79.6538,
-        portal_slug: 'marguerite-sato-r4wd', status: 'active', requires_two_psw: false, two_psw_reason: null,
+        portal_slug: 'marguerite-sato-r4wd', status: 'active', schedule: 'Every day, 17:00 to 20:00',   /* CLAUDE */
+        requires_two_psw: false, two_psw_reason: null,
         mobility_level: 'Uses a wheelchair', cognitive_status: 'Alert and oriented', care_type: 'Personal Support', date_of_birth: '1951-11-03',
         care_notes: 'Former librarian. Uses a wheelchair since a stroke last year. Very independent and likes to direct her own care.',
         care_directives: 'Two step transfer with the transfer board. Check skin on heels at each evening visit.',
@@ -214,7 +221,7 @@
         db.bookings.push(pb);
         db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', hours_worked: hrs, status: 'completed', visit_stage: 'complete', booking_id: pb.id,
           checkin_time: ds + 'T' + tin + ':00', created_at: ds + 'T' + tin + ':00.000-05:00', updated_at: ds + 'T' + tout + ':00.000-05:00', visit_notes: null, geofence_status: 'pass', checkin_distance_m: 6, checkin_lat: c.lat, checkin_lng: c.lng,
-          tasks_completed: ['Personal care', 'Meal prepared', 'Medication reminder'], client_mood: 'Good',
+          tasks_completed: JSON.stringify(['Personal care', 'Meal prepared', 'Medication reminder']), client_mood: 'Good',   /* visits.tasks_completed is text in the live database; the server's array is stored as JSON text with no spaces (measured in the live database 2026-12-06: 149 of 149) */
           visit_summary: pl.psw + ' supported ' + pl.client + ' from ' + tin + ' to ' + tout + '. ' + first + ' noted a good visit with no concerns.' }));   // CLAUDE: summary
       }
     });
@@ -288,7 +295,7 @@
           var a1 = hm(st + 2), a2 = hm(st + pl.minutes + 1); bk.time_in = a1; bk.time_out = a2;
           db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: a1 + ':00', time_out: a2 + ':00', hours_worked: Math.round((pl.minutes - 1) / 60 * 100) / 100, status: 'completed', visit_stage: 'complete',
             checkin_time: ds + 'T' + a1 + ':00', created_at: ds + 'T' + a1 + ':00.000-05:00', updated_at: ds + 'T' + a2 + ':00.000-05:00', booking_id: bk.id, geofence_status: 'pass', checkin_distance_m: 5, checkin_lat: c.lat, checkin_lng: c.lng,
-            tasks_completed: ['Personal care', 'Meal prepared'], client_mood: 'Good', visit_summary: pl.psw + ' visited ' + pl.client + ' from ' + a1 + ' to ' + a2 + '. No concerns.', visit_notes: null }));   // CLAUDE
+            tasks_completed: JSON.stringify(['Personal care', 'Meal prepared']), client_mood: 'Good', visit_summary: pl.psw + ' visited ' + pl.client + ' from ' + a1 + ' to ' + a2 + '. No concerns.', visit_notes: null }));   // CLAUDE
         }
         db.bookings.push(bk);
       });
@@ -392,7 +399,7 @@
     var lim = Math.min(parseInt(q.query.limit, 10) || 500, 2000);
     var vs = db.visits.filter(function (v) { return (!q.query.from_date || v.visit_date >= q.query.from_date) && (!q.query.to_date || v.visit_date <= q.query.to_date) && (!q.query.psw_name || v.psw_name === q.query.psw_name) && v.status !== 'scheduled'; })
       .sort(function (a, b) { return a.visit_date < b.visit_date ? 1 : a.visit_date > b.visit_date ? -1 : 0; });
-    var all = vs.length; vs = vs.slice(0, lim).map(function (v) { var o = copy(v); if (Array.isArray(o.tasks_completed)) o.tasks_completed = o.tasks_completed.join(', '); return o; });
+    var all = vs.length; vs = vs.slice(0, lim).map(function (v) { return copy(v); });   // the server sends tasks_completed as stored (text)
     var t = today(), tv = vs.filter(function (v) { return v.visit_date === t; }), mv = vs.filter(function (v) { return (v.visit_date || '').indexOf(t.slice(0, 7)) === 0; });
     var sum = function (a) { return Math.round(a.reduce(function (s, v) { return s + (parseFloat(v.hours_worked) || 0); }, 0) * 100) / 100; };
     return { visits: vs, summary: { today_count: tv.length, hours_today: sum(tv), psws_active_today: Object.keys(tv.reduce(function (o, v) { if (v.psw_name) o[v.psw_name] = 1; return o; }, {})).length,
