@@ -93,6 +93,43 @@
       return new Response(r.text, { status: r.status, headers: { 'Content-Type': 'application/json' } });
     });
   };
+  // NAVIGATIONS TO THE SERVER. A link or a new window is not a fetch, and no Content Security Policy rule covers it, so
+  // without this a visitor's tap leaves the demo (measured 2026-12-07: a caregiver's Documents tab, VIEW, opened a tab
+  // that sent GET /hq/psw-document to Railway with the demo token). Every such address is asked of the demo's server
+  // instead, and the new tab shows its answer: a route that redirects (status 302, json.location) opens that address, any
+  // other answer is shown as the JSON the real server would show in that tab. The tab is opened during the tap, so a popup
+  // blocker treats it as the visitor's own; the answer fills it a moment later.
+  function onServer(href) { try { return new URL(href, document.baseURI).origin === RAIL; } catch (e) { return false; } }
+  var realOpen = window.open.bind(window);
+  PX.navigate = function (href, w) {
+    var abs = new URL(href, document.baseURI).href;
+    return Promise.resolve(PX.server.handle('GET', abs, {}, '')).then(function (r) {
+      if (PX.remote) { var e = JSON.parse(r.entry); e.frame = true; e.nav = true; log.push(e); }
+      PX.navs = (PX.navs || 0) + 1;
+      var d = null; try { d = JSON.parse(r.text); } catch (x) { }
+      var target = (r.status === 302 && d && typeof d.location === 'string') ? d.location
+        : URL.createObjectURL(new Blob([r.text || ''], { type: 'application/json' }));
+      if (w && !w.closed) w.location.href = target; else realOpen(target, '_blank');
+      return target;
+    });
+  };
+  window.open = function (url) {
+    if (url != null && onServer(String(url))) { var w = realOpen('about:blank', '_blank'); PX.navigate(String(url), w); return w; }
+    return realOpen.apply(window, arguments);
+  };
+  // A link to the server keeps its address in data-px-href and shows '#' instead, so "open in new tab" from the menu
+  // opens nothing outside; a tap, a middle click or Enter on it goes through PX.navigate.
+  var SEL = 'a[href^="' + RAIL + '"]';
+  function disarm(root) { (root.querySelectorAll ? root.querySelectorAll(SEL) : []).forEach(function (a) { a.setAttribute('data-px-href', a.getAttribute('href')); a.setAttribute('href', '#'); }); }
+  function onTap(ev) {
+    var a = ev.target && ev.target.closest ? ev.target.closest('a[data-px-href],' + SEL) : null; if (!a) return;
+    var h = a.getAttribute('data-px-href') || a.getAttribute('href'); if (!onServer(h)) return;
+    ev.preventDefault(); ev.stopImmediatePropagation(); PX.navigate(h, realOpen('about:blank', '_blank'));
+  }
+  document.addEventListener('click', onTap, true); document.addEventListener('auxclick', onTap, true);
+  try { new MutationObserver(function () { disarm(document); }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['href'] }); } catch (e) { PX.navError = String(e); }
+  PX.disarm = disarm;
+
   // IN A FRAME OF THE LINKED DEMO the portal's document is about:srcdoc, and a history entry whose address resolves against
   // the page around it is refused (measured: HQ's showSect pushState('#clients') throws SecurityError there). The entry is
   // then kept without an address, which is all a framed portal needs; outside a frame nothing changes.
