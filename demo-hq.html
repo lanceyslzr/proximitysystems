@@ -13,7 +13,7 @@
   'use strict';
   var RAIL = 'https://proximity-agent-production.up.railway.app';
   var routes = [], log = [];
-  var PX = window.PXDemo = { log: log, routes: routes, db: {}, delay: 120 };
+  var PX = window.PXDemo = { log: log, routes: routes, db: {}, delay: 120, serverOnly: !!window.PXServerOnly };   // serverOnly: the linked demo's page around the portals, which runs the server and no portal
 
   function json(status, obj) {
     return new Response(JSON.stringify(obj), { status: status, headers: { 'Content-Type': 'application/json' } });
@@ -24,15 +24,11 @@
     routes.push({ method: method, pattern: pattern, re: re, keys: keys, fn: fn });
   };
 
-  // THE FAKE SERVER. Same origin requests (the page's own files) go to the network as usual; the Railway address is
-  // answered by a route here; anything else (routing, address lookup) is answered "not in the demo" without a request.
-  var realFetch = window.fetch.bind(window);
-  window.fetch = function (input, init) {
-    var url = typeof input === 'string' ? input : (input && input.url) || String(input);
-    var u; try { u = new URL(url, location.href); } catch (e) { return realFetch(input, init); }
-    if (u.origin === location.origin) return realFetch(input, init);
-    var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-    var body = init && init.body; try { if (typeof body === 'string') body = JSON.parse(body); } catch (e) { }
+  // THE FAKE SERVER. One function answers every request to the Railway address, from the routes and the database held in
+  // memory. It takes and gives text only, so the same server can answer a portal in its own page or, when the portal runs
+  // in a frame of the linked demo, from the page around it (step 4): no object ever crosses between pages.
+  PX.handle = function (method, href, headers, bodyText) {
+    var u = new URL(href), body = null; try { body = bodyText ? JSON.parse(bodyText) : null; } catch (e) { body = bodyText; }
     var hit = null, m = null;
     if (u.origin === RAIL) for (var i = 0; i < routes.length; i++) {
       if (routes[i].method === method && (m = routes[i].re.exec(u.pathname))) { hit = routes[i]; break; }
@@ -43,30 +39,54 @@
       setTimeout(function () {
         // Not the demo's server: an outside service (the OSRM routing service). The demo has none, so it answers the
         // way an unreachable service does, and the app takes its own fallback (a straight line, a default ETA).
-        if (!hit && u.origin !== RAIL) { entry.status = 'unreachable'; return resolve(Promise.reject(new TypeError('Failed to fetch'))); }
+        if (!hit && u.origin !== RAIL) { entry.status = 'unreachable'; return resolve({ unreachable: true, entry: JSON.stringify(entry) }); }
         // A read the demo does not know answers 200 with success false (the app shows its own empty state); a write answers 501, so an
         // app that checks only the status says it failed instead of claiming it worked (measured: HQ's onboardClientFull checks only r.ok).
-        if (!hit) { entry.status = method === 'GET' ? 200 : 501; return resolve(json(entry.status, { success: false, error: 'This part is not in the demo yet.' })); }
+        if (!hit) { entry.status = method === 'GET' ? 200 : 501; return resolve({ status: entry.status, text: JSON.stringify({ success: false, error: 'This part is not in the demo yet.' }), entry: JSON.stringify(entry) }); }
         var params = {}; hit.keys.forEach(function (k, j) { params[k] = decodeURIComponent(m[j + 1]); });
         var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
-        // Request headers, names in lower case as a server reads them (the family portal sends its PIN in x-family-pin).
-        var headers = {}; try { var hs = (init && init.headers) || (input && input.headers) || {};
-          if (typeof Headers !== 'undefined' && hs instanceof Headers) hs.forEach(function (v, k) { headers[String(k).toLowerCase()] = v; });
-          else Object.keys(hs).forEach(function (k) { headers[String(k).toLowerCase()] = hs[k]; }); } catch (e) { }
         try {
-          var out = hit.fn({ params: params, query: query, body: body || {}, method: method, headers: headers });
+          var out = hit.fn({ params: params, query: query, body: body || {}, method: method, headers: headers || {} });
           // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
           // has a status field of its own (PATCH /hq/booking/:id/status answers status: 'on_hold').
           var wrapped = !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
           entry.status = wrapped ? out.status : 200;
-          resolve(json(entry.status, wrapped ? out.json : out));
+          resolve({ status: entry.status, text: JSON.stringify(wrapped ? out.json : out), entry: JSON.stringify(entry) });
         } catch (e) {
           entry.status = 500; entry.error = String(e && e.message || e);
-          resolve(json(500, { success: false, error: 'Demo engine error' }));
+          resolve({ status: 500, text: JSON.stringify({ success: false, error: 'Demo engine error' }), entry: JSON.stringify(entry) });
         }
       }, PX.delay);
     });
   };
+  // Framed in the linked demo: the server is the one in the page around this frame (it set window.PXServer).
+  try { if (window.parent !== window && window.parent.PXServer && typeof window.parent.PXServer.handle === 'function') PX.remote = window.parent.PXServer; } catch (e) { }
+  PX.server = PX.remote || PX;
+
+  var realFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    var url = typeof input === 'string' ? input : (input && input.url) || String(input);
+    var u; try { u = new URL(url, location.href); } catch (e) { return realFetch(input, init); }
+    // The page's own files go to the network as usual (in a srcdoc frame the address is about:srcdoc, so the base is the page around it).
+    if (u.origin === location.origin || (location.protocol === 'about:' && u.origin === document.baseURI.replace(/^(https?:\/\/[^/]+).*$/, '$1'))) return realFetch(input, init);
+    var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    var body = init && init.body; var bodyText = typeof body === 'string' ? body : (body == null ? '' : '');
+    // Request headers, names in lower case as a server reads them (the family portal sends its PIN in x-family-pin).
+    var headers = {}; try { var hs = (init && init.headers) || (input && input.headers) || {};
+      if (typeof Headers !== 'undefined' && hs instanceof Headers) hs.forEach(function (v, k) { headers[String(k).toLowerCase()] = v; });
+      else Object.keys(hs).forEach(function (k) { headers[String(k).toLowerCase()] = hs[k]; }); } catch (e) { }
+    return Promise.resolve(PX.server.handle(method, u.href, JSON.parse(JSON.stringify(headers)), bodyText)).then(function (r) {
+      if (PX.remote) { var entry = JSON.parse(r.entry); entry.frame = true; log.push(entry); }   // framed: this page keeps its own record too (standalone, the server's record is this page's)
+      if (r.unreachable) throw new TypeError('Failed to fetch');
+      return new Response(r.text, { status: r.status, headers: { 'Content-Type': 'application/json' } });
+    });
+  };
+  // IN A FRAME OF THE LINKED DEMO the portal's document is about:srcdoc, and a history entry whose address resolves against
+  // the page around it is refused (measured: HQ's showSect pushState('#clients') throws SecurityError there). The entry is
+  // then kept without an address, which is all a framed portal needs; outside a frame nothing changes.
+  ['pushState', 'replaceState'].forEach(function (k) { var orig = history[k];
+    if (typeof orig === 'function') history[k] = function (state, title, url) { try { return orig.apply(history, arguments); } catch (e) {
+      if (e && e.name === 'SecurityError') return orig.call(history, state, title); throw e; } }; });
 
   // FRESH EVERY VISIT. The app keeps caches, the checklist, the care plan acknowledgement and the caregiver's name in
   // localStorage and sessionStorage (measured: 9 and 2 keys after one visit). Here both live in memory only, so the
@@ -321,13 +341,46 @@
     return { success: true, submitted_at: at, form_id: row.id };
   });
 
-  // A stand in for the Supabase library: the app connects its live channel here, and the engine can call it later.
-  var channels = PX.channels = [];
+  // family_messages: one office message to Isolde's family, so the thread is not empty.
+  db.famMessages = [{ id: uuid(), operator_id: 'demo-op', client_slug: 'isolde-varga-kgwt', sender: 'lance', read_at: null,
+    message: 'Hello Petra, this is the office. Amara will be with your mother on her usual days this week. Reply here any time.',   // CLAUDE
+    created_at: addDays(TODAY, -2) + 'T15:20:00.000+00:00' }];
+
+  // A stand in for the Supabase library. The app's live channel registers its listeners with the server that answers this
+  // page (its own, or in the linked demo the one in the page around it), and PX.notify calls them the way Supabase Realtime
+  // does: every channel with a postgres_changes listener whose table, event and filter (column=eq.value) match the row,
+  // the writer's own channel included. A change arrives as text and is read in the listening page, so no object crosses pages.
+  var channels = PX.channels = PX.channels || [];
+  var registry = (PX.server && PX.server.channels) || channels;
   window.supabase = { createClient: function () { return {
-    channel: function (name) { var ch = { name: name, handlers: [], on: function (ev, filter, cb) { ch.handlers.push({ ev: ev, filter: filter, cb: cb }); return ch; },
-      subscribe: function (cb) { if (cb) setTimeout(function () { cb('SUBSCRIBED'); }, 50); return ch; }, unsubscribe: function () { return Promise.resolve('ok'); } };
-      channels.push(ch); return ch; },
-    removeChannel: function (ch) { var i = channels.indexOf(ch); if (i >= 0) channels.splice(i, 1); return Promise.resolve('ok'); } }; } };
+    channel: function (name) { var ch = { name: name, handlers: [], win: window,
+        on: function (ev, filter, cb) { ch.handlers.push({ ev: ev, filter: JSON.stringify(filter || {}), deliver: function (text) { cb(JSON.parse(text)); } }); return ch; },
+        subscribe: function (cb) { if (cb) setTimeout(function () { cb('SUBSCRIBED'); }, 50); return ch; }, unsubscribe: function () { return Promise.resolve('ok'); } };
+      registry.push(ch); return ch; },
+    removeChannel: function (ch) { var i = registry.indexOf(ch); if (i >= 0) registry.splice(i, 1); return Promise.resolve('ok'); } }; } };
+  PX.notify = function (table, event, row, old) {
+    var now = new Date().toISOString(), rowText = JSON.stringify(row || {}), oldText = JSON.stringify(old || {});
+    setTimeout(function () {
+      for (var i = channels.length - 1; i >= 0; i--) {
+        var ch = channels[i], alive = false;
+        try { alive = !!ch.win && !ch.win.closed && !!ch.win.document; } catch (e) { alive = false; }
+        if (!alive) { channels.splice(i, 1); continue; }   // its page was reloaded or closed
+        (ch.handlers || []).forEach(function (h) {
+          try {
+            if (h.ev !== 'postgres_changes') return;
+            var f = JSON.parse(h.filter), r = JSON.parse(rowText);
+            if (f.table && f.table !== table) return;
+            if (f.event && f.event !== '*' && f.event !== event) return;
+            if (f.filter) { var mm = /^([a-z_]+)=eq\.(.*)$/.exec(f.filter); if (!mm) return;
+              var want = mm[2]; try { want = decodeURIComponent(want); } catch (e) { }
+              var src = event === 'DELETE' ? JSON.parse(oldText) : r; if (String(src[mm[1]]) !== want) return; }
+            h.deliver(JSON.stringify({ schema: 'public', table: table, eventType: event, commit_timestamp: now, new: event === 'DELETE' ? {} : r, old: JSON.parse(oldText), errors: null }));
+            PX.notified = (PX.notified || 0) + 1;
+          } catch (e) { PX.notifyError = String(e && e.message || e); }
+        });
+      }
+    }, 300);
+  };
 
 }());
 /* HQ. The agency is the demo agency, and HQ signs in through its own keypad: the engine types four digits and its
@@ -337,11 +390,11 @@
   'use strict';
   var PX = window.PXDemo, R = PX.route, db = PX.db;
   window._hqOperatorId = 'demo-op';
-  var TOKEN = 'demo-' + PX.uuid();   // known only to this fake server
+  var TOKEN = PX.hqToken = 'demo-' + PX.uuid();   // known only to this fake server
   R('POST', '/hq/auth', function (q) {
     return { success: true, token: TOKEN, operator_id: 'demo-op', agency_name: db.agency.agency_name };
   });
-  window.addEventListener('load', function () {
+  if (!PX.serverOnly) window.addEventListener('load', function () {
     setTimeout(function () {
       try { ['2', '0', '2', '6'].forEach(function (k) { lk(k); }); PX.signedIn = 'typed'; } catch (e) { PX.signInError = String(e && e.message || e); }
     }, 0);
@@ -533,8 +586,8 @@
     var clientName = c ? fullName(c) : id, pswName = u.assigned_psw || (c && c.assigned_psw), fields = Object.keys(u);
     PX.addLog(fields.some(function (f) { return f === 'requires_two_psw' || f === 'two_psw_reason'; }) ? 'client.two_psw_updated' : 'client.updated', 'hq', clientName);
     var care = ['care_notes', 'care_directives', 'mobility_level', 'cognitive_status', 'medications', 'assigned_psw'].filter(function (f) { return u[f] !== undefined; });
-    if (care.length && pswName) db.notes.push({ id: uuid(), operator_id: OP, psw_name: pswName, sender: 'HQ', message: clientName + "'s profile was updated: " + care.join(', ') + '. Review before your next visit.',
-      direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null, created_at: new Date().toISOString() });   // the table's defaults (migrations.sql); sender_type's default UNVERIFIED, null
+    if (care.length && pswName) PX.notify('psw_notes', 'INSERT', db.notes[db.notes.push({ id: uuid(), operator_id: OP, psw_name: pswName, sender: 'HQ', message: clientName + "'s profile was updated: " + care.join(', ') + '. Review before your next visit.',
+      direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null, created_at: new Date().toISOString() }) - 1]);   // the table's defaults (migrations.sql); sender_type's default UNVERIFIED, null
     return { success: true, clientName: clientName };
   });
   // The client page's Care Plan notes (family_notes, note_type hq_internal) and File Notes (system_logs, file_note), as server.js keeps them.
@@ -547,8 +600,8 @@
     var b = q.body, note = b.note && String(b.note).trim(); if (!note) return err(400, { error: 'note required' });
     var now = new Date().toISOString(), row = { id: uuid(), operator_id: OP, client_slug: q.params.slug, note: note, created_by: b.created_by || 'lance', created_at: now, note_type: 'hq_internal' };
     db.familyNotes.push(row);
-    if (b.notify_psw) { var c = bySlug(q.params.slug); if (c && c.assigned_psw) db.notes.push({ id: uuid(), operator_id: OP, psw_name: c.assigned_psw, sender: 'HQ', message: 'New care note for ' + (c.first_name || q.params.slug) + ': ' + note,
-      direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null, created_at: now }); }
+    if (b.notify_psw) { var c = bySlug(q.params.slug); if (c && c.assigned_psw) PX.notify('psw_notes', 'INSERT', db.notes[db.notes.push({ id: uuid(), operator_id: OP, psw_name: c.assigned_psw, sender: 'HQ', message: 'New care note for ' + (c.first_name || q.params.slug) + ': ' + note,
+      direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null, created_at: now }) - 1]); }
     return { success: true, note: copy(row) };
   });
   R('GET', '/hq/file-notes', function (q) {
@@ -567,7 +620,7 @@
   function officeNote(psw, sender, message) {
     var row = { id: uuid(), operator_id: OP, psw_name: psw, sender: sender, message: message, direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null,
       created_at: new Date().toISOString() };   // the psw_notes defaults (migrations.sql); sender_type's default UNVERIFIED, null
-    db.notes.push(row); return row;
+    db.notes.push(row); PX.notify('psw_notes', 'INSERT', row); return row;
   }
   function logRow(type, source, name, payload) { db.logs.push({ id: uuid(), event_type: type, event_source: source, contact_name: name || null, contact_email: null, status: 'success', payload: payload || null,
     created_at: new Date().toISOString() }); }
@@ -593,7 +646,7 @@
     var row = PX.bookingRow({ operator_id: OP, client_name: b.client_name, client_email: b.client_email || null, client_phone: b.client_phone || null, booking_type: b.booking_type, scheduled_date: b.scheduled_date,
       scheduled_time: b.scheduled_time, duration_minutes: b.duration_minutes || 60, assigned_to: b.assigned_to || null, location: b.location || null, notes: b.notes || null, status: 'scheduled',
       created_by: b.created_by || 'lance', created_source: 'hq', series_id: b.series_id || null, joint_booking_id: b.joint_booking_id || null, recurring: false, created_at: new Date().toISOString() });
-    db.bookings.push(row);
+    db.bookings.push(row); PX.notify('bookings', 'INSERT', row);
     logRow('booking_created', '/hq/booking', b.client_name, { booking_type: b.booking_type, scheduled_date: b.scheduled_date, scheduled_time: b.scheduled_time });
     if (b.assigned_to) officeNote(b.assigned_to, 'lance', 'New shift assigned: ' + b.client_name + ' on ' + b.scheduled_date + (b.scheduled_time ? ' at ' + b.scheduled_time : '') + '. Check your portal for details.');
     var out = { success: true, booking: copy(row) }; if (warn) out.time_off_warning = warn; return out;
@@ -603,7 +656,7 @@
     ['assigned_to', 'scheduled_date', 'scheduled_time', 'duration_minutes', 'status'].forEach(function (k) { if (b[k] !== undefined) u[k] = b[k]; });
     var row = db.bookings.filter(function (x) { return x.id === q.params.id; })[0];
     if (!row) return err(500, { error: 'Booking not found.' });   // CLAUDE wording: the server's .single() fails here with the database's own message
-    Object.keys(u).forEach(function (k) { row[k] = u[k]; });
+    var oldRow = JSON.parse(JSON.stringify(row)); Object.keys(u).forEach(function (k) { row[k] = u[k]; }); PX.notify('bookings', 'UPDATE', row, oldRow);
     logRow('booking_updated', '/hq/booking/:id', row.client_name, u);
     if (row.assigned_to && (u.scheduled_date !== undefined || u.scheduled_time !== undefined || u.assigned_to !== undefined)) {
       officeNote(row.assigned_to, 'lance', u.assigned_to ? 'A shift has been reassigned to you for ' + row.client_name + ' on ' + row.scheduled_date + '. Check your schedule.'
@@ -618,8 +671,9 @@
     if (st !== 'scheduled' && !reason) return err(400, { error: 'A reason is required to put a shift on hold or cancel it' });
     var row = db.bookings.filter(function (x) { return x.id === q.params.id; })[0]; if (!row) return err(404, { error: 'Booking not found' });
     var was = row.status, now = new Date().toISOString();
-    row.status = st; row.status_reason = st === 'scheduled' ? null : reason;
+    var before = JSON.parse(JSON.stringify(row)); row.status = st; row.status_reason = st === 'scheduled' ? null : reason;
     if (st === 'cancelled') { row.cancelled_at = now; row.cancelled_by = by; row.cancellation_reason = reason; } else { row.cancelled_at = null; row.cancelled_by = null; row.cancellation_reason = null; }
+    PX.notify('bookings', 'UPDATE', row, before);
     logRow('booking_status_changed', '/hq/booking/:id/status', row.client_name, { status: st, reason: reason, changed_by: by, scheduled_date: row.scheduled_date });
     if (was !== st && row.assigned_to) { var when = row.scheduled_date + (row.scheduled_time ? ' at ' + row.scheduled_time : '');
       officeNote(row.assigned_to, 'lance', st === 'on_hold' ? 'A shift was placed on hold: ' + row.client_name + ' on ' + when + '. Reason: ' + reason + '. Check your updated schedule in the portal.'
@@ -629,7 +683,7 @@
   });
   R('DELETE', '/hq/booking/:id', function (q) {
     var row = db.bookings.filter(function (x) { return x.id === q.params.id; })[0];
-    if (row) { row.deleted_at = new Date().toISOString(); row.status = 'cancelled';
+    if (row) { var gone = JSON.parse(JSON.stringify(row)); row.deleted_at = new Date().toISOString(); row.status = 'cancelled'; PX.notify('bookings', 'UPDATE', row, gone);
       if (row.assigned_to) officeNote(row.assigned_to, 'HQ', 'A shift has been removed: ' + row.client_name + ' on ' + row.scheduled_date + (row.scheduled_time ? ' at ' + row.scheduled_time : '') + '. Check your updated schedule in the portal.'); }
     return { success: true };
   });
@@ -662,6 +716,24 @@
     top.forEach(function (s) { var r = []; if (s.visit_count > 0) r.push(s.visit_count + ' visit' + (s.visit_count !== 1 ? 's' : '') + ' with this client'); if (s.avg_rating) r.push(s.avg_rating + '★ avg rating');
       if (s.is_assigned) r.push('assigned PSW'); if (s.day_available) r.push('available ' + dow); s.reason = r.length ? r.join(' · ') : 'No prior history with this client'; });
     return { success: true, top_suggestions: top, blocked_psws: blocked, assigned_psw: assigned, date: date, day_of_week: dow };
+  });
+  // GET /hq/family-notes (server.js 28043): every family_notes row of the agency, newest first, up to limit (50).
+  R('GET', '/hq/family-notes', function (q) {
+    var lim = parseInt(q.query.limit, 10) || 50;
+    return { success: true, notes: copy(db.familyNotes.slice().sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; }).slice(0, lim)) };
+  });
+  // POST /hq/family-reply (server.js 23573): the office's message into the family's thread, sender 'hq', and the activity row
+  // the server writes (family_message, contact_name "<first> <last>", which differs from the family's own "Family of <name>",
+  // so HQ shows the two as separate rows: P32). Nothing is emailed or pushed.
+  db.famMessages = db.famMessages || [];
+  R('POST', '/hq/family-reply', function (q) {
+    var b = q.body; if (!b.slug || !b.message) return err(400, { error: 'slug and message required' });
+    var c = bySlug(b.slug); if (!c) return err(404, { error: 'Client not found' });
+    var row = { id: uuid(), operator_id: OP, client_slug: b.slug, sender: 'hq', message: b.message, read_at: null, created_at: new Date().toISOString() };
+    db.famMessages.push(row); PX.notify('family_messages', 'INSERT', row);
+    db.logs.push({ id: uuid(), operator_id: OP, event_type: 'family_message', event_source: '/hq/family-reply', contact_name: fullName(c), contact_email: c.family_email || null,
+      payload: { message: b.message, sender: 'hq' }, status: 'success', created_at: new Date().toISOString() });
+    return { success: true };
   });
   // POST /psw/note, the office branch only (HQ's notifySide). A caregiver's own message stays not in the demo for now.
   R('POST', '/psw/note', function (q) {

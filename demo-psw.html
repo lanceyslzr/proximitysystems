@@ -15,7 +15,7 @@
   'use strict';
   var RAIL = 'https://proximity-agent-production.up.railway.app';
   var routes = [], log = [];
-  var PX = window.PXDemo = { log: log, routes: routes, db: {}, delay: 120 };
+  var PX = window.PXDemo = { log: log, routes: routes, db: {}, delay: 120, serverOnly: !!window.PXServerOnly };   // serverOnly: the linked demo's page around the portals, which runs the server and no portal
 
   function json(status, obj) {
     return new Response(JSON.stringify(obj), { status: status, headers: { 'Content-Type': 'application/json' } });
@@ -26,15 +26,11 @@
     routes.push({ method: method, pattern: pattern, re: re, keys: keys, fn: fn });
   };
 
-  // THE FAKE SERVER. Same origin requests (the page's own files) go to the network as usual; the Railway address is
-  // answered by a route here; anything else (routing, address lookup) is answered "not in the demo" without a request.
-  var realFetch = window.fetch.bind(window);
-  window.fetch = function (input, init) {
-    var url = typeof input === 'string' ? input : (input && input.url) || String(input);
-    var u; try { u = new URL(url, location.href); } catch (e) { return realFetch(input, init); }
-    if (u.origin === location.origin) return realFetch(input, init);
-    var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-    var body = init && init.body; try { if (typeof body === 'string') body = JSON.parse(body); } catch (e) { }
+  // THE FAKE SERVER. One function answers every request to the Railway address, from the routes and the database held in
+  // memory. It takes and gives text only, so the same server can answer a portal in its own page or, when the portal runs
+  // in a frame of the linked demo, from the page around it (step 4): no object ever crosses between pages.
+  PX.handle = function (method, href, headers, bodyText) {
+    var u = new URL(href), body = null; try { body = bodyText ? JSON.parse(bodyText) : null; } catch (e) { body = bodyText; }
     var hit = null, m = null;
     if (u.origin === RAIL) for (var i = 0; i < routes.length; i++) {
       if (routes[i].method === method && (m = routes[i].re.exec(u.pathname))) { hit = routes[i]; break; }
@@ -45,30 +41,54 @@
       setTimeout(function () {
         // Not the demo's server: an outside service (the OSRM routing service). The demo has none, so it answers the
         // way an unreachable service does, and the app takes its own fallback (a straight line, a default ETA).
-        if (!hit && u.origin !== RAIL) { entry.status = 'unreachable'; return resolve(Promise.reject(new TypeError('Failed to fetch'))); }
+        if (!hit && u.origin !== RAIL) { entry.status = 'unreachable'; return resolve({ unreachable: true, entry: JSON.stringify(entry) }); }
         // A read the demo does not know answers 200 with success false (the app shows its own empty state); a write answers 501, so an
         // app that checks only the status says it failed instead of claiming it worked (measured: HQ's onboardClientFull checks only r.ok).
-        if (!hit) { entry.status = method === 'GET' ? 200 : 501; return resolve(json(entry.status, { success: false, error: 'This part is not in the demo yet.' })); }
+        if (!hit) { entry.status = method === 'GET' ? 200 : 501; return resolve({ status: entry.status, text: JSON.stringify({ success: false, error: 'This part is not in the demo yet.' }), entry: JSON.stringify(entry) }); }
         var params = {}; hit.keys.forEach(function (k, j) { params[k] = decodeURIComponent(m[j + 1]); });
         var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
-        // Request headers, names in lower case as a server reads them (the family portal sends its PIN in x-family-pin).
-        var headers = {}; try { var hs = (init && init.headers) || (input && input.headers) || {};
-          if (typeof Headers !== 'undefined' && hs instanceof Headers) hs.forEach(function (v, k) { headers[String(k).toLowerCase()] = v; });
-          else Object.keys(hs).forEach(function (k) { headers[String(k).toLowerCase()] = hs[k]; }); } catch (e) { }
         try {
-          var out = hit.fn({ params: params, query: query, body: body || {}, method: method, headers: headers });
+          var out = hit.fn({ params: params, query: query, body: body || {}, method: method, headers: headers || {} });
           // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
           // has a status field of its own (PATCH /hq/booking/:id/status answers status: 'on_hold').
           var wrapped = !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
           entry.status = wrapped ? out.status : 200;
-          resolve(json(entry.status, wrapped ? out.json : out));
+          resolve({ status: entry.status, text: JSON.stringify(wrapped ? out.json : out), entry: JSON.stringify(entry) });
         } catch (e) {
           entry.status = 500; entry.error = String(e && e.message || e);
-          resolve(json(500, { success: false, error: 'Demo engine error' }));
+          resolve({ status: 500, text: JSON.stringify({ success: false, error: 'Demo engine error' }), entry: JSON.stringify(entry) });
         }
       }, PX.delay);
     });
   };
+  // Framed in the linked demo: the server is the one in the page around this frame (it set window.PXServer).
+  try { if (window.parent !== window && window.parent.PXServer && typeof window.parent.PXServer.handle === 'function') PX.remote = window.parent.PXServer; } catch (e) { }
+  PX.server = PX.remote || PX;
+
+  var realFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    var url = typeof input === 'string' ? input : (input && input.url) || String(input);
+    var u; try { u = new URL(url, location.href); } catch (e) { return realFetch(input, init); }
+    // The page's own files go to the network as usual (in a srcdoc frame the address is about:srcdoc, so the base is the page around it).
+    if (u.origin === location.origin || (location.protocol === 'about:' && u.origin === document.baseURI.replace(/^(https?:\/\/[^/]+).*$/, '$1'))) return realFetch(input, init);
+    var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    var body = init && init.body; var bodyText = typeof body === 'string' ? body : (body == null ? '' : '');
+    // Request headers, names in lower case as a server reads them (the family portal sends its PIN in x-family-pin).
+    var headers = {}; try { var hs = (init && init.headers) || (input && input.headers) || {};
+      if (typeof Headers !== 'undefined' && hs instanceof Headers) hs.forEach(function (v, k) { headers[String(k).toLowerCase()] = v; });
+      else Object.keys(hs).forEach(function (k) { headers[String(k).toLowerCase()] = hs[k]; }); } catch (e) { }
+    return Promise.resolve(PX.server.handle(method, u.href, JSON.parse(JSON.stringify(headers)), bodyText)).then(function (r) {
+      if (PX.remote) { var entry = JSON.parse(r.entry); entry.frame = true; log.push(entry); }   // framed: this page keeps its own record too (standalone, the server's record is this page's)
+      if (r.unreachable) throw new TypeError('Failed to fetch');
+      return new Response(r.text, { status: r.status, headers: { 'Content-Type': 'application/json' } });
+    });
+  };
+  // IN A FRAME OF THE LINKED DEMO the portal's document is about:srcdoc, and a history entry whose address resolves against
+  // the page around it is refused (measured: HQ's showSect pushState('#clients') throws SecurityError there). The entry is
+  // then kept without an address, which is all a framed portal needs; outside a frame nothing changes.
+  ['pushState', 'replaceState'].forEach(function (k) { var orig = history[k];
+    if (typeof orig === 'function') history[k] = function (state, title, url) { try { return orig.apply(history, arguments); } catch (e) {
+      if (e && e.name === 'SecurityError') return orig.call(history, state, title); throw e; } }; });
 
   // FRESH EVERY VISIT. The app keeps caches, the checklist, the care plan acknowledgement and the caregiver's name in
   // localStorage and sessionStorage (measured: 9 and 2 keys after one visit). Here both live in memory only, so the
@@ -323,13 +343,46 @@
     return { success: true, submitted_at: at, form_id: row.id };
   });
 
-  // A stand in for the Supabase library: the app connects its live channel here, and the engine can call it later.
-  var channels = PX.channels = [];
+  // family_messages: one office message to Isolde's family, so the thread is not empty.
+  db.famMessages = [{ id: uuid(), operator_id: 'demo-op', client_slug: 'isolde-varga-kgwt', sender: 'lance', read_at: null,
+    message: 'Hello Petra, this is the office. Amara will be with your mother on her usual days this week. Reply here any time.',   // CLAUDE
+    created_at: addDays(TODAY, -2) + 'T15:20:00.000+00:00' }];
+
+  // A stand in for the Supabase library. The app's live channel registers its listeners with the server that answers this
+  // page (its own, or in the linked demo the one in the page around it), and PX.notify calls them the way Supabase Realtime
+  // does: every channel with a postgres_changes listener whose table, event and filter (column=eq.value) match the row,
+  // the writer's own channel included. A change arrives as text and is read in the listening page, so no object crosses pages.
+  var channels = PX.channels = PX.channels || [];
+  var registry = (PX.server && PX.server.channels) || channels;
   window.supabase = { createClient: function () { return {
-    channel: function (name) { var ch = { name: name, handlers: [], on: function (ev, filter, cb) { ch.handlers.push({ ev: ev, filter: filter, cb: cb }); return ch; },
-      subscribe: function (cb) { if (cb) setTimeout(function () { cb('SUBSCRIBED'); }, 50); return ch; }, unsubscribe: function () { return Promise.resolve('ok'); } };
-      channels.push(ch); return ch; },
-    removeChannel: function (ch) { var i = channels.indexOf(ch); if (i >= 0) channels.splice(i, 1); return Promise.resolve('ok'); } }; } };
+    channel: function (name) { var ch = { name: name, handlers: [], win: window,
+        on: function (ev, filter, cb) { ch.handlers.push({ ev: ev, filter: JSON.stringify(filter || {}), deliver: function (text) { cb(JSON.parse(text)); } }); return ch; },
+        subscribe: function (cb) { if (cb) setTimeout(function () { cb('SUBSCRIBED'); }, 50); return ch; }, unsubscribe: function () { return Promise.resolve('ok'); } };
+      registry.push(ch); return ch; },
+    removeChannel: function (ch) { var i = registry.indexOf(ch); if (i >= 0) registry.splice(i, 1); return Promise.resolve('ok'); } }; } };
+  PX.notify = function (table, event, row, old) {
+    var now = new Date().toISOString(), rowText = JSON.stringify(row || {}), oldText = JSON.stringify(old || {});
+    setTimeout(function () {
+      for (var i = channels.length - 1; i >= 0; i--) {
+        var ch = channels[i], alive = false;
+        try { alive = !!ch.win && !ch.win.closed && !!ch.win.document; } catch (e) { alive = false; }
+        if (!alive) { channels.splice(i, 1); continue; }   // its page was reloaded or closed
+        (ch.handlers || []).forEach(function (h) {
+          try {
+            if (h.ev !== 'postgres_changes') return;
+            var f = JSON.parse(h.filter), r = JSON.parse(rowText);
+            if (f.table && f.table !== table) return;
+            if (f.event && f.event !== '*' && f.event !== event) return;
+            if (f.filter) { var mm = /^([a-z_]+)=eq\.(.*)$/.exec(f.filter); if (!mm) return;
+              var want = mm[2]; try { want = decodeURIComponent(want); } catch (e) { }
+              var src = event === 'DELETE' ? JSON.parse(oldText) : r; if (String(src[mm[1]]) !== want) return; }
+            h.deliver(JSON.stringify({ schema: 'public', table: table, eventType: event, commit_timestamp: now, new: event === 'DELETE' ? {} : r, old: JSON.parse(oldText), errors: null }));
+            PX.notified = (PX.notified || 0) + 1;
+          } catch (e) { PX.notifyError = String(e && e.message || e); }
+        });
+      }
+    }, 300);
+  };
 
 }());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
@@ -343,7 +396,7 @@
     return { success: true, notes: db.notes.filter(function (n) { return n.psw_name === q.params.psw_name; }).sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }) };
   });
   // As server.js: psw_notes has one read column, a boolean; the route sets it and answers { success }.
-  R('PATCH', '/psw/note/:id/read', function (q) { db.notes.forEach(function (n) { if (n.id === q.params.id) n.read = true; }); return { success: true }; });
+  R('PATCH', '/psw/note/:id/read', function (q) { db.notes.forEach(function (n) { if (n.id === q.params.id && !n.read) { var old = JSON.parse(JSON.stringify(n)); n.read = true; PX.notify('psw_notes', 'UPDATE', n, old); } }); return { success: true }; });
   R('GET', '/psw/incidents', function () { return { success: true, incidents: db.incidents.slice() }; });
   R('GET', '/psw/shift-offers', function () { return { success: true, offers: db.offers.slice(), total: db.offers.length }; });
   R('GET', '/psw/clients/:psw_name', function (q) {
@@ -409,7 +462,7 @@
   });
 
   // Signed in from the start, as Amara Osei: the lock screen is never shown and no PIN is ever asked for.
-  window.addEventListener('load', function () {
+  if (!PX.serverOnly) window.addEventListener('load', function () {
     setTimeout(function () {
       try { pswName = 'Amara Osei'; pswPin = PIN; unlockApp(); PX.signedIn = true; } catch (e) { PX.signInError = String(e && e.message || e); }
     }, 0);
@@ -431,7 +484,6 @@
     var dLat = toRad(bLat - aLat), dLng = toRad(bLng - aLng);
     var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
     return Math.round(Rm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))); }
-  PX.notify = PX.notify || function () { };   // step 4 sends each change to the other portals' live channels
 
   // The phone's location: at the client's door (12 m accuracy), so check in passes the 150 m rule as it would there.
   PX.here = function () { var b = db.bookings.filter(function (x) { return x.scheduled_date === torontoDate() && x.status === 'scheduled'; })[0];
