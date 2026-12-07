@@ -421,6 +421,31 @@
     }, 300);
   };
 
+  // SERVICE AGREEMENTS (section 3b). service_agreements and document_signatures, shared by HQ and the family. The invented
+  // agency starts with none, as the recorded HQ said. No migration file defines these tables (they were made in the
+  // database directly), so their columns are the ones server.js 0505b4f4 inserts and selects; any other default is unmeasured.
+  PX.db.agreements = PX.db.agreements || []; PX.db.docSignatures = PX.db.docSignatures || [];
+  // secondPersonNote, server.js 0505b4f4 line 7062, line for line.
+  PX.secondPersonNote = function (a, style) {
+    var pct = a && a.second_person_percent;
+    if (!pct) return null;
+    var scoped = Array.isArray(a.second_person_shift_types) && a.second_person_shift_types.length > 0;
+    var hours = a.billable_hours_per_day || a.worked_hours_per_day || null;
+    var money = function (v) { return (Math.round(v * 100) / 100).toFixed(2); };
+    var lead = style === 'hq' ? 'Second person' : 'Care for a second person';
+    if (scoped && a.day_rate) {
+      var perDay = a.day_rate * pct;
+      var perHour = hours ? (a.day_rate / hours) * pct : null;
+      return lead + ' during live in days is charged at '
+        + (perHour ? '$' + money(perHour) + ' per hour, which is $' + money(perDay) + ' per day'
+                   : '$' + money(perDay) + ' per day')
+        + '. It applies only to live in days agreed in advance.';
+    }
+    if (!a.hourly_rate) return null;
+    return lead + ' is charged at $' + money(a.hourly_rate * pct) + ' per hour'
+      + (scoped ? ', on live in hours only' : ', on every shift') + '.';
+  };
+
 }());
 /* FAMILY. The family portal of Isolde Varga, the invented agency's client. The page picks its client from ?c=<slug>
    and signs in through its own PIN pad: the engine puts the slug in the address before the page reads it, then types
@@ -526,15 +551,16 @@
       branding: { agency_name: a.agency_name, brand_primary: a.brand_primary, brand_accent: a.brand_accent, logo_url: a.logo_url || null, owner_phone: a.owner_phone, payment_email: a.payment_email || a.owner_email || null } };
   });
 
-  // GET /family/documents/:slug: the client's service agreements that are not superseded, with their signatures. The
-  // invented agency has none (as HQ's /hq/agreements/:slug says), so the list is empty, as the server's would be.
-  db.agreements = db.agreements || []; db.docSignatures = db.docSignatures || [];
+  // GET /family/documents/:slug (server.js 0505b4f4, 7081): the client's service agreements that are not superseded, with
+  // their signatures. HQ's engagement makes them (section 3b); the tables live in data.js, shared with HQ.
   R('GET', '/family/documents/:slug', function (q) {
     var f = famCheck(q.params.slug, pinFrom(q)); if (!f.ok) return err(f.status, { error: f.error });
     var ags = db.agreements.filter(function (a) { return a.client_slug === q.params.slug && a.status !== 'superseded'; }).sort(function (a, b) { return b.version_number - a.version_number; });
     return { success: true, documents: ags.map(function (a) { var mine = db.docSignatures.filter(function (x) { return x.doc_id === a.id; });
       return { id: a.id, type: a.agreement_type, version: a.version_number, status: a.status, effective_from: a.effective_from, effective_to: a.effective_to, billing_model: a.billing_model,
-        hourly_rate: a.hourly_rate, day_rate: a.day_rate, hours_per_day: a.billable_hours_per_day, overtime_note: null, second_person_percent: a.second_person_percent, second_person_note: null,
+        hourly_rate: a.hourly_rate, day_rate: a.day_rate, hours_per_day: a.billable_hours_per_day,
+        overtime_note: (a.bill_overtime_multiplier && a.bill_overtime_multiplier !== 1) ? 'Hours above ' + a.overtime_threshold_hours + ' per week are charged at ' + a.bill_overtime_multiplier + ' times the hourly rate' : null,
+        second_person_percent: a.second_person_percent, second_person_note: PX.secondPersonNote(a, 'family'),
         days_off: a.days_off || [], scope_of_service: a.scope_of_service, inclusions: a.inclusions, exclusions: a.exclusions, reason_for_change: a.reason_for_change, signed: mine.length > 0,
         signatures: mine.map(function (x) { return { by: x.signer_name, role: x.signer_type, at: x.signed_at, method: x.signature_method }; }) }; }) };
   });

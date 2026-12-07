@@ -419,6 +419,31 @@
     }, 300);
   };
 
+  // SERVICE AGREEMENTS (section 3b). service_agreements and document_signatures, shared by HQ and the family. The invented
+  // agency starts with none, as the recorded HQ said. No migration file defines these tables (they were made in the
+  // database directly), so their columns are the ones server.js 0505b4f4 inserts and selects; any other default is unmeasured.
+  PX.db.agreements = PX.db.agreements || []; PX.db.docSignatures = PX.db.docSignatures || [];
+  // secondPersonNote, server.js 0505b4f4 line 7062, line for line.
+  PX.secondPersonNote = function (a, style) {
+    var pct = a && a.second_person_percent;
+    if (!pct) return null;
+    var scoped = Array.isArray(a.second_person_shift_types) && a.second_person_shift_types.length > 0;
+    var hours = a.billable_hours_per_day || a.worked_hours_per_day || null;
+    var money = function (v) { return (Math.round(v * 100) / 100).toFixed(2); };
+    var lead = style === 'hq' ? 'Second person' : 'Care for a second person';
+    if (scoped && a.day_rate) {
+      var perDay = a.day_rate * pct;
+      var perHour = hours ? (a.day_rate / hours) * pct : null;
+      return lead + ' during live in days is charged at '
+        + (perHour ? '$' + money(perHour) + ' per hour, which is $' + money(perDay) + ' per day'
+                   : '$' + money(perDay) + ' per day')
+        + '. It applies only to live in days agreed in advance.';
+    }
+    if (!a.hourly_rate) return null;
+    return lead + ' is charged at $' + money(a.hourly_rate * pct) + ' per hour'
+      + (scoped ? ', on live in hours only' : ', on every shift') + '.';
+  };
+
 }());
 /* HQ. The agency is the demo agency, and HQ signs in through its own keypad: the engine types four digits and its
    /hq/auth answers as server.js does ({ success, token, operator_id, agency_name }), with a token that exists only in
@@ -787,7 +812,86 @@
     return { success: true, token: token, intake_url: 'https://proximitycares.ca/client-onboard.html?token=' + token, expires_at: new Date(Date.now() + 7 * 86400000).toISOString() };
   });
   R('GET', '/hq/family-contacts/:slug', function (q) { var c = bySlug(q.params.slug); return { success: true, contacts: c && c.family_contact_name ? [{ id: uuid(), client_slug: c.portal_slug, name: c.family_contact_name, email: c.family_email, phone: c.family_phone, relation: null, can_view_portal: true, created_at: c.created_at }] : [] }; });
-  R('GET', '/hq/agreements/:slug', function () { return { success: true, agreements: [], count: 0 }; });
+  // SECTION 3b-1a. AN ENGAGEMENT: the agreement and its bookings. server.js 0505b4f4 POST /hq/engagement (7397) and GET
+  // /hq/agreements/:slug (14450), rule for rule. The session is the demo's own (validateHQToken answers this agency), so
+  // _auth is OP. Not kept here: the audit_log row the server writes (the demo keeps no audit table).
+  var AG_HQ_COLS = ['id', 'client_slug', 'version_number', 'status', 'agreement_type', 'effective_from', 'effective_to', 'billing_model', 'hourly_rate', 'day_rate', 'worked_hours_per_day',
+    'billable_hours_per_day', 'second_person_percent', 'second_person_shift_types', 'second_person_client_slug', 'overtime_threshold_hours', 'bill_overtime_multiplier', 'days_off', 'pdf_path',
+    'document_md5', 'reason_for_change', 'created_at', 'updated_at'];
+  R('POST', '/hq/engagement', function (q) {
+    var b = q.body || {}, _auth = OP;
+    var operator_id = b.operator_id === undefined ? 'proximity-care' : b.operator_id, client_slug = b.client_slug, psw_name = b.psw_name, start_date = b.start_date, end_date = b.end_date;
+    var days_off = b.days_off === undefined ? [] : b.days_off, shift_type = b.shift_type === undefined ? 'live_in' : b.shift_type, start_time = b.start_time === undefined ? '08:00' : b.start_time;
+    var billing_model = b.billing_model === undefined ? 'capped_hours' : b.billing_model;
+    if (!client_slug || !psw_name || !start_date || !end_date) return err(400, { error: 'client_slug, psw_name, start_date and end_date are required' });
+    if (start_date > end_date) return err(400, { error: 'start_date must be on or before end_date' });
+    if (_auth !== operator_id) return err(403, { error: 'Token does not match operator' });
+    var bill = parseFloat(b.billable_hours_per_day);
+    if (isNaN(bill) || bill <= 0 || bill > 24) return err(400, { error: 'billable_hours_per_day must be between 0 and 24' });
+    var pay = b.payable_hours_per_day === undefined || b.payable_hours_per_day === null || b.payable_hours_per_day === '' ? bill : parseFloat(b.payable_hours_per_day);
+    if (isNaN(pay) || pay <= 0 || pay > 24) return err(400, { error: 'payable_hours_per_day must be between 0 and 24' });
+    if (billing_model === 'day_rate' && !(parseFloat(b.day_rate) > 0)) return err(400, { error: 'A day rate billing model needs a day_rate above zero' });
+    // Every row in the demo database is the invented agency's; seed rows carry no operator_id, so a missing one counts as OP.
+    var client = db.clients.filter(function (c) { return (c.operator_id || OP) === operator_id && c.portal_slug === client_slug; })[0];
+    if (!client) return err(404, { error: 'Client not found' });
+    var psw = db.psws.filter(function (p) { return (p.operator_id || OP) === operator_id && p.full_name === psw_name; })[0];
+    if (!psw) return err(404, { error: 'PSW not found' });
+    var offSet = {}; (Array.isArray(days_off) ? days_off : []).forEach(function (x) { offSet[x] = true; });
+    var dates = [];
+    for (var d = new Date(start_date + 'T12:00:00'); d.toISOString().slice(0, 10) <= end_date; d.setDate(d.getDate() + 1)) {
+      var iso = d.toISOString().slice(0, 10); if (!offSet[iso]) dates.push(iso);
+    }
+    if (!dates.length) return err(400, { error: 'Every day in the range is marked off, nothing to schedule' });
+    if (dates.length > 120) return err(400, { error: 'Engagements longer than 120 staffed days must be split' });
+    // The prior version: the latest not superseded agreement for this slug (the server filters by slug only).
+    var priorRow = db.agreements.filter(function (a) { return a.client_slug === client_slug && a.status !== 'superseded'; })
+      .sort(function (x, y) { return y.version_number - x.version_number; })[0] || null;
+    var nextVersion = priorRow ? (parseInt(priorRow.version_number, 10) || 1) + 1 : 1;
+    var PAY_RULES = ['flat_hourly', 'flat_plus_vacation', 'esa_standard', 'esa_no_vacation'], payRule = null;
+    if (b.pay_rule !== undefined && b.pay_rule !== null && String(b.pay_rule).trim() !== '') {
+      var pr = String(b.pay_rule).trim();
+      if (PAY_RULES.indexOf(pr) === -1) return err(400, { error: 'pay_rule must be one of: ' + PAY_RULES.join(', ') + ', or omitted for flat hourly' });
+      payRule = pr;
+    }
+    var u = function (k) { return b[k] === undefined ? null : b[k]; }, now = new Date().toISOString();
+    var ag = { id: uuid(), operator_id: operator_id, client_id: client.id, client_slug: client_slug, household_id: client.household_id || null,
+      version_number: nextVersion, status: 'draft', agreement_type: 'service_agreement', supersedes_id: priorRow ? priorRow.id : null,
+      reason_for_change: b.reason_for_change || null, effective_from: start_date, effective_to: end_date, billing_model: billing_model,
+      worked_hours_per_day: u('worked_hours_per_day'), billable_hours_per_day: bill, payable_hours_per_day: pay,
+      hourly_rate: u('bill_rate'), pay_hourly_rate: u('pay_rate'), day_rate: u('day_rate'), pay_day_rate: u('pay_day_rate'),
+      overtime_threshold_hours: u('overtime_threshold_hours'), pay_overtime_multiplier: u('pay_overtime_multiplier'), bill_overtime_multiplier: u('bill_overtime_multiplier'),
+      vacation_pay_percent: u('vacation_pay_percent'), second_person_percent: u('second_person_percent'), second_person_client_slug: b.second_person_client_slug || null,
+      second_person_shift_types: Array.isArray(b.second_person_shift_types) ? b.second_person_shift_types : null, days_off: Array.isArray(days_off) ? days_off : [],
+      pay_rule: payRule, pay_rule_note: b.pay_rule_note || null, scope_of_service: b.scope_of_service || null, inclusions: b.inclusions || null, exclusions: b.exclusions || null,
+      created_by: _auth, pdf_path: null, document_md5: null, created_at: now, updated_at: now };
+    db.agreements.push(ag);
+    var clientName = ((client.first_name || '') + ' ' + (client.last_name || '')).trim();
+    var rows = dates.map(function (iso, i) { return { operator_id: operator_id, booking_type: 'visit', client_name: clientName, assigned_to: psw_name, scheduled_date: iso, scheduled_time: start_time,
+      duration_minutes: Math.round(bill * 60), status: 'scheduled',
+      notes: shift_type === 'live_in' ? 'Live in day ' + (i + 1) + ' of ' + dates.length + '. Billable ' + bill + 'h.' : 'Engagement day ' + (i + 1) + ' of ' + dates.length + '.',
+      agreement_id: ag.id, engagement_id: ag.id, shift_type: shift_type }; });
+    var clashes = [];
+    rows.forEach(function (r) { var c = conflictFor(psw_name, r.scheduled_date, r.scheduled_time, r.duration_minutes); if (c) clashes.push({ date: r.scheduled_date, existing_client: c.client_name, existing_time: c.scheduled_time }); });
+    if (clashes.length) {
+      ag.status = 'cancelled'; ag.reason_for_change = 'Rolled back, scheduling conflicts';
+      return err(409, { error: 'Scheduling conflict', conflicts: clashes, message: psw_name + ' is already booked on ' + clashes.length + ' of these ' + rows.length + ' days. The agreement was not created.' });
+    }
+    var made = rows.map(function (r) { var row = PX.bookingRow(Object.assign({ created_at: now }, r)); db.bookings.push(row); PX.notify('bookings', 'INSERT', row); return row; });
+    return { success: true, agreement_id: ag.id, version: nextVersion, supersedes: priorRow ? priorRow.id : null, bookings_created: made.length, staffed_days: dates.length,
+      days_off_skipped: Object.keys(offSet).length, first_day: dates[0], last_day: dates[dates.length - 1], billable_hours_per_day: bill, payable_hours_per_day: pay };
+  });
+  R('GET', '/hq/agreements/:slug', function (q) {
+    var operator_id = q.query.operator_id || 'proximity-care', slug = q.params.slug;
+    var rows = db.agreements.filter(function (a) { return a.operator_id === operator_id && a.client_slug === slug; })
+      .sort(function (x, y) { return y.version_number - x.version_number; }).slice(0, 50)
+      .map(function (a) { var o = {}; AG_HQ_COLS.forEach(function (k) { o[k] = a[k] === undefined ? null : a[k]; }); return o; });
+    var ids = rows.map(function (a) { return a.id; });
+    var sigs = rows.length ? db.docSignatures.filter(function (s) { return s.operator_id === operator_id && s.doc_type === 'service_agreement' && ids.indexOf(s.doc_id) >= 0; }).slice(0, 200)
+      .map(function (s) { return { doc_id: s.doc_id, signer_type: s.signer_type, signer_name: s.signer_name, typed_name: s.typed_name, signed_at: s.signed_at, signature_method: s.signature_method, doc_version: s.doc_version }; }) : [];
+    var enriched = rows.map(function (a) { var mine = sigs.filter(function (x) { return x.doc_id === a.id; });
+      return Object.assign({}, a, { pdf_ready: !!a.pdf_path, signatures: mine, signed: mine.length > 0, second_person_note: PX.secondPersonNote(a, 'hq') }); });
+    return { success: true, agreements: enriched, count: enriched.length };
+  });
   R('GET', '/hq/care-plan/:slug', function (q) {
     var c = bySlug(q.params.slug); if (!c) return { success: true, care_plan: null };
     return { success: true, care_plan: { id: c.id, operator_id: OP, client_slug: c.portal_slug, client_name: fullName(c), summary: c.summary, goals: c.goals, medical_notes: null, daily_routine: c.daily_routine,

@@ -421,6 +421,31 @@
     }, 300);
   };
 
+  // SERVICE AGREEMENTS (section 3b). service_agreements and document_signatures, shared by HQ and the family. The invented
+  // agency starts with none, as the recorded HQ said. No migration file defines these tables (they were made in the
+  // database directly), so their columns are the ones server.js 0505b4f4 inserts and selects; any other default is unmeasured.
+  PX.db.agreements = PX.db.agreements || []; PX.db.docSignatures = PX.db.docSignatures || [];
+  // secondPersonNote, server.js 0505b4f4 line 7062, line for line.
+  PX.secondPersonNote = function (a, style) {
+    var pct = a && a.second_person_percent;
+    if (!pct) return null;
+    var scoped = Array.isArray(a.second_person_shift_types) && a.second_person_shift_types.length > 0;
+    var hours = a.billable_hours_per_day || a.worked_hours_per_day || null;
+    var money = function (v) { return (Math.round(v * 100) / 100).toFixed(2); };
+    var lead = style === 'hq' ? 'Second person' : 'Care for a second person';
+    if (scoped && a.day_rate) {
+      var perDay = a.day_rate * pct;
+      var perHour = hours ? (a.day_rate / hours) * pct : null;
+      return lead + ' during live in days is charged at '
+        + (perHour ? '$' + money(perHour) + ' per hour, which is $' + money(perDay) + ' per day'
+                   : '$' + money(perDay) + ' per day')
+        + '. It applies only to live in days agreed in advance.';
+    }
+    if (!a.hourly_rate) return null;
+    return lead + ' is charged at $' + money(a.hourly_rate * pct) + ' per hour'
+      + (scoped ? ', on live in hours only' : ', on every shift') + '.';
+  };
+
 }());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
    out, the note), each ported from server.js 0505b4f4. */
