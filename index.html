@@ -115,10 +115,26 @@ button { touch-action: manipulation; }
 .ps-guarantee strong { color: var(--ps-ink); font-weight: 600; }
 .ps-hero-media { display: flex; justify-content: center; min-width: 0; }
 .ps-phone-fig { display: flex; flex-direction: column; align-items: center; gap: 16px; margin: 0; }
-.ps-phone { width: 280px; padding: 10px; border-radius: 44px; background: var(--ps-navy); box-shadow: 0 40px 80px rgba(11, 31, 58, 0.25); }
-.ps-phone-screen { position: relative; aspect-ratio: 378 / 738; border-radius: 34px; overflow: hidden; background: #0D1117; }
+.ps-phone { --k: 1; position: relative; width: calc(280px * var(--k)); padding: calc(9px * var(--k)); border-radius: calc(47px * var(--k)); background: linear-gradient(135deg, #D3D5D8 0%, #8B8F95 18%, #5F636A 50%, #9A9EA4 82%, #E0E2E4 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 40px 70px -18px rgba(11, 31, 58, 0.38), 0 10px 18px -8px rgba(11, 31, 58, 0.28); }
+.ps-phone::before { content: ""; position: absolute; inset: calc(3px * var(--k)); border-radius: calc(44px * var(--k)); background: #050607; }
+.ps-phone-screen { position: relative; z-index: 1; display: flex; flex-direction: column; border-radius: calc(38px * var(--k)); overflow: hidden; background: #08090D; }
 .ps-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; transition: opacity 0.6s ease; }
 .ps-shot.is-on { opacity: 1; }
+.ps-shots { position: relative; aspect-ratio: 512 / 1001; }
+.ps-phone-bar { flex: none; display: flex; align-items: center; justify-content: space-between; height: calc(36px * var(--k)); padding: calc(2px * var(--k)) calc(26px * var(--k)) 0 calc(30px * var(--k)); color: #FFFFFF; font-family: var(--ps-sans); font-size: calc(13.5px * var(--k)); font-weight: 600; line-height: 1; letter-spacing: -0.01em; }
+.ps-phone-ic { display: flex; align-items: center; gap: calc(5px * var(--k)); }
+.ps-phone-ic svg { display: block; height: calc(11px * var(--k)); fill: currentColor; }
+.ps-phone-ic svg:nth-child(1) { width: calc(17px * var(--k)); }
+.ps-phone-ic svg:nth-child(2) { width: calc(15px * var(--k)); }
+.ps-phone-ic svg:nth-child(3) { width: calc(25px * var(--k)); }
+.ps-phone-island { position: absolute; top: calc(8px * var(--k)); left: 50%; width: calc(84px * var(--k)); height: calc(24px * var(--k)); border-radius: calc(14px * var(--k)); background: #000000; transform: translateX(-50%); }
+.ps-phone-home { flex: none; display: flex; align-items: center; justify-content: center; height: calc(22px * var(--k)); }
+.ps-phone-home i { width: calc(92px * var(--k)); height: calc(4px * var(--k)); border-radius: calc(3px * var(--k)); background: rgba(255, 255, 255, 0.82); }
+.ps-phone-keys i { position: absolute; width: calc(4px * var(--k)); border-radius: calc(2px * var(--k)); background: linear-gradient(90deg, #6D7177, #B9BCC0); }
+.ps-phone-keys i:nth-child(1) { left: calc(-3px * var(--k)); top: calc(96px * var(--k)); height: calc(22px * var(--k)); }
+.ps-phone-keys i:nth-child(2) { left: calc(-3px * var(--k)); top: calc(138px * var(--k)); height: calc(44px * var(--k)); }
+.ps-phone-keys i:nth-child(3) { left: calc(-3px * var(--k)); top: calc(192px * var(--k)); height: calc(44px * var(--k)); }
+.ps-phone-keys i:nth-child(4) { right: calc(-3px * var(--k)); top: calc(150px * var(--k)); height: calc(70px * var(--k)); }
 .ps-screen-ctl { display: none; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .ps-js .ps-screen-ctl { display: flex; }
 .ps-screen-tab, .ps-live-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--ps-line); border-radius: 100px; background: var(--ps-white); color: var(--ps-ink); font-family: var(--ps-sans); font-size: var(--ps-fs-small); cursor: pointer; }
@@ -466,8 +482,8 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
   .ps-hero-sub { font-size: 17px; }
   .ps-hero-ctas { align-self: stretch; }
   .ps-hero-ctas .ps-btn { width: 100%; }
-  .ps-phone { width: 248px; border-radius: 40px; }
-  .ps-phone-screen { border-radius: 31px; }
+  .ps-phone { --k: 0.885714; }
+  
   .ps-facts { flex-direction: column; gap: 10px; }
   .ps-reviews { grid-template-columns: minmax(0, 1fr); }
   .ps-review blockquote { font-size: 17px; }
@@ -622,11 +638,14 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
     </div>
     <div class="ps-hero-media">
       <figure class="ps-phone-fig" id="psShots">
-        <div class="ps-phone"><div class="ps-phone-screen">
+        <div class="ps-phone"><span class="ps-phone-keys" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="ps-phone-screen">
+        <div class="ps-phone-bar" aria-hidden="true"><span>8:00</span><span class="ps-phone-ic"><svg viewBox="0 0 18 12" aria-hidden="true" focusable="false"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" aria-hidden="true" focusable="false"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.3-1.4C13.3 1.3 10.8.3 8 .3S2.7 1.3.7 3.2L2 4.6c1.6-1.5 3.7-2.4 6-2.4Z"/><path d="M8 5.6c1.4 0 2.6.5 3.6 1.4l1.3-1.4C11.6 4.4 9.9 3.7 8 3.7s-3.6.7-4.9 1.9L4.4 7c1-.9 2.2-1.4 3.6-1.4Z"/><path d="M8 9c.6 0 1.1.2 1.5.6L8 11.2 6.5 9.6C6.9 9.2 7.4 9 8 9Z"/></svg><svg viewBox="0 0 27 12" aria-hidden="true" focusable="false"><rect x=".5" y=".5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="16" height="8" rx="2"/><path d="M24 4v4c.8-.3 1.4-1.1 1.4-2S24.8 4.3 24 4Z" opacity=".4"/></svg></span></div><i class="ps-phone-island" aria-hidden="true"></i>
+        <div class="ps-shots">
           <img class="ps-shot is-on" src="img/home/screen-hq-88f36fc2.webp" width="512" height="1001" alt="HQ dashboard schedule, from the demo agency" fetchpriority="high" decoding="async">
           <img class="ps-shot" src="img/home/screen-psw-f997784a.webp" width="512" height="1001" alt="PSW app home screen, from the demo agency" aria-hidden="true" decoding="async">
           <img class="ps-shot" src="img/home/screen-fam-2a95afe5.webp" width="512" height="1001" alt="Family portal, from the demo agency" aria-hidden="true" decoding="async">
           <iframe class="ps-live" id="psLive" title="Live demo" hidden></iframe>
+        </div><div class="ps-phone-home" aria-hidden="true"><i></i></div>
         </div></div>
         <div class="ps-screen-ctl" role="group" aria-label="Choose a screen">
           <button class="ps-screen-tab" type="button" aria-pressed="true" data-cap="For you and your office"><i class="ps-c-hq" aria-hidden="true"></i>HQ</button>
@@ -1500,6 +1519,10 @@ var bookingAttempted = false;
         var w = frame.contentWindow, on = current(); if (w && w.PXTabs && on !== 'hq') w.PXTabs.show(on);
         var shots = screen.querySelectorAll('.ps-shot'); for (var k = 0; k < shots.length; k++) { shots[k].hidden = true; shots[k].setAttribute('aria-hidden', 'true'); }
         live = true; btn.hidden = true; pause.hidden = true; frame.focus({ preventScroll: true });
+        // The status bar shows the time in Toronto while the demo runs, as a phone does (the still phone keeps 8:00).
+        var clock = document.querySelector('#psShots .ps-phone-bar > span');
+        var tick = function () { if (clock) clock.textContent = new Date().toLocaleTimeString('en-CA', { timeZone: 'America/Toronto', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?[ap]\.?m\.?$/i, ''); };
+        tick(); setInterval(tick, 30000);
       };
       fit(); frame.style.visibility = 'hidden'; frame.hidden = false; frame.srcdoc = t;   // the screenshot shows until the demo has loaded
     }).catch(function () { btn.disabled = false; btn.lastChild.textContent = 'Try it live'; cap.textContent = 'The live demo did not load. Try again.'; });
