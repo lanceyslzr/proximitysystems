@@ -320,8 +320,10 @@ button { touch-action: manipulation; }
 .flow-wrap { margin-top: 40px; padding: 32px 28px; border: 1px solid var(--ps-line); border-radius: 16px; background: var(--ps-page); }
 .flow-caption { margin: 0 0 28px; color: var(--ps-muted); font-size: var(--ps-fs-small); text-align: center; }
 .flow-body { position: relative; }
-.flow-line { position: absolute; top: 26px; left: 8%; right: 8%; height: 2px; background: var(--ps-line); }
-.flow-pulse { position: absolute; top: 50%; left: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--ps-teal); opacity: 0; transform: translate(-50%, -50%); }
+.flow-line { --flow-p: 0; position: absolute; top: 26px; left: 8%; right: 8%; height: 2px; background: var(--ps-line); }
+.flow-fill { position: absolute; top: 0; left: 0; width: calc(var(--flow-p) * 100%); height: 100%; background: var(--ps-teal); transition: width 0.55s ease, height 0.55s ease; }
+.flow-pulse { position: absolute; top: 50%; left: calc(var(--flow-p) * 100%); width: 12px; height: 12px; border-radius: 50%; background: var(--ps-teal); opacity: 0; transform: translate(-50%, -50%); transition: left 0.55s ease, top 0.55s ease; }
+html:not(.ps-js) .flow-line { --flow-p: 1; }
 .flow-track { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .flow-stage { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .flow-node { display: grid; place-items: center; flex: none; width: 54px; height: 54px; border: 1.5px solid var(--ps-navy); border-radius: 50%; background: var(--ps-navy); color: var(--ps-white); transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease; }
@@ -467,7 +469,8 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
   .mf-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .flow-track { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .flow-line { top: 27px; bottom: 27px; left: 26px; right: auto; width: 2px; height: auto; }
-  .flow-pulse { display: none; }
+  .flow-pulse { top: calc(var(--flow-p) * 100%); left: 50%; }
+  .flow-fill { width: 100%; height: calc(var(--flow-p) * 100%); }
   .flow-stage { flex-direction: row; gap: 16px; text-align: left; }
   .flow-caption, .flow-footer { text-align: left; }
 }
@@ -520,6 +523,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
   .ps-shot, .bld-modal-overlay, .bld-modal, .mf-submit { transition: none; }
   .bld-cp-btn { transition: none; }
   .flow-node, .flow-label { transition: none; }
+  .flow-fill, .flow-pulse { transition: none; }
   .ix-bubble { transition: none; }
   .ix-typing span { animation: none; }
 }
@@ -857,14 +861,14 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
     <div class="flow-wrap" id="flowWrap">
       <p class="flow-caption" id="flowCap">Watch one visit move through the system</p>
       <div class="flow-body">
-        <div class="flow-line" aria-hidden="true"><div class="flow-pulse" id="flowPulse"></div></div>
+        <div class="flow-line" aria-hidden="true"><div class="flow-fill"></div><div class="flow-pulse" id="flowPulse"></div></div>
         <ol class="flow-track" aria-labelledby="flowCap">
           <li class="flow-stage" data-c="var(--ps-teal)"><span class="flow-node" aria-hidden="true"><svg width="22" height="22" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg></span><span class="flow-label">Lead books<span class="flow-sub">Chatbot captures</span></span></li>
           <li class="flow-stage" data-c="var(--ps-teal)"><span class="flow-node" aria-hidden="true"><svg width="22" height="22" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 9h18M8 3v4M16 3v4"/></svg></span><span class="flow-label">Shift scheduled<span class="flow-sub">PSW assigned</span></span></li>
           <li class="flow-stage" data-c="var(--ps-teal)"><span class="flow-node" aria-hidden="true"><svg width="22" height="22" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span><span class="flow-label">PSW checks in<span class="flow-sub">GPS verified</span></span></li>
           <li class="flow-stage" data-c="var(--ps-teal)"><span class="flow-node" aria-hidden="true"><svg width="22" height="22" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a4 4 0 0 1 4 4v1a4 4 0 0 1-8 0V7a4 4 0 0 1 4-4Z"/><path d="M8 14h8M6 20a6 6 0 0 1 12 0"/></svg></span><span class="flow-label">AI writes note<span class="flow-sub">Anonymized</span></span></li>
           <li class="flow-stage" data-c="var(--ps-teal)"><span class="flow-node" aria-hidden="true"><svg width="22" height="22" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7l9 6 9-6M3 7v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V7M3 7l9-4 9 4"/></svg></span><span class="flow-label">Family notified<span class="flow-sub">Live summary</span></span></li>
-          <li class="flow-stage" data-c="var(--ps-teal)"><span class="flow-node" aria-hidden="true"><svg width="22" height="22" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 2h9l3 3v17l-3-2-3 2-3-2-3 2V2Z"/><path d="M9 7h6M9 11h6M9 15h3"/></svg></span><span class="flow-label">Invoice sent</span></li>
+          <li class="flow-stage" data-c="var(--ps-teal)"><span class="flow-node" aria-hidden="true"><svg width="22" height="22" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 2h9l3 3v17l-3-2-3 2-3-2-3 2V2Z"/><path d="M9 7h6M9 11h6M9 15h3"/></svg></span><span class="flow-label">Invoice sent<span class="flow-sub">Auto-billed</span></span></li>
         </ol>
       </div>
       <p class="flow-footer">Six systems. One thread. Zero admin staff touched it.</p>
@@ -1528,25 +1532,27 @@ var bookingAttempted = false;
     }).catch(function () { btn.disabled = false; btn.lastChild.textContent = 'Try it live'; cap.textContent = 'The live demo did not load. Try again.'; });
   });
 })();
-/* PSV2-6 one visit through the systems, the homepage's animation: one pass when it comes into view, then every step stays lit */
+/* PSV2-6 one visit through the systems, the homepage's animation: one pass when it comes into view, then every step stays lit.
+   PSV2-16 section 2: the line fills behind the pulse and stays filled, the one thread; on phones the pulse runs down the line. */
 (function(){try{
   var wrap=document.getElementById('flowWrap');
   var pulse=document.getElementById('flowPulse');
   if(!wrap||!pulse) return;
+  var line=pulse.parentNode, fill=line.querySelector('.flow-fill');
   var stages=Array.prototype.slice.call(wrap.querySelectorAll('.flow-stage'));
   stages.forEach(function(s){ s.style.setProperty('--stage-c', s.getAttribute('data-c')); });
   var reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function lightAll(){ stages.forEach(function(s){ s.classList.add('lit'); }); }
+  function at(p){ line.style.setProperty('--flow-p', String(p)); }
+  function lightAll(){ stages.forEach(function(s){ s.classList.add('lit'); }); at(1); }
   function runOnce(cb){
     var n=stages.length, i=0;
     stages.forEach(function(s){ s.classList.remove('lit'); });
-    pulse.style.transition='none'; pulse.style.left='0%'; pulse.style.opacity='1';
+    pulse.style.transition='none'; if(fill) fill.style.transition='none'; at(0); pulse.style.opacity='1';
     void pulse.offsetWidth;
+    pulse.style.transition=''; if(fill) fill.style.transition='';
     function step(){
       if(i>=n){ pulse.style.opacity='0'; if(cb) setTimeout(cb,1400); return; }
-      var pct = n>1 ? (i/(n-1))*100 : 0;
-      pulse.style.transition='left .55s ease';
-      pulse.style.left=pct+'%';
+      at(n>1 ? i/(n-1) : 0);
       var st=stages[i];
       var c=st.getAttribute('data-c');
       pulse.style.background=c; pulse.style.boxShadow='0 0 14px 3px '+c;
@@ -1565,7 +1571,7 @@ var bookingAttempted = false;
     }
   }, {threshold:.4}).observe(wrap);
 }catch(e){ console.warn('workflow anim isolated:',e);
-  try{ var w=document.getElementById('flowWrap'); if(w) w.querySelectorAll('.flow-stage').forEach(function(s){s.classList.add('lit');}); }catch(e2){} }
+  try{ var w=document.getElementById('flowWrap'); if(w){ w.querySelectorAll('.flow-stage').forEach(function(s){s.classList.add('lit');}); var l=w.querySelector('.flow-line'); if(l) l.style.setProperty('--flow-p','1'); } }catch(e2){} }
 })();
 //  INDEX INLINE CHATBOT (PSV2-11, copied with the listed changes)
 const IX_RAIL = 'https://proximity-agent-production.up.railway.app/chat';
