@@ -623,6 +623,29 @@
     return { success: true, url: url, expires_in: 300 };
   });
 
+  // POST /family/sign-document (server.js 0505b4f4, 7201), rule for rule: the family's typed name becomes one
+  // document_signatures row, and a draft or sent agreement becomes signed. Not kept: ip_address and user_agent (nothing
+  // about the visitor is recorded; both null), the audit_log row.
+  R('POST', '/family/sign-document', function (q) {
+    var b = q.body || {}, slug = b.slug, document_id = b.document_id;
+    if (!slug || !document_id) return err(400, { error: 'slug and document_id required' });
+    var f = famCheck(slug, pinFrom(q)); if (!f.ok) return err(f.status, { error: f.error });
+    if (b.agree !== true) return err(400, { error: 'You must confirm you agree to the terms' });
+    var name = String(b.typed_name || '').trim();
+    if (name.length < 2) return err(400, { error: 'Please type your full name to sign' });
+    var ag = db.agreements.filter(function (a) { return a.id === document_id && a.client_slug === slug; })[0];
+    if (!ag) return err(404, { error: 'Document not found' });
+    if (ag.status === 'superseded' || ag.status === 'cancelled') return err(409, { error: 'This version has been replaced. Please refresh and sign the current one.' });
+    var already = db.docSignatures.filter(function (x) { return x.doc_type === 'service_agreement' && x.doc_id === ag.id && x.signer_type === 'family'; })[0];
+    if (already) return { success: true, already_signed: true, signed_at: already.signed_at, signer_name: already.signer_name };
+    var nowIso = new Date().toISOString();
+    db.docSignatures.push({ id: PX.uuid(), operator_id: ag.operator_id || 'proximity-care', doc_type: 'service_agreement', doc_id: ag.id, doc_version: ag.version_number,
+      document_md5: ag.document_md5 || null, signer_type: 'family', signer_name: name, signer_client_slug: slug, signature_method: 'portal_typed_name', typed_name: name,
+      signed_at: nowIso, ip_address: null, user_agent: null });
+    if (ag.status === 'draft' || ag.status === 'sent') { ag.status = 'signed'; ag.updated_at = nowIso; }
+    return { success: true, signed_at: nowIso, signer_name: name, version: ag.version_number };
+  });
+
   // SECTION 2, WHAT A FAMILY DOES. The rules of server.js 0505b4f4 /family/messages/read (8183), /family/message (8210),
   // /family/rate-visit (19185), /family/time-off (26102) and /family/private-note (27956). Nothing is emailed: the demo has no mail.
   db.clientTimeOff = db.clientTimeOff || []; db.familyNotes = db.familyNotes || []; db.logs = db.logs || [];   // system_logs (the HQ engine seeds its own; step 4 shares one)

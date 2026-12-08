@@ -1045,6 +1045,32 @@
     if (!url) return err(404, { error: 'That document is not available.' });
     return err(302, { location: url });   // res.redirect(302, signedUrl): a navigation opens the location (core.js PX.navigate)
   });
+  // SECTION 3b-1c. PATCH /hq/agreement/:id/status (server.js 0505b4f4, 14616) and POST /hq/agreement/:id/notify (14664), rule
+  // for rule. notify: the demo has no mail, so the email is not sent, and the answer is what the server answers whatever
+  // sendEmail returned (it does not read the result, P43): success, sent_to the family's address, draft becomes sent.
+  R('PATCH', '/hq/agreement/:id/status', function (q) {
+    var b = q.body || {}, operator_id = b.operator_id === undefined ? 'proximity-care' : b.operator_id, status = b.status;
+    var ALLOWED = ['draft', 'sent', 'cancelled', 'superseded'];
+    if (ALLOWED.indexOf(status) === -1) return err(400, { error: 'status must be one of: ' + ALLOWED.join(', ') + '. Signed is set by the family signing, never here.' });
+    var ag = db.agreements.filter(function (a) { return a.id === q.params.id && a.operator_id === operator_id; })[0];
+    if (!ag) return err(404, { error: 'Agreement not found' });
+    if (ag.status === 'signed') return err(409, { error: 'This agreement is signed. Create a new version instead of changing this one.' });
+    var from = ag.status; ag.status = status; ag.updated_at = new Date().toISOString();
+    return { success: true, from: from, to: status };
+  });
+  R('POST', '/hq/agreement/:id/notify', function (q) {
+    var b = q.body || {}, operator_id = b.operator_id === undefined ? 'proximity-care' : b.operator_id;
+    var ag = db.agreements.filter(function (a) { return a.id === q.params.id && a.operator_id === operator_id; })[0];
+    if (!ag) return err(404, { error: 'Agreement not found' });
+    if (!ag.pdf_path) return err(409, { error: 'No PDF has been generated for this agreement yet. Generate it first, or the family will open an empty document.' });
+    if (ag.status === 'signed') return err(409, { error: 'This agreement is already signed.' });
+    var client = db.clients.filter(function (c) { return c.portal_slug === ag.client_slug && (c.operator_id || OP) === operator_id; })[0];
+    if (!client) return err(404, { error: 'Client not found' });
+    if (!client.family_email) return err(400, { error: 'No family email on file for this client.' });
+    var was = ag.status;
+    if (was === 'draft') { ag.status = 'sent'; ag.updated_at = new Date().toISOString(); }
+    return { success: true, sent_to: client.family_email, status: was === 'draft' ? 'sent' : was };
+  });
   R('GET', '/hq/care-plan/:slug', function (q) {
     var c = bySlug(q.params.slug); if (!c) return { success: true, care_plan: null };
     return { success: true, care_plan: { id: c.id, operator_id: OP, client_slug: c.portal_slug, client_name: fullName(c), summary: c.summary, goals: c.goals, medical_notes: null, daily_routine: c.daily_routine,
@@ -1403,6 +1429,29 @@
     var url = PX.signedUrl('client-documents', ag.pdf_path);
     if (!url) return err(404, { error: 'Document is not available. Please contact the office.' });
     return { success: true, url: url, expires_in: 300 };
+  });
+
+  // POST /family/sign-document (server.js 0505b4f4, 7201), rule for rule: the family's typed name becomes one
+  // document_signatures row, and a draft or sent agreement becomes signed. Not kept: ip_address and user_agent (nothing
+  // about the visitor is recorded; both null), the audit_log row.
+  R('POST', '/family/sign-document', function (q) {
+    var b = q.body || {}, slug = b.slug, document_id = b.document_id;
+    if (!slug || !document_id) return err(400, { error: 'slug and document_id required' });
+    var f = famCheck(slug, pinFrom(q)); if (!f.ok) return err(f.status, { error: f.error });
+    if (b.agree !== true) return err(400, { error: 'You must confirm you agree to the terms' });
+    var name = String(b.typed_name || '').trim();
+    if (name.length < 2) return err(400, { error: 'Please type your full name to sign' });
+    var ag = db.agreements.filter(function (a) { return a.id === document_id && a.client_slug === slug; })[0];
+    if (!ag) return err(404, { error: 'Document not found' });
+    if (ag.status === 'superseded' || ag.status === 'cancelled') return err(409, { error: 'This version has been replaced. Please refresh and sign the current one.' });
+    var already = db.docSignatures.filter(function (x) { return x.doc_type === 'service_agreement' && x.doc_id === ag.id && x.signer_type === 'family'; })[0];
+    if (already) return { success: true, already_signed: true, signed_at: already.signed_at, signer_name: already.signer_name };
+    var nowIso = new Date().toISOString();
+    db.docSignatures.push({ id: PX.uuid(), operator_id: ag.operator_id || 'proximity-care', doc_type: 'service_agreement', doc_id: ag.id, doc_version: ag.version_number,
+      document_md5: ag.document_md5 || null, signer_type: 'family', signer_name: name, signer_client_slug: slug, signature_method: 'portal_typed_name', typed_name: name,
+      signed_at: nowIso, ip_address: null, user_agent: null });
+    if (ag.status === 'draft' || ag.status === 'sent') { ag.status = 'signed'; ag.updated_at = nowIso; }
+    return { success: true, signed_at: nowIso, signer_name: name, version: ag.version_number };
   });
 
   // SECTION 2, WHAT A FAMILY DOES. The rules of server.js 0505b4f4 /family/messages/read (8183), /family/message (8210),
