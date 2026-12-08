@@ -121,8 +121,8 @@ button { touch-action: manipulation; }
 .ps-shot.is-on { opacity: 1; }
 .ps-screen-ctl { display: none; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .ps-js .ps-screen-ctl { display: flex; }
-.ps-screen-tab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--ps-line); border-radius: 100px; background: var(--ps-white); color: var(--ps-ink); font-family: var(--ps-sans); font-size: var(--ps-fs-small); cursor: pointer; }
-.ps-screen-tab:hover { border-color: var(--ps-navy); }
+.ps-screen-tab, .ps-live-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--ps-line); border-radius: 100px; background: var(--ps-white); color: var(--ps-ink); font-family: var(--ps-sans); font-size: var(--ps-fs-small); cursor: pointer; }
+.ps-screen-tab:hover, .ps-live-btn:hover { border-color: var(--ps-navy); }
 .ps-screen-tab[aria-pressed="true"] { border-color: var(--ps-navy); box-shadow: inset 0 0 0 1px var(--ps-navy); font-weight: 600; }
 .ps-screen-tab i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .ps-screen-pause { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--ps-line); border-radius: 50%; background: var(--ps-white); color: var(--ps-ink); cursor: pointer; }
@@ -130,6 +130,11 @@ button { touch-action: manipulation; }
 .ps-screen-pause .ps-ic-play { display: none; }
 .ps-screen-pause.is-paused .ps-ic-play { display: block; }
 .ps-screen-pause.is-paused .ps-ic-pause { display: none; }
+/* PSV2-17 step 5b: the live demo in the phone, at the screen's own 378 by 738, scaled to fit by the script. */
+.ps-live { position: absolute; top: 0; left: 0; width: 378px; height: 738px; border: 0; transform-origin: 0 0; background: #0D1117; }
+.ps-live-btn:disabled { cursor: progress; opacity: .7; }
+/* The pill and the pause button set their own display, which would outrank the hidden attribute. */
+.ps-live-btn[hidden], .ps-screen-pause[hidden] { display: none; }
 .ps-phone-cap { margin: 0; color: var(--ps-muted); font-size: var(--ps-fs-small); text-align: center; }
 
 /* PSV2-2 the booking popup. Ids and behaviour are the homepage's; the look is this page's. */
@@ -621,11 +626,13 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
           <img class="ps-shot is-on" src="img/home/screen-hq-88f36fc2.webp" width="512" height="1001" alt="HQ dashboard schedule, from the demo agency" fetchpriority="high" decoding="async">
           <img class="ps-shot" src="img/home/screen-psw-f997784a.webp" width="512" height="1001" alt="PSW app home screen, from the demo agency" aria-hidden="true" decoding="async">
           <img class="ps-shot" src="img/home/screen-fam-2a95afe5.webp" width="512" height="1001" alt="Family portal, from the demo agency" aria-hidden="true" decoding="async">
+          <iframe class="ps-live" id="psLive" title="Live demo" hidden></iframe>
         </div></div>
         <div class="ps-screen-ctl" role="group" aria-label="Choose a screen">
           <button class="ps-screen-tab" type="button" aria-pressed="true" data-cap="For you and your office"><i class="ps-c-hq" aria-hidden="true"></i>HQ</button>
           <button class="ps-screen-tab" type="button" aria-pressed="false" data-cap="For your caregivers"><i class="ps-c-psw" aria-hidden="true"></i>PSW app</button>
           <button class="ps-screen-tab" type="button" aria-pressed="false" data-cap="For your clients&#39; families"><i class="ps-c-fam" aria-hidden="true"></i>Family portal</button>
+          <button class="ps-live-btn" type="button" id="psLiveBtn"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M4 2l10 6-10 6z" fill="currentColor"/></svg>Try it live</button>
           <button class="ps-screen-pause" id="psShotPause" type="button" aria-label="Pause the screens"><svg class="ps-ic-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><rect x="3" y="2" width="3.5" height="12" fill="currentColor"/><rect x="9.5" y="2" width="3.5" height="12" fill="currentColor"/></svg><svg class="ps-ic-play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 2l10 6-10 6z" fill="currentColor"/></svg></button>
         </div>
         <figcaption class="ps-phone-cap" id="psShotCap">For you and your office</figcaption>
@@ -1471,6 +1478,32 @@ var bookingAttempted = false;
   for (var k = 0; k < tabs.length; k++) (function (i) { tabs[i].addEventListener('click', function () { show(i); stop(); }); })(k);
   pause.addEventListener('click', function () { if (timer) stop(); else play(); });
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) stop(); else play();
+})();
+/* PSV2-17 step 5b: Try it live. The pill stops the turning (through the pause button, as a visitor would), then loads
+   demo-tabs.html into the phone's screen as a srcdoc frame (nothing of the demo loads before the tap), at the screen's own
+   378 by 738, scaled to fit; from then on the tabs choose HQ, the PSW app or the family portal inside it. */
+(function () {
+  var btn = document.getElementById('psLiveBtn'), frame = document.getElementById('psLive'), pause = document.getElementById('psShotPause'), cap = document.getElementById('psShotCap');
+  if (!btn || !frame || !pause || !cap) return;
+  var screen = frame.parentNode, fig = document.getElementById('psShots'), tabs = fig.querySelectorAll('.ps-screen-tab'), names = ['hq', 'psw', 'family'], live = false;
+  function fit() { frame.style.transform = 'scale(' + (screen.clientWidth / 378) + ')'; }
+  function current() { for (var k = 0; k < tabs.length; k++) if (tabs[k].getAttribute('aria-pressed') === 'true') return names[k]; return 'hq'; }
+  for (var k = 0; k < tabs.length; k++) (function (i) { tabs[i].addEventListener('click', function () { var w = frame.contentWindow; if (live && w && w.PXTabs) w.PXTabs.show(names[i]); }); })(k);
+  window.addEventListener('resize', function () { if (live) fit(); });
+  btn.addEventListener('click', function () {
+    if (btn.disabled) return;
+    if (!pause.classList.contains('is-paused')) pause.click();
+    btn.disabled = true; btn.lastChild.textContent = 'Loading';
+    fetch('demo-tabs.html', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('demo-tabs.html ' + r.status); return r.text(); }).then(function (t) {
+      frame.onload = function () {
+        frame.style.visibility = '';
+        var w = frame.contentWindow, on = current(); if (w && w.PXTabs && on !== 'hq') w.PXTabs.show(on);
+        var shots = screen.querySelectorAll('.ps-shot'); for (var k = 0; k < shots.length; k++) { shots[k].hidden = true; shots[k].setAttribute('aria-hidden', 'true'); }
+        live = true; btn.hidden = true; pause.hidden = true; frame.focus({ preventScroll: true });
+      };
+      fit(); frame.style.visibility = 'hidden'; frame.hidden = false; frame.srcdoc = t;   // the screenshot shows until the demo has loaded
+    }).catch(function () { btn.disabled = false; btn.lastChild.textContent = 'Try it live'; cap.textContent = 'The live demo did not load. Try again.'; });
+  });
 })();
 /* PSV2-6 one visit through the systems, the homepage's animation: one pass when it comes into view, then every step stays lit */
 (function(){try{
