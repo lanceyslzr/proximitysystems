@@ -47,17 +47,18 @@
         if (!hit) { entry.status = method === 'GET' ? 200 : 501; return resolve({ status: entry.status, text: JSON.stringify({ success: false, error: 'This part is not in the demo yet.' }), entry: JSON.stringify(entry) }); }
         var params = {}; hit.keys.forEach(function (k, j) { params[k] = decodeURIComponent(m[j + 1]); });
         var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
+        var fail = function (e) { entry.status = 500; entry.error = String(e && e.message || e);
+          resolve({ status: 500, text: JSON.stringify({ success: false, error: 'Demo engine error' }), entry: JSON.stringify(entry) }); };
+        // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
+        // has a status field of its own (PATCH /hq/booking/:id/status answers status: 'on_hold'). A route that works over time
+        // (drawing a PDF, section 3b-1b) answers a Promise of the same.
+        var done = function (out) { var wrapped = !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
+          entry.status = wrapped ? out.status : 200;
+          resolve({ status: entry.status, text: JSON.stringify(wrapped ? out.json : out), entry: JSON.stringify(entry) }); };
         try {
           var out = hit.fn({ params: params, query: query, body: body || {}, method: method, headers: headers || {} });
-          // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
-          // has a status field of its own (PATCH /hq/booking/:id/status answers status: 'on_hold').
-          var wrapped = !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
-          entry.status = wrapped ? out.status : 200;
-          resolve({ status: entry.status, text: JSON.stringify(wrapped ? out.json : out), entry: JSON.stringify(entry) });
-        } catch (e) {
-          entry.status = 500; entry.error = String(e && e.message || e);
-          resolve({ status: 500, text: JSON.stringify({ success: false, error: 'Demo engine error' }), entry: JSON.stringify(entry) });
-        }
+          if (out && typeof out.then === 'function') out.then(done, fail); else done(out);
+        } catch (e) { fail(e); }
       }, PX.delay);
     });
   };
@@ -425,6 +426,50 @@
   // agency starts with none, as the recorded HQ said. No migration file defines these tables (they were made in the
   // database directly), so their columns are the ones server.js 0505b4f4 inserts and selects; any other default is unmeasured.
   PX.db.agreements = PX.db.agreements || []; PX.db.docSignatures = PX.db.docSignatures || [];
+  // STORAGE (section 3b-1b). The server keeps a generated PDF in a Supabase storage bucket and hands out a link to it for
+  // 300 seconds. Here the bucket is a map in this page's memory, keyed 'bucket/path', and the link is a blob: address made
+  // in this page, which a tab of the same site can open and nothing outside the visitor's browser can. The 300 seconds are
+  // not kept: the link lives as long as this page.
+  PX.files = PX.files || {};
+  PX.putFile = function (bucket, path, bytes, type) { PX.files[bucket + '/' + path] = { blob: new Blob([bytes], { type: type }), url: null, at: Date.now() }; };
+  PX.signedUrl = function (bucket, path) { var f = PX.files[bucket + '/' + path]; if (!f) return null; if (!f.url) f.url = URL.createObjectURL(f.blob); return f.url; };
+  // md5 of the PDF's bytes, as the server's require('crypto').createHash('md5') gives it (RFC 1321; checked against
+  // node's crypto by spec-pdf-s1).
+  PX.md5 = function (bytes) {
+    var K = [], S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21], i;
+    for (i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0;
+    var n = bytes.length, words = new Int32Array((((n + 8) >> 6) + 1) * 16);
+    for (i = 0; i < n; i++) words[i >> 2] |= bytes[i] << ((i % 4) * 8);
+    words[n >> 2] |= 0x80 << ((n % 4) * 8);
+    words[words.length - 2] = (n * 8) | 0; words[words.length - 1] = Math.floor(n / 536870912) | 0;
+    var a0 = 0x67452301, b0 = 0xefcdab89 | 0, c0 = 0x98badcfe | 0, d0 = 0x10325476;
+    for (var o = 0; o < words.length; o += 16) {
+      var A = a0, B = b0, C = c0, D = d0;
+      for (i = 0; i < 64; i++) {
+        var F, g, r = S[(i >> 4) * 4 + (i % 4)];
+        if (i < 16) { F = (B & C) | (~B & D); g = i; } else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+        else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; } else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+        var t = D; D = C; C = B; var x = (A + F + K[i] + words[o + g]) | 0; B = (B + ((x << r) | (x >>> (32 - r)))) | 0; A = t;
+      }
+      a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0;
+    }
+    return [a0, b0, c0, d0].map(function (v) { var h = ''; for (var j = 0; j < 4; j++) h += ('0' + ((v >>> (j * 8)) & 255).toString(16)).slice(-2); return h; }).join('');
+  };
+  // pdfkit 0.18.0 (the server's own pinned version), its browser build from the website's vendor folder, loaded only the
+  // first time a PDF is drawn (2.4 MB). It runs under the page's lock: no eval, measured.
+  PX.loadPdfKit = function () {
+    if (window.PDFDocument) return Promise.resolve(window.PDFDocument);
+    if (PX._pdfkit) return PX._pdfkit;
+    PX._pdfkit = new Promise(function (ok, bad) { var s = document.createElement('script'); s.src = new URL('vendor/pdfkit-0.18.0/pdfkit.standalone.js', document.baseURI).href;
+      s.onload = function () { window.PDFDocument ? ok(window.PDFDocument) : bad(new Error('pdfkit did not load')); }; s.onerror = function () { PX._pdfkit = null; bad(new Error('pdfkit did not load')); };
+      (document.head || document.documentElement).appendChild(s); });
+    return PX._pdfkit;
+  };
+  // A PDFDocument's bytes, as the server's Buffer.concat(chunks).
+  PX.pdfBytes = function (doc) { return new Promise(function (ok, bad) { var chunks = [];
+    doc.on('data', function (c) { chunks.push(c); }); doc.on('end', function () { var n = 0; chunks.forEach(function (c) { n += c.length; }); var out = new Uint8Array(n), p = 0;
+      chunks.forEach(function (c) { out.set(c, p); p += c.length; }); ok(out); }); doc.on('error', bad); }); };
+
   // secondPersonNote, server.js 0505b4f4 line 7062, line for line.
   PX.secondPersonNote = function (a, style) {
     var pct = a && a.second_person_percent;

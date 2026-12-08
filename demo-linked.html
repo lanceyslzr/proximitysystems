@@ -57,17 +57,18 @@
         if (!hit) { entry.status = method === 'GET' ? 200 : 501; return resolve({ status: entry.status, text: JSON.stringify({ success: false, error: 'This part is not in the demo yet.' }), entry: JSON.stringify(entry) }); }
         var params = {}; hit.keys.forEach(function (k, j) { params[k] = decodeURIComponent(m[j + 1]); });
         var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
+        var fail = function (e) { entry.status = 500; entry.error = String(e && e.message || e);
+          resolve({ status: 500, text: JSON.stringify({ success: false, error: 'Demo engine error' }), entry: JSON.stringify(entry) }); };
+        // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
+        // has a status field of its own (PATCH /hq/booking/:id/status answers status: 'on_hold'). A route that works over time
+        // (drawing a PDF, section 3b-1b) answers a Promise of the same.
+        var done = function (out) { var wrapped = !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
+          entry.status = wrapped ? out.status : 200;
+          resolve({ status: entry.status, text: JSON.stringify(wrapped ? out.json : out), entry: JSON.stringify(entry) }); };
         try {
           var out = hit.fn({ params: params, query: query, body: body || {}, method: method, headers: headers || {} });
-          // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
-          // has a status field of its own (PATCH /hq/booking/:id/status answers status: 'on_hold').
-          var wrapped = !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
-          entry.status = wrapped ? out.status : 200;
-          resolve({ status: entry.status, text: JSON.stringify(wrapped ? out.json : out), entry: JSON.stringify(entry) });
-        } catch (e) {
-          entry.status = 500; entry.error = String(e && e.message || e);
-          resolve({ status: 500, text: JSON.stringify({ success: false, error: 'Demo engine error' }), entry: JSON.stringify(entry) });
-        }
+          if (out && typeof out.then === 'function') out.then(done, fail); else done(out);
+        } catch (e) { fail(e); }
       }, PX.delay);
     });
   };
@@ -435,6 +436,50 @@
   // agency starts with none, as the recorded HQ said. No migration file defines these tables (they were made in the
   // database directly), so their columns are the ones server.js 0505b4f4 inserts and selects; any other default is unmeasured.
   PX.db.agreements = PX.db.agreements || []; PX.db.docSignatures = PX.db.docSignatures || [];
+  // STORAGE (section 3b-1b). The server keeps a generated PDF in a Supabase storage bucket and hands out a link to it for
+  // 300 seconds. Here the bucket is a map in this page's memory, keyed 'bucket/path', and the link is a blob: address made
+  // in this page, which a tab of the same site can open and nothing outside the visitor's browser can. The 300 seconds are
+  // not kept: the link lives as long as this page.
+  PX.files = PX.files || {};
+  PX.putFile = function (bucket, path, bytes, type) { PX.files[bucket + '/' + path] = { blob: new Blob([bytes], { type: type }), url: null, at: Date.now() }; };
+  PX.signedUrl = function (bucket, path) { var f = PX.files[bucket + '/' + path]; if (!f) return null; if (!f.url) f.url = URL.createObjectURL(f.blob); return f.url; };
+  // md5 of the PDF's bytes, as the server's require('crypto').createHash('md5') gives it (RFC 1321; checked against
+  // node's crypto by spec-pdf-s1).
+  PX.md5 = function (bytes) {
+    var K = [], S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21], i;
+    for (i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0;
+    var n = bytes.length, words = new Int32Array((((n + 8) >> 6) + 1) * 16);
+    for (i = 0; i < n; i++) words[i >> 2] |= bytes[i] << ((i % 4) * 8);
+    words[n >> 2] |= 0x80 << ((n % 4) * 8);
+    words[words.length - 2] = (n * 8) | 0; words[words.length - 1] = Math.floor(n / 536870912) | 0;
+    var a0 = 0x67452301, b0 = 0xefcdab89 | 0, c0 = 0x98badcfe | 0, d0 = 0x10325476;
+    for (var o = 0; o < words.length; o += 16) {
+      var A = a0, B = b0, C = c0, D = d0;
+      for (i = 0; i < 64; i++) {
+        var F, g, r = S[(i >> 4) * 4 + (i % 4)];
+        if (i < 16) { F = (B & C) | (~B & D); g = i; } else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+        else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; } else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+        var t = D; D = C; C = B; var x = (A + F + K[i] + words[o + g]) | 0; B = (B + ((x << r) | (x >>> (32 - r)))) | 0; A = t;
+      }
+      a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0;
+    }
+    return [a0, b0, c0, d0].map(function (v) { var h = ''; for (var j = 0; j < 4; j++) h += ('0' + ((v >>> (j * 8)) & 255).toString(16)).slice(-2); return h; }).join('');
+  };
+  // pdfkit 0.18.0 (the server's own pinned version), its browser build from the website's vendor folder, loaded only the
+  // first time a PDF is drawn (2.4 MB). It runs under the page's lock: no eval, measured.
+  PX.loadPdfKit = function () {
+    if (window.PDFDocument) return Promise.resolve(window.PDFDocument);
+    if (PX._pdfkit) return PX._pdfkit;
+    PX._pdfkit = new Promise(function (ok, bad) { var s = document.createElement('script'); s.src = new URL('vendor/pdfkit-0.18.0/pdfkit.standalone.js', document.baseURI).href;
+      s.onload = function () { window.PDFDocument ? ok(window.PDFDocument) : bad(new Error('pdfkit did not load')); }; s.onerror = function () { PX._pdfkit = null; bad(new Error('pdfkit did not load')); };
+      (document.head || document.documentElement).appendChild(s); });
+    return PX._pdfkit;
+  };
+  // A PDFDocument's bytes, as the server's Buffer.concat(chunks).
+  PX.pdfBytes = function (doc) { return new Promise(function (ok, bad) { var chunks = [];
+    doc.on('data', function (c) { chunks.push(c); }); doc.on('end', function () { var n = 0; chunks.forEach(function (c) { n += c.length; }); var out = new Uint8Array(n), p = 0;
+      chunks.forEach(function (c) { out.set(c, p); p += c.length; }); ok(out); }); doc.on('error', bad); }); };
+
   // secondPersonNote, server.js 0505b4f4 line 7062, line for line.
   PX.secondPersonNote = function (a, style) {
     var pct = a && a.second_person_percent;
@@ -904,6 +949,102 @@
       return Object.assign({}, a, { pdf_ready: !!a.pdf_path, signatures: mine, signed: mine.length > 0, second_person_note: PX.secondPersonNote(a, 'hq') }); });
     return { success: true, agreements: enriched, count: enriched.length };
   });
+  // SECTION 3b-1b. THE AGREEMENT PDF. POST /hq/generate-service-agreement (server.js 0505b4f4, 14743), GET /hq/agreement/:id/pdf
+  // (14410) and GET /hq/client-document (27391). The PDF is drawn by the server's own lines, pasted between the markers by the
+  // build and compared with server.js by the gate, with pdfkit 0.18.0, the server's pinned version. Not kept: the email (the
+  // demo has no mail, so the answer is the server's own reason for a mail it does not send, 'suppressed'), the log rows.
+  function drawServiceAgreement(doc, agencyName, ownerName, province, clientName, familyContact, hourlyRate, startDate, generatedStr, docRef) {
+// BEGIN server.js 0505b4f4 lines 14776 to 14812
+      const W = doc.page.width, L = 56, R = W - 56, CW = R - L; let y = 0;
+      doc.rect(0,0,W,90).fill('#07090c');
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(13).text(agencyName.toUpperCase(),L,22,{width:CW-100});
+      doc.fillColor('#6dbdd4').font('Helvetica').fontSize(8.5).text(`Private-Pay Home Care  ·  ${province}  ·  proximitycares.ca`,L,40);
+      doc.fillColor('#c9a96e').font('Helvetica-Bold').fontSize(11).text('HOME CARE SERVICE AGREEMENT',L,60);
+      doc.fillColor('#a8bfc4').font('Helvetica').fontSize(8).text('REF:',R-110,24,{width:110,align:'right'});
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(9).text(docRef,R-110,36,{width:110,align:'right'});
+      y=106; doc.rect(L,y,CW,60).strokeColor('#dde1e7').lineWidth(0.5).stroke(); doc.rect(L,y,CW,16).fill('#f5f7fa');
+      doc.fillColor('#555').font('Helvetica-Bold').fontSize(7.5).text('PARTIES TO THIS AGREEMENT',L+8,y+5,{characterSpacing:1});
+      doc.fillColor('#1a1a1a').font('Helvetica-Bold').fontSize(10).text(`Service Provider: ${agencyName}`,L+8,y+22);
+      doc.fillColor('#1a1a1a').font('Helvetica').fontSize(10).text(`Client / Family Representative: ${familyContact}  ·  Client: ${clientName}`,L+8,y+36);
+      doc.fillColor('#888').font('Helvetica').fontSize(8.5).text(`Agreement Date: ${generatedStr}  ·  Service Start: ${startDate}`,L+8,y+50);
+      const section = (title, body, sy) => {
+        doc.moveTo(L,sy).lineTo(R,sy).strokeColor('#dde1e7').lineWidth(0.4).stroke();
+        doc.rect(L,sy+1,CW,15).fill('#f5f7fa');
+        doc.fillColor('#444').font('Helvetica-Bold').fontSize(8).text(title,L+8,sy+5,{characterSpacing:0.8});
+        doc.fillColor('#2c2c2c').font('Helvetica').fontSize(9.5).text(body,L+8,sy+20,{width:CW-16,lineGap:3});
+        return sy+20+doc.heightOfString(body,{width:CW-16})+14;
+      };
+      y=176;
+      y=section('1. SERVICES',`${agencyName} agrees to provide personal support services to ${clientName} as mutually agreed. Services may include assistance with daily living, personal hygiene, meal preparation, medication reminders, and companionship. Specific tasks are outlined in the individual care plan.`,y);
+      y=section('2. FEES AND BILLING',`The agreed hourly rate is $${hourlyRate.toFixed(2)} CAD per hour. Invoices are issued monthly. Payment is due within 14 days of invoice date. A late fee of 1.5% per month may apply to overdue balances. Rates may be adjusted with 30 days written notice.`,y);
+      y=section('3. SCHEDULING AND CANCELLATION',`Visits cancelled with less than 24 hours notice may be charged at 50% of the scheduled visit rate. ${agencyName} will make reasonable efforts to provide a replacement caregiver in the event of PSW absence.`,y);
+      y=section('4. LIABILITY',`${agencyName} carries general liability insurance. The agency is not responsible for pre-existing medical conditions, client refusal of care, or incidents arising from the client's home environment outside the caregiver's reasonable control.`,y);
+      y=section('5. PRIVACY',`All client information is held in strict confidence in accordance with PHIPA and PIPEDA. Information is shared only with care team members directly involved in the client's care.`,y);
+      y=section('6. TERMINATION',`Either party may terminate this agreement with 14 days written notice. ${agencyName} reserves the right to terminate immediately in cases of abuse toward staff, non-payment, or unsafe working conditions. Outstanding invoices remain payable upon termination.`,y);
+      if(y>doc.page.height-120){doc.addPage();y=40;} y+=8;
+      doc.rect(L,y,CW,80).strokeColor('#dde1e7').lineWidth(0.5).stroke();
+      doc.fillColor('#444').font('Helvetica-Bold').fontSize(8).text('ACKNOWLEDGEMENT',L+10,y+8);
+      doc.fillColor('#555').font('Helvetica').fontSize(9).text('By proceeding with care services, the client / family representative acknowledges receipt of this agreement and agrees to its terms.',L+10,y+20,{width:CW-20});
+      const sigY=y+52;
+      doc.moveTo(L+10,sigY).lineTo(L+210,sigY).strokeColor('#aaa').lineWidth(0.5).stroke();
+      doc.moveTo(L+250,sigY).lineTo(R-10,sigY).strokeColor('#aaa').lineWidth(0.5).stroke();
+      doc.fillColor('#888').font('Helvetica').fontSize(8).text(`${ownerName}  ·  ${agencyName}`,L+10,sigY+4).text('Client / Family Representative',L+250,sigY+4);
+      const footY=doc.page.height-32;
+      doc.moveTo(L,footY-8).lineTo(R,footY-8).strokeColor('#dde1e7').lineWidth(0.3).stroke();
+      doc.fillColor('#aaa').font('Helvetica').fontSize(7.5).text(`${docRef}  ·  Generated by Proximity Systems  ·  ${generatedStr}`,L,footY,{width:CW,align:'center'});
+// END server.js lines 14776 to 14812
+  }
+  R('POST', '/hq/generate-service-agreement', function (q) {
+    var b = q.body || {}, _auth = OP, operator_id = b.operator_id, client_slug = b.client_slug;
+    if (!operator_id || !client_slug) return err(400, { error: 'operator_id and client_slug required' });
+    if (_auth !== operator_id) return err(403, { error: 'Token does not match operator' });
+    var cs = db.clients.filter(function (c) { return (c.operator_id || OP) === operator_id && c.portal_slug === client_slug; });
+    if (cs.length !== 1) return err(404, { error: 'Client not found' });   // .single(): none or more than one is an error
+    var c = cs[0], op = db.agency || {};
+    var agencyName = op.agency_name || 'Proximity Care Services Inc.';   // the server's fallbacks; the invented agency has its own name
+    var ownerName = op.owner_name || 'Demo Office';                       // CLAUDE: the server falls back to one real owner's name; the invented agency has its own (db.agency)
+    var province = op.province || 'Ontario';
+    var clientName = (c.first_name + ' ' + c.last_name).trim();
+    var familyContact = c.family_contact_name || clientName;
+    var hourlyRate = parseFloat(c.client_rate) || 22;
+    var startDate = c.start_date || new Date().toISOString().slice(0, 10);
+    var now = new Date();
+    var generatedStr = now.toLocaleString('en-CA', { timeZone: 'America/Toronto', dateStyle: 'long', timeStyle: 'short' });
+    var docRef = 'SA-' + now.getUTCFullYear() + '-' + String(c.id).slice(-6).toUpperCase();   // the server's clock is UTC
+    return PX.loadPdfKit().then(function (PDFDocument) {
+      var doc = new PDFDocument({ margin: 0, size: 'A4' }); var bytes = PX.pdfBytes(doc);
+      drawServiceAgreement(doc, agencyName, ownerName, province, clientName, familyContact, hourlyRate, startDate, generatedStr, docRef);
+      doc.end(); return bytes;
+    }).then(function (pdf) {
+      var filePath = client_slug + '/service_agreement_' + Date.now() + '.pdf';
+      PX.putFile('client-documents', filePath, pdf, 'application/pdf');
+      var md5 = PX.md5(pdf);
+      db.agreements.forEach(function (a) { if (a.client_slug === client_slug && a.status !== 'superseded' && a.status !== 'cancelled') { a.pdf_path = filePath; a.document_md5 = md5; } });
+      db.clients.forEach(function (x) { if (x.portal_slug === client_slug && (x.operator_id || OP) === operator_id) x.service_agreement_url = filePath; });
+      var mail = { sent: false, reason: c.family_email ? 'suppressed' : 'no_recipient' };
+      return { success: true, doc_ref: docRef, pdf_url: filePath, emailed: mail.sent === true, email_result: mail.sent ? 'sent' : mail.reason };
+    }, function (e) { return err(500, { error: e && e.message || String(e) }); });
+  });
+  R('GET', '/hq/agreement/:id/pdf', function (q) {
+    var operator_id = q.query.operator_id || 'proximity-care';
+    var ag = db.agreements.filter(function (a) { return a.id === q.params.id && a.operator_id === operator_id; })[0];
+    if (!ag) return err(404, { error: 'Agreement not found' });
+    if (!ag.pdf_path) return err(404, { error: 'No PDF has been generated for this agreement yet.' });
+    var url = PX.signedUrl('client-documents', ag.pdf_path);
+    if (!url) return err(404, { error: 'The PDF record exists but the file is missing from storage. Regenerate it.' });
+    return { success: true, url: url, expires_in: 300, version: ag.version_number, status: ag.status };
+  });
+  R('GET', '/hq/client-document', function (q) {
+    var path = q.query.path, operatorId = OP;
+    if (!path) return err(400, { error: 'path required' });
+    if (path.indexOf('..') >= 0 || path.charAt(0) === '/' || path.indexOf('\\') >= 0) return err(400, { error: 'Invalid path' });
+    var slug = String(path).split('/')[0];
+    var client = db.clients.filter(function (c) { return c.portal_slug === slug && (c.operator_id || OP) === operatorId; })[0];
+    if (!client) return err(403, { error: 'Document not found for this operator' });
+    var url = PX.signedUrl('client-documents', path);
+    if (!url) return err(404, { error: 'That document is not available.' });
+    return err(302, { location: url });   // res.redirect(302, signedUrl): a navigation opens the location (core.js PX.navigate)
+  });
   R('GET', '/hq/care-plan/:slug', function (q) {
     var c = bySlug(q.params.slug); if (!c) return { success: true, care_plan: null };
     return { success: true, care_plan: { id: c.id, operator_id: OP, client_slug: c.portal_slug, client_name: fullName(c), summary: c.summary, goals: c.goals, medical_notes: null, daily_routine: c.daily_routine,
@@ -1249,6 +1390,19 @@
         second_person_percent: a.second_person_percent, second_person_note: PX.secondPersonNote(a, 'family'),
         days_off: a.days_off || [], scope_of_service: a.scope_of_service, inclusions: a.inclusions, exclusions: a.exclusions, reason_for_change: a.reason_for_change, signed: mine.length > 0,
         signatures: mine.map(function (x) { return { by: x.signer_name, role: x.signer_type, at: x.signed_at, method: x.signature_method }; }) }; }) };
+  });
+
+  // GET /family/document-pdf/:slug/:id (server.js 0505b4f4, 7159): the agreement checked against the slug, then a short lived
+  // link to its PDF (section 3b-1b: the link is the demo's own blob: address, see data.js STORAGE).
+  R('GET', '/family/document-pdf/:slug/:id', function (q) {
+    var slug = q.params.slug, id = q.params.id;
+    var f = famCheck(slug, pinFrom(q)); if (!f.ok) return err(f.status, { error: f.error });
+    var ag = db.agreements.filter(function (a) { return a.id === id && a.client_slug === slug; })[0];
+    if (!ag) return err(404, { error: 'Document not found' });
+    if (!ag.pdf_path) return err(404, { error: 'Document is not available yet. Please contact the office.' });
+    var url = PX.signedUrl('client-documents', ag.pdf_path);
+    if (!url) return err(404, { error: 'Document is not available. Please contact the office.' });
+    return { success: true, url: url, expires_in: 300 };
   });
 
   // SECTION 2, WHAT A FAMILY DOES. The rules of server.js 0505b4f4 /family/messages/read (8183), /family/message (8210),
