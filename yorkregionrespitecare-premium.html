@@ -164,7 +164,7 @@ h1 em,h2 em{font-family:var(--serif);font-style:italic;font-weight:500;letter-sp
 .lb button{position:absolute;top:18px;right:22px;background:#fff;border:0;border-radius:50%;width:48px;height:48px;font-size:24px}
 /* team */
 .team{display:grid;grid-template-columns:repeat(5,1fr);gap:22px}
-.tm{background:none;border:0;text-align:center}
+.tm{background:none;border:0;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:flex-start}
 .tm .ph{width:100%;aspect-ratio:1;border-radius:50%;overflow:hidden;border:6px solid #fff;box-shadow:0 0 0 4px var(--c);margin-bottom:16px;transition:transform .4s var(--ease),box-shadow .4s}
 .tm:hover .ph,.tm.on .ph{transform:scale(1.05);box-shadow:0 0 0 8px var(--c)}
 .tm .ph img{width:100%;height:100%;object-fit:cover}
@@ -221,14 +221,14 @@ footer .logo b{color:#fff}
 .fine{border-top:1px solid rgba(255,255,255,.12);margin-top:50px;padding-top:22px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:13px}
 .callbar .btn{padding:13px 10px;border-radius:14px}
 @media (max-width:1000px){
- .links,.nav .btn{display:none}.ham{display:block}.util .l a:nth-child(2){display:none}
+ .links,.nav .btn{display:none}.ham{display:block}.util .l>a:nth-child(2){display:none}
  .hg,.sf2,.fq,.ct{grid-template-columns:1fr}.hg{padding:50px 0 0;min-height:0}.wall{height:460px}
- .why,.whos{grid-template-columns:1fr 1fr}.flips{grid-template-columns:1fr 1fr}.team{grid-template-columns:repeat(3,1fr)}.mvv{grid-template-columns:1fr}
+ .why,.whos{grid-template-columns:1fr 1fr}.flips{grid-template-columns:1fr 1fr}.team{display:flex;flex-wrap:wrap;justify-content:center}.team .tm{width:calc((100% - 44px) / 3)}.mvv{grid-template-columns:1fr}
  .ask{position:static}.sec{padding:84px 0}.fg{grid-template-columns:1fr 1fr}
 }
 @media (max-width:640px){
- body{font-size:17px}.why,.whos,.flips{grid-template-columns:1fr}.fc{height:320px}.team{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr}
- .wall{height:380px}.util .r a:first-child{display:none}.form,.fund{padding:26px}.strip button{width:240px;height:300px}.strip button:nth-child(even){height:270px}
+ body{font-size:17px}.why,.whos,.flips{grid-template-columns:1fr}.fc{height:320px}.team .tm{width:calc((100% - 22px) / 2)}.row{grid-template-columns:1fr}
+ .wall{height:380px}.util .r>a:first-child{display:none}.form,.fund{padding:26px}.strip button{width:240px;height:300px}.strip button:nth-child(even){height:270px}
  .fg{grid-template-columns:1fr}footer{padding-bottom:110px}.gtop{flex-direction:column;align-items:flex-start}
 }
 </style>
