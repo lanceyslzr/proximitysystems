@@ -2878,6 +2878,68 @@ button.nx-t-stat{cursor:pointer}button.nx-t-stat:hover{background:#faf8f4}
 .nx-pin span{width:24px;height:24px;box-sizing:border-box;border-radius:50%;background:#387444;border:4px solid #ffffff}
 .nx-t-maplist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:14px;line-height:20px}
 @media (max-width:599px){.nx-t-mapbox{height:240px}}
+/* Schedule (Lance's pick A, the week grid). HQ's own toolbar stays in the section, hidden; its panels stay as HQ
+   draws them (Lance: "Grid now, rest next"). In the week view HQ's own table is hidden and mirrored. */
+#sect-schedule.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding:0!important}
+#sched-section-label-row,#sect-schedule .section-header:has(#sched-view-grid),#sched-filter-bar,#sched-week-nav,#sched-broadcast-row{display:none!important}
+#sect-schedule.nx-s-gridmode #schedule-board{display:none!important}
+#sect-schedule .sched-fixed-top{max-height:none!important}
+.nx-sched{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px}
+.nx-sched h1{margin:0;font-size:28px;line-height:36px;font-weight:600;color:#1e2420}
+.nx-sched h2{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#1e2420}
+.nx-sched p{margin:0}
+.nx-s-bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.nx-s-head{flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.nx-s-sp{flex:1 1 0}
+.nx-s-wk{display:flex;align-items:center;gap:4px}.nx-s-wk b{font-weight:600;padding:0 8px;white-space:nowrap}
+.nx-s-flt{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.nx-seg{display:inline-flex;padding:2px;border-radius:12px;background:#f2f0eb}
+.nx-seg button{min-height:44px;min-width:44px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:#2c5d6b;font:inherit;font-size:14px;line-height:20px;cursor:pointer}
+.nx-seg button[aria-pressed="true"]{background:#ffffff;color:#1e2420;font-weight:600;box-shadow:0 1px 2px rgba(30,36,32,.16)}
+.nx-s-search{min-height:44px;box-sizing:border-box;width:200px;padding:0 12px;border:1px solid rgba(30,36,32,.24);border-radius:12px;font:inherit;font-size:14px;color:#1e2420;background:#ffffff}
+.nx-s-more{position:relative;align-self:flex-end;margin-top:-16px;width:280px;max-width:100%;padding:8px;background:#ffffff;border:1px solid rgba(30,36,32,.12);border-radius:16px;box-shadow:0 8px 24px rgba(30,36,32,.16);z-index:5}
+.nx-s-more[hidden]{display:none}
+.nx-s-more button{display:flex;align-items:center;width:100%;min-height:44px;padding:0 12px;border:0;border-radius:12px;background:transparent;color:#1e2420;font:inherit;text-align:left;cursor:pointer}
+.nx-s-more button:hover{background:#f2f0eb}
+.nx-s-more .nx-s-phm,.nx-s-ph{display:none}
+.nx-s-gw{container-type:inline-size;display:flex;flex-direction:column;gap:16px}
+.nx-s-gw[hidden]{display:none}
+.nx-s-grid{display:grid;grid-template-columns:184px repeat(7,minmax(0,1fr));border:1px solid rgba(30,36,32,.12);border-radius:16px;background:#ffffff;overflow:hidden}
+.nx-s-grid:empty{display:none}
+.nx-s-h{padding:12px 8px;font-size:14px;line-height:20px;font-weight:600;color:#2c5d6b;border-bottom:1px solid rgba(30,36,32,.12)}
+.nx-s-h.nx-s-t{background:#e9f1f3;color:#1e2420}
+.nx-s-who{display:flex;align-items:center;gap:12px;min-height:64px;padding:12px 16px;border:0;border-top:1px solid rgba(30,36,32,.12);background:transparent;font:inherit;color:#1e2420;text-align:left;cursor:pointer}
+.nx-s-av{display:grid;place-items:center;flex:0 0 32px;height:32px;border-radius:50%;background:#e9f1f3;color:#2c5d6b;font-size:13px;line-height:18px;font-weight:600}
+.nx-s-nm{display:flex;flex-direction:column;min-width:0}.nx-s-nm b{font-weight:600}
+.nx-s-cell{display:flex;flex-direction:column;gap:4px;padding:8px 4px;border-top:1px solid rgba(30,36,32,.12);border-left:1px solid rgba(30,36,32,.12)}
+.nx-s-cell.nx-s-t{background:#f4f8f9}
+.nx-s-chip{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;min-height:44px;box-sizing:border-box;padding:8px;border:1px solid rgba(30,36,32,.16);border-radius:10px;background:#ffffff;font:inherit;text-align:left;color:#1e2420;cursor:pointer}
+.nx-s-c1{font-size:14px;line-height:20px;font-weight:600}.nx-s-c2{font-size:13px;line-height:18px;color:#2c5d6b}
+.nx-s-done{background:#f2f0eb;border-color:transparent}
+.nx-s-on{border-color:#387444;box-shadow:inset 3px 0 0 #387444}
+.nx-s-next{border-color:#3d7a8a;box-shadow:inset 3px 0 0 #3d7a8a}
+.nx-s-open{background:#fbf1e2;border-color:rgba(152,92,0,.32)}
+.nx-s-hold{background:#f2f0eb;border-style:dashed}
+.nx-s-x{background:#fbe9e7;border-color:rgba(179,38,30,.32)}.nx-s-chip.nx-s-x .nx-s-c1{text-decoration:line-through}
+.nx-s-sel{outline:2px solid #3d7a8a;outline-offset:1px}
+.nx-s-legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px;line-height:20px;color:#2c5d6b}
+.nx-s-legend span{display:inline-flex;align-items:center;gap:8px}
+.nx-s-legend i{display:inline-block;width:12px;height:12px;box-sizing:border-box;border-radius:4px;border:1px solid rgba(30,36,32,.24);background:#ffffff}
+.nx-s-legend .lg-done{background:#f2f0eb;border-color:transparent}.nx-s-legend .lg-on{box-shadow:inset 3px 0 0 #387444;border-color:#387444}
+.nx-s-legend .lg-next{box-shadow:inset 3px 0 0 #3d7a8a;border-color:#3d7a8a}.nx-s-legend .lg-open{background:#fbf1e2;border-color:rgba(152,92,0,.5)}
+.nx-s-legend .lg-hold{background:#f2f0eb;border-style:dashed}.nx-s-legend .lg-x{background:#fbe9e7;border-color:rgba(179,38,30,.5)}
+.nx-s-days{display:none}
+.nx-s-daypick{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:4px}
+.nx-s-daypick button{display:flex;flex-direction:column;align-items:center;min-height:56px;padding:4px 0;border:0;border-radius:12px;background:transparent;font:inherit;font-size:13px;line-height:18px;color:#2c5d6b;cursor:pointer}
+.nx-s-daypick button b{font-size:16px;line-height:24px;color:#1e2420}
+.nx-s-daypick button[aria-pressed="true"]{background:#3d7a8a;color:#ffffff}.nx-s-daypick button[aria-pressed="true"] b{color:#ffffff}
+.nx-s-dl{display:flex;flex-direction:column;gap:8px}
+.nx-s-row{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;box-sizing:border-box;padding:12px 16px;border:1px solid rgba(30,36,32,.12);border-radius:16px;background:#ffffff;font:inherit;color:#1e2420;text-align:left;cursor:pointer}
+.nx-s-row .nx-s-tm{flex:0 0 88px;font-weight:600;white-space:nowrap}
+.nx-s-mid{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+@container (width < 760px){.nx-s-grid{display:none}.nx-s-days{display:flex;flex-direction:column;gap:16px}.nx-s-days[hidden]{display:none}.nx-s-legend{display:none}}
+@media (max-width:599px){.nx-sched{padding:16px 16px 16px}.nx-sched h1{font-size:22px;line-height:28px}.nx-s-dk{display:none!important}.nx-s-more .nx-s-phm{display:flex}
+  .nx-s-ph{display:inline-flex}.nx-s-flt{display:none;width:100%}.nx-s-fltopen .nx-s-flt{display:flex}.nx-s-search{width:100%}.nx-s-sp{display:none}.nx-s-row .nx-s-tm{flex-basis:80px}}
 </style>
 </head>
 <body>
@@ -4198,6 +4260,38 @@ button.nx-t-stat{cursor:pointer}button.nx-t-stat:hover{background:#faf8f4}
 <!-- CREATE OPERATOR, Tab 10 -->
 <!-- SCHEDULE TAB -->
 <div class="section" id="sect-schedule">
+<div class="nx nx-sched" id="nx-sched">
+<div class="nx-s-bar">
+<div class="nx-s-head"><h1>Schedule</h1><p class="nx-muted" id="nx-s-sum"></p></div>
+<button type="button" class="nx-btn nx-btn-s nx-s-dk" id="nx-s-broadcast">Broadcast open shift</button>
+<button type="button" class="nx-btn nx-btn-s nx-s-dk" id="nx-s-timeoff">Time off</button>
+<button type="button" class="nx-btn nx-btn-s" id="nx-s-morebtn" aria-haspopup="true" aria-expanded="false" aria-controls="nx-s-more">More</button>
+<button type="button" class="nx-btn nx-btn-p" id="nx-s-add">Add shift</button>
+</div>
+<div class="nx-s-more" id="nx-s-more" hidden role="menu" aria-label="More schedule actions"></div>
+<div class="nx-s-bar">
+<div class="nx-seg" role="group" aria-label="View"><button type="button" data-v="grid">Week</button><button type="button" data-v="cal">Calendar</button><button type="button" data-v="day">Day</button></div>
+<div class="nx-s-wk"><button type="button" class="nx-btn nx-btn-t" id="nx-s-prev" aria-label="Previous week">&#8249;</button><b id="nx-s-wklabel"></b><button type="button" class="nx-btn nx-btn-t" id="nx-s-next" aria-label="Next week">&#8250;</button><button type="button" class="nx-btn nx-btn-t" id="nx-s-this">This week</button></div>
+<span class="nx-s-sp"></span>
+<button type="button" class="nx-btn nx-btn-s nx-s-ph" id="nx-s-filters" aria-expanded="false" aria-controls="nx-s-flt">Filters</button>
+<div class="nx-s-flt" id="nx-s-flt">
+<div class="nx-seg" role="group" aria-label="Rows"><button type="button" data-a="psw">PSWs</button><button type="button" data-a="client">Clients</button></div>
+<div class="nx-seg" role="group" aria-label="Shifts"><button type="button" data-f="all">All</button><button type="button" data-f="am">AM</button><button type="button" data-f="pm">PM</button><button type="button" data-f="vacant">No PSW</button></div>
+<input class="nx-s-search" id="nx-s-search" type="search" placeholder="Search PSWs" aria-label="Search PSWs">
+</div>
+</div>
+<div class="nx-s-gw" id="nx-s-gw">
+<div class="nx-s-grid" id="nx-s-grid" role="table" aria-label="The week by PSW"></div>
+<div class="nx-s-days" id="nx-s-days">
+<div class="nx-s-daypick" id="nx-s-daypick" role="group" aria-label="Day"></div>
+<h2 id="nx-s-dayh"></h2>
+<div class="nx-s-dl" id="nx-s-dl"></div>
+</div>
+<div class="nx-s-legend" aria-hidden="true"><span><i class="lg-done"></i>Done</span><span><i class="lg-on"></i>On shift</span><span><i class="lg-next"></i>Next</span><span><i></i>Booked</span><span><i class="lg-open"></i>No PSW</span><span><i class="lg-hold"></i>On hold</span><span><i class="lg-x"></i>Cancelled</span></div>
+</div>
+<p class="nx-muted nx-s-empty" id="nx-s-empty" hidden></p>
+</div>
+
   <!-- Everything above the grid is fixed-top, scrolls with section but not with grid -->
   <div class="sched-fixed-top">
 
@@ -21125,6 +21219,166 @@ if ('serviceWorker' in navigator) {
     // back, so opening Today asks once; and keep Leaflet's layout in step with every later size change.
     var had = false; new ResizeObserver(function () { var w = $('nx-t-mapgl').offsetWidth; if (w && !had) mapRefresh(); else if (map) map.invalidateSize(); had = !!w; }).observe($('nx-t-mapgl'));
     mapTimer = setInterval(mapRefresh, 60000); setTimeout(mapRefresh, 0);
+    setInterval(soon, 30000); render();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>
+<script id="nx-sched">
+/* HQ next, Schedule (PLAN-HQ-REBUILD.md, Lance's pick "A. The week grid"). A mirror, as on Today: HQ's own
+   renderPSWGrid still draws its table (hidden in the week view), and this reads it: the days from each cell's
+   data-key, each row's name, initials and week hours, each chip's booking id, label, start and state class. Every
+   control here clicks HQ's own hidden control or sets HQ's own search box, so what happens is what HQ does.
+   Two display rules differ from HQ, both Lance's picks, both flagged in the plan: a chip is "On shift" only on
+   today's date (HQ colours every shift of that client all week, FINDINGS P52), and a shift whose client has a
+   finished visit that day shows "Done" (HQ's Today rule, hasVisit); the earliest booked shift still to start today
+   is "Next". The Calendar and Day views are HQ's own, under this toolbar (Lance: "Grid now, rest next").
+   Text is set with textContent only. */
+(function () {
+  var TZ = 'America/Toronto', MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var DAYN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  var tx = function (e) { return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; };
+  var click = function (o) { return function (ev) { if (ev) ev.preventDefault(); if (o) o.click(); }; };
+  var today = function () { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); };
+  var nowMin = function () { var p = new Date().toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ }).split(':'); return (+p[0] % 24) * 60 + (+p[1]); };
+  var dow = function (iso) { return new Date(iso + 'T12:00:00Z').getUTCDay(); };
+  var md = function (iso) { var p = iso.split('-'); return MON[+p[1] - 1] + ' ' + (+p[2]); };
+  function clock(t) { var m = /^(\d{1,2}):(\d{2})/.exec(t || ''); if (!m) return t || ''; var h = +m[1] % 12 || 12; return h + ':' + m[2] + (+m[1] < 12 ? ' a.m.' : ' p.m.'); }
+  function hrs(n) { return (Math.round(n * 10) / 10) + ' h'; }
+  var STATE = { on: ['nx-p-on', 'On shift'], next: ['nx-p-next', 'Next'], done: ['nx-p-done', 'Done'], open: ['nx-p-warn', 'No PSW'], hold: ['nx-p-done', 'On hold'], x: ['nx-p-alert', 'Cancelled'], booked: null };
+  var pickDay = null;
+
+  // Read HQ's grid exactly as renderPSWGrid wrote it.
+  function read() {
+    var board = $('schedule-board'), t = today(), bm = window._bookingMap || {}, visits = (typeof D !== 'undefined' && D.visits) || [];   // HQ's D is a top level let, not a window property
+    var out = { rows: [], dates: [], chips: [], empty: '' };
+    var table = board && board.querySelector('table.psw-grid');
+    if (!table) { var es = board && board.querySelector('.empty-state'); out.empty = es ? tx(es) : ''; return out; }
+    var first = table.querySelector('tbody tr');
+    if (first) out.dates = [].map.call(first.querySelectorAll('td[data-key]'), function (td) { return td.getAttribute('data-key').split('|').pop(); });
+    [].forEach.call(table.querySelectorAll('tbody tr'), function (tr) {
+      var nameTd = tr.querySelector('td.col-name'), oc = (nameTd && nameTd.getAttribute('onclick')) || '';
+      var m = /_rowClick\('[^']*','((?:[^'\\]|\\.)*)'\)/.exec(oc);
+      var row = { td: nameTd, name: m ? m[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'") : tx(nameTd && nameTd.querySelector('.psw-name-text')),
+        ini: tx(nameTd && nameTd.querySelector('.psw-name-av')), hours: parseFloat(tx(nameTd && nameTd.querySelector('.psw-name-hrs'))) || 0, cells: [] };
+      [].forEach.call(tr.querySelectorAll('td[data-key]'), function (td) {
+        var date = td.getAttribute('data-key').split('|').pop(), list = [];
+        [].forEach.call(td.querySelectorAll('.grid-chip'), function (ch) {
+          var b = bm[ch.getAttribute('data-bid')] || {}, cls = ch.className, st;
+          if (/gc-cancelled/.test(cls)) st = 'x'; else if (/gc-onhold/.test(cls)) st = 'hold'; else if (/gc-open/.test(cls)) st = 'open';
+          else if (/gc-live/.test(cls) && date === t) st = 'on';
+          else if (/gc-done/.test(cls) || b.status === 'completed') st = 'done';
+          else st = visits.some(function (v) { return v.client_name === b.client_name && v.visit_date === date && v.time_out; }) ? 'done' : 'booked';
+          var c = { el: ch, date: date, label: tx(ch.querySelector('.gc-client')), time: tx(ch.querySelector('.gc-time')), state: st, sel: /gc-sel/.test(cls),
+            hours: (b.duration_minutes || 60) / 60, client: b.client_name || '', psw: b.assigned_to || '' };
+          list.push(c); out.chips.push(c);
+        });
+        row.cells.push({ date: date, chips: list });
+      });
+      out.rows.push(row);
+    });
+    var nm = nowMin(), cand = out.chips.filter(function (c) { var m = /^(\d+):(\d+)/.exec(c.time); return c.date === t && c.state === 'booked' && m && +m[1] * 60 + +m[2] > nm; })
+      .sort(function (a, b) { return a.time.localeCompare(b.time); });
+    if (cand[0]) cand.forEach(function (c) { if (c.time === cand[0].time) c.state = 'next'; });
+    return out;
+  }
+
+  function chipBtn(c) {
+    var b = el('button', 'nx-s-chip nx-s-' + c.state + (c.sel ? ' nx-s-sel' : '')); b.type = 'button';
+    b.appendChild(el('span', 'nx-s-c1', c.label)); b.appendChild(el('span', 'nx-s-c2', clock(c.time) + ', ' + hrs(c.hours)));
+    var s = STATE[c.state]; b.setAttribute('aria-label', c.label + ', ' + clock(c.time) + ', ' + hrs(c.hours) + (s ? ', ' + s[1] : ''));
+    b.addEventListener('click', click(c.el)); return b;
+  }
+
+  function render() {
+    var root = $('nx-sched'); if (!root) return;
+    var view = (typeof _rvActive !== 'undefined' && _rvActive) ? 'day' : (typeof schedHQView !== 'undefined' ? schedHQView : 'grid');
+    var sect = $('sect-schedule'); sect.classList.toggle('nx-s-gridmode', view === 'grid');
+    [].forEach.call(root.querySelectorAll('[data-v]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-v') === view)); });
+    [].forEach.call(root.querySelectorAll('[data-a]'), function (b) { b.setAttribute('aria-pressed', String(typeof _schedAxis !== 'undefined' && b.getAttribute('data-a') === _schedAxis)); });
+    // HQ's search matches row names only (renderPSWGrid 9019, 9034), so the box says which rows it searches.
+    var ph = (typeof _schedAxis !== 'undefined' && _schedAxis === 'client') ? 'Search clients' : 'Search PSWs', sb = $('nx-s-search'); if (sb.placeholder !== ph) { sb.placeholder = ph; sb.setAttribute('aria-label', ph); }
+    [].forEach.call(root.querySelectorAll('[data-f]'), function (b) { var f = b.getAttribute('data-f');
+      b.setAttribute('aria-pressed', String(f === 'vacant' ? !!(typeof _schedVacant !== 'undefined' && _schedVacant) : (typeof _schedShift !== 'undefined' && f === _schedShift))); });
+    $('nx-s-gw').hidden = view !== 'grid';
+    var r = read(), grid = $('nx-s-grid'), lab = tx($('sched-week-label'));
+    var wk = r.dates.length ? md(r.dates[0]) + ' to ' + md(r.dates[6]) : (/^(\d+)\/(\d+), (\d+)\/(\d+)$/.test(lab) ? lab.replace(/^(\d+)\/(\d+), (\d+)\/(\d+)$/, function (m, a, b, c, d) { return MON[+a - 1] + ' ' + b + ' to ' + MON[+c - 1] + ' ' + d; }) : lab);
+    $('nx-s-wklabel').textContent = wk;
+    var thisWeek = r.dates.indexOf(today()) >= 0 || (typeof schedWeekOffset !== 'undefined' && schedWeekOffset === 0);
+    var filtered = (typeof _schedShift !== 'undefined' && _schedShift !== 'all') || (typeof _schedVacant !== 'undefined' && _schedVacant) || (typeof _schedSearch !== 'undefined' && _schedSearch);
+    var n = r.chips.filter(function (c) { return c.state !== 'x'; }).length, open = r.chips.filter(function (c) { return c.state === 'open'; }).length;
+    var h = r.rows.reduce(function (s, x) { return s + x.hours; }, 0);
+    $('nx-s-sum').textContent = view !== 'grid' ? '' : (filtered ? 'Shown' : thisWeek ? 'This week' : wk) + ': ' + n + ' shift' + (n === 1 ? '' : 's') + ', ' +
+      (open ? open + ' without a PSW' : n ? (n === 1 ? 'with a PSW' : 'all with a PSW') : 'none booked') + ', ' + hrs(h) + ' booked.';
+    var empty = $('nx-s-empty'); empty.hidden = !(view === 'grid' && r.empty); empty.textContent = r.empty;
+    grid.textContent = ''; if (view !== 'grid' || !r.dates.length) { $('nx-s-days').hidden = true; return; }
+    $('nx-s-days').hidden = false;
+    var t = today();
+    var hd = el('div', 'nx-s-h', (typeof _schedAxis !== 'undefined' && _schedAxis === 'client') ? 'Client' : 'PSW'); hd.setAttribute('role', 'columnheader'); grid.appendChild(hd);
+    r.dates.forEach(function (d) { var c = el('div', 'nx-s-h' + (d === t ? ' nx-s-t' : ''), DAYS[dow(d)] + ' ' + (+d.slice(8)) + (d === t ? ', today' : '')); c.setAttribute('role', 'columnheader'); grid.appendChild(c); });
+    r.rows.forEach(function (row) {
+      var w = el('button', 'nx-s-who'); w.type = 'button'; w.setAttribute('role', 'rowheader');
+      w.appendChild(el('span', 'nx-s-av', row.ini)); var nm = el('span', 'nx-s-nm'); nm.appendChild(el('b', null, row.name)); nm.appendChild(el('span', 'nx-lbl nx-muted', hrs(row.hours) + ' this week'));
+      w.appendChild(nm); w.addEventListener('click', click(row.td)); grid.appendChild(w);
+      row.cells.forEach(function (cell) { var c = el('div', 'nx-s-cell' + (cell.date === t ? ' nx-s-t' : '')); c.setAttribute('role', 'cell'); cell.chips.forEach(function (ch) { c.appendChild(chipBtn(ch)); }); grid.appendChild(c); });
+    });
+    // The narrow layout: a day picker and that day's shifts, from the same chips.
+    if (r.dates.indexOf(pickDay) < 0) pickDay = r.dates.indexOf(t) >= 0 ? t : r.dates[0];
+    var dp = $('nx-s-daypick'); dp.textContent = '';
+    r.dates.forEach(function (d) { var b = el('button'); b.type = 'button'; b.setAttribute('aria-pressed', String(d === pickDay)); b.setAttribute('aria-label', DAYN[dow(d)] + ' ' + md(d));
+      b.appendChild(el('span', null, DAYS[dow(d)])); b.appendChild(el('b', null, String(+d.slice(8)))); b.addEventListener('click', function () { pickDay = d; render(); }); dp.appendChild(b); });
+    $('nx-s-dayh').textContent = (pickDay === t ? 'Today, ' : '') + DAYN[dow(pickDay)] + ', ' + md(pickDay).replace(/^(\w+) /, function (m, a) { return ({ Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', May: 'May', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December' })[a] + ' '; });
+    var dl = $('nx-s-dl'); dl.textContent = '';
+    var day = r.chips.filter(function (c) { return c.date === pickDay; }).sort(function (a, b) { return a.time.localeCompare(b.time); });
+    if (!day.length) dl.appendChild(el('p', 'nx-muted', 'Nothing is booked on this day.'));
+    day.forEach(function (c) {
+      var a = el('button', 'nx-s-row nx-s-' + c.state); a.type = 'button';
+      a.appendChild(el('span', 'nx-s-tm', clock(c.time)));
+      var mid = el('span', 'nx-s-mid'); mid.appendChild(el('span', 'nx-s-c1', c.client || c.label)); mid.appendChild(el('span', 'nx-s-c2', (c.psw ? 'with ' + c.psw : 'No PSW assigned') + ', ' + hrs(c.hours))); a.appendChild(mid);
+      var s = STATE[c.state]; if (s) a.appendChild(el('span', 'nx-pill ' + s[0], s[1]));
+      a.addEventListener('click', click(c.el)); dl.appendChild(a);
+    });
+  }
+
+  var queued = false;
+  function soon() { if (queued) return; queued = true; setTimeout(function () { queued = false; try { render(); } catch (e) { console.error('nx-sched', e); } }, 0); }
+
+  function start() {
+    var root = $('nx-sched'), sect = $('sect-schedule'); if (!root || !sect) return;
+    var br = $('sched-broadcast-row'), bb = br ? br.querySelectorAll('button') : [];
+    $('nx-s-broadcast').addEventListener('click', click(bb[0])); $('nx-s-timeoff').addEventListener('click', click(bb[1]));
+    $('nx-s-add').addEventListener('click', click($('mi-single-shift')));
+    var nav = $('sched-week-nav'), nb = nav ? nav.querySelectorAll('button') : [];
+    $('nx-s-prev').addEventListener('click', click(nb[0])); $('nx-s-next').addEventListener('click', click(nb[1])); $('nx-s-this').addEventListener('click', click($('sched-today-btn')));
+    [].forEach.call(root.querySelectorAll('[data-a]'), function (b) { b.addEventListener('click', click($('sched-axis-' + b.getAttribute('data-a')))); });
+    [].forEach.call(root.querySelectorAll('[data-f]'), function (b) { b.addEventListener('click', click($('sf-' + b.getAttribute('data-f')))); });
+    [].forEach.call(root.querySelectorAll('[data-v]'), function (b) { b.addEventListener('click', function () {
+      var v = b.getAttribute('data-v'), rv = typeof _rvActive !== 'undefined' && _rvActive;
+      if (v === 'day') { if (!rv) $('resource-toggle-btn').click(); }
+      else { if (rv) $('resource-toggle-btn').click(); $(v === 'cal' ? 'sched-view-cal' : 'sched-view-grid').click(); }
+      soon(); }); });
+    var hs = $('sched-search'), ms = $('nx-s-search');
+    ms.addEventListener('input', function () { hs.value = ms.value; hs.dispatchEvent(new Event('input', { bubbles: true })); });
+    var flt = $('nx-s-filters'); flt.addEventListener('click', function () { var on = root.classList.toggle('nx-s-fltopen'); flt.setAttribute('aria-expanded', String(on)); });
+    // More: HQ's Add and Edit menus' own items, then Live map and Refresh.
+    var more = $('nx-s-more'), mb = $('nx-s-morebtn');
+    // On phones Broadcast and Time off leave the top row, so they head this menu there (nx-s-phm shows under 600 px).
+    [['Broadcast open shift', bb[0]], ['Time off', bb[1]]].forEach(function (x) { if (!x[1]) return; var b = el('button', 'nx-s-phm', x[0]); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.addEventListener('click', function () { close(); x[1].click(); }); more.appendChild(b); });
+    var items = [].slice.call(document.querySelectorAll('#add-menu-sheet .menu-item, #edit-menu-sheet .menu-item'));
+    items.forEach(function (o) { var b = el('button', null, tx(o.querySelector('.menu-item-main span:last-child'))); b.type = 'button'; b.setAttribute('role', 'menuitem');
+      var sub = tx(o.querySelector('.menu-item-sub')); if (sub) b.title = sub; b.addEventListener('click', function () { close(); o.click(); }); more.appendChild(b); });
+    [['Live map', $('map-toggle-btn')], ['Refresh', sect.querySelector('[onclick*="refreshGrid():renderSchedule()"]')]].forEach(function (x) { if (!x[1]) return;
+      var b = el('button', null, x[0]); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.addEventListener('click', function () { close(); x[1].click(); soon(); }); more.appendChild(b); });
+    function close() { more.hidden = true; mb.setAttribute('aria-expanded', 'false'); }
+    mb.addEventListener('click', function (ev) { ev.stopPropagation(); more.hidden = !more.hidden; mb.setAttribute('aria-expanded', String(!more.hidden)); });
+    document.addEventListener('click', function (ev) { if (!more.hidden && !more.contains(ev.target)) close(); });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !more.hidden) { close(); mb.focus(); } });
+    var mo = new MutationObserver(soon);
+    mo.observe($('schedule-board'), { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    mo.observe($('resource-board'), { attributes: true, attributeFilter: ['style'] });
+    mo.observe($('sched-week-label'), { childList: true, characterData: true, subtree: true });
     setInterval(soon, 30000); render();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
