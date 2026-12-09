@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Valen Homecare | Homecare and Nursing Staffing in Ottawa and Moncton</title>
+<meta name="description" content="Compassionate in home nursing and personal care, plus trusted healthcare staffing and recruitment, from frontline nurses in Ottawa and Moncton.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}html{scroll-behavior:smooth}img{display:block;max-width:100%}a{color:inherit}button{font:inherit;cursor:pointer}
+.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9990;opacity:.035;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+#prog{position:fixed;left:0;top:0;height:3px;width:0;background:var(--c-acc);z-index:999}
+.preview{background:var(--c-ink);color:#fff;font-size:13px;text-align:center;padding:7px 12px}
+.rv{opacity:0;transform:translateY(28px);transition:opacity .9s cubic-bezier(.22,1,.36,1),transform .9s cubic-bezier(.22,1,.36,1)}
+.rl{opacity:0;transform:translateX(-30px);transition:opacity .9s cubic-bezier(.22,1,.36,1),transform .9s cubic-bezier(.22,1,.36,1)}
+.rr{opacity:0;transform:translateX(30px);transition:opacity .9s cubic-bezier(.22,1,.36,1),transform .9s cubic-bezier(.22,1,.36,1)}
+.vis.rv,.vis.rl,.vis.rr{opacity:1;transform:none}
+.wipe{clip-path:inset(0 0 100% 0);transition:clip-path 1.1s cubic-bezier(.22,1,.36,1)}.wipe.vis{clip-path:inset(-10% 0 -15% 0)}
+.ha{opacity:0;animation:haup 1s cubic-bezier(.22,1,.36,1) forwards}
+@keyframes haup{from{opacity:0;transform:translateY(30px)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.97)}}
+#mob{position:fixed;inset:0;background:var(--c-ink);z-index:1000;display:flex;flex-direction:column;padding:28px 8vw;transform:translateX(100%);transition:transform .5s cubic-bezier(.22,1,.36,1);visibility:hidden}
+#mob.open{transform:none;visibility:visible}
+#mob a{color:#fff;text-decoration:none;font-family:var(--c-serif);font-size:32px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.12)}
+#mob button{align-self:flex-end;background:none;border:0;color:#fff;font-size:34px;margin-bottom:20px}
+#cbtn{position:fixed;right:22px;bottom:22px;z-index:800;display:flex;align-items:center;gap:10px;background:var(--c-ink);color:#fff;border:0;border-radius:999px;padding:10px 20px 10px 10px;box-shadow:0 18px 40px -14px rgba(0,0,0,.5);transition:transform .25s}
+#cbtn:hover{transform:translateY(-3px)}
+#cbtn span{width:40px;height:40px;border-radius:50%;background:var(--c-acc);color:var(--c-on,#fff);display:grid;place-items:center}
+#cbtn em{font-style:normal;font-weight:700}
+#chat{position:fixed;right:22px;bottom:92px;width:370px;max-height:560px;z-index:801;background:#fff;border-radius:22px;box-shadow:0 40px 80px -30px rgba(0,0,0,.45);display:none;flex-direction:column;overflow:hidden;border-top:4px solid var(--c-acc)}
+#chat.open{display:flex;animation:pop .4s cubic-bezier(.22,1,.36,1)}
+.chd{background:var(--c-ink);color:#fff;padding:16px 18px;display:flex;align-items:center;gap:12px}
+.chd .av{width:42px;height:42px;border-radius:50%;background:#fff;overflow:hidden;flex:none;display:grid;place-items:center}
+.chd .av img,.chd .av svg{width:100%;height:100%;object-fit:contain}
+.chd b{display:block}.chd small{opacity:.75;font-size:12.5px;display:flex;align-items:center;gap:6px}
+.chd small:before{content:"";width:8px;height:8px;border-radius:50%;background:#7CD36A}
+.chd button{margin-left:auto;background:none;border:0;color:#fff;font-size:22px}
+.cm{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--c-soft);min-height:200px}
+.msg{max-width:86%;padding:11px 14px;border-radius:16px;font-size:14.5px;line-height:1.5;animation:pop .35s}
+.msg.b{background:#fff;color:#222;border-bottom-left-radius:4px;box-shadow:0 4px 12px -8px rgba(0,0,0,.25)}
+.msg.u{align-self:flex-end;background:var(--c-ink);color:#fff;border-bottom-right-radius:4px}
+.typing{display:none;gap:4px;padding:12px 14px;background:#fff;border-radius:16px;width:fit-content}
+.typing.show{display:flex}.typing i{width:7px;height:7px;border-radius:50%;background:#999;animation:tb 1s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes tb{50%{transform:translateY(-4px);opacity:.4}}
+.cq{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;border-top:1px solid var(--c-line)}
+.cq button{border:1px solid var(--c-line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;color:#222}
+.cq button:hover{border-color:var(--c-acc)}
+.cr{display:flex;gap:8px;padding:10px 14px 14px}
+.cr input{flex:1;border:1.5px solid var(--c-line);border-radius:999px;padding:10px 14px;font:inherit;font-size:14.5px}
+.cr button{width:42px;height:42px;border-radius:50%;border:0;background:var(--c-ink);color:#fff;display:grid;place-items:center}
+.cr .i{width:18px;height:18px}
+.cnote{font-size:11.5px;color:var(--c-muted);text-align:center;padding:0 10px 10px}
+main>section{overflow-x:clip}
+.callbar{display:none}
+@media (max-width:640px){
+ .callbar{display:grid;grid-template-columns:1fr 1fr;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:700;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(255,255,255,.95);backdrop-filter:blur(10px);border-top:1px solid var(--c-line)}
+ #cbtn{bottom:84px;right:14px;padding:8px}#cbtn em{display:none}#chat{right:10px;left:10px;width:auto;bottom:150px;max-height:60vh}
+}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.rv,.rl,.rr,.ha{opacity:1;transform:none}.wipe{clip-path:none}}
+
+:root{--ink:#10272A;--teal:#18969B;--teal2:#0F7378;--aqua:#43AFAC;--mint:#E8F5F5;--mist:#F4FAFA;--sand:#FBF7F1;--coral:#E9785F;--body:#4B5A5C;--muted:#7F8E90;--line:#DCEAEA;--serif:'DM Serif Display',Georgia,serif;--sans:'DM Sans',system-ui,sans-serif;--ease:cubic-bezier(.22,1,.36,1);--sh:0 40px 80px -40px rgba(16,39,42,.5);
+--c-ink:#10272A;--c-acc:#18969B;--c-soft:#F4FAFA;--c-line:#DCEAEA;--c-muted:#7F8E90;--c-serif:'DM Serif Display',Georgia,serif}
+body{font-family:var(--sans);color:var(--body);background:#fff;font-size:18px;line-height:1.7;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+#prog{background:linear-gradient(90deg,var(--teal),var(--aqua))}
+.wrap{width:min(1200px,92vw);margin:0 auto}
+h1,h2,h3{font-family:var(--serif);color:var(--ink);font-weight:400;line-height:1.05;letter-spacing:-.005em}
+h3{font-family:var(--sans);font-weight:700;letter-spacing:-.01em}
+h1 em,h2 em{font-style:italic;color:var(--teal)}
+.nav{position:fixed;top:0;left:0;right:0;z-index:100;transition:background .35s,box-shadow .35s,color .35s;color:#fff}
+.nav.sc{background:rgba(255,255,255,.94);backdrop-filter:blur(14px);box-shadow:0 10px 30px -24px rgba(16,39,42,.5);color:var(--ink)}
+.nav .wrap{display:flex;align-items:center;justify-content:space-between;height:82px;gap:18px}
+.logo{display:flex;align-items:center;gap:10px;background:#fff;border-radius:14px;padding:6px 12px}
+.logo img{height:46px;width:auto}
+.links{display:flex;gap:28px;list-style:none}.links a{text-decoration:none;font-weight:700;font-size:15.5px;opacity:.92}.links a:hover{opacity:1;text-decoration:underline;text-underline-offset:6px}
+.navr{display:flex;align-items:center;gap:14px}
+.fr{font-weight:800;font-size:13px;border:1.5px solid currentColor;border-radius:999px;padding:4px 10px;text-decoration:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:15px 26px;border-radius:999px;font-weight:700;font-size:15.5px;text-decoration:none;border:2px solid transparent;transition:transform .25s var(--ease),box-shadow .25s,background .25s;cursor:pointer;font-family:var(--sans)}
+.btn:hover{transform:translateY(-2px)}.btn .i{width:18px;height:18px}
+.btn.tl{background:var(--teal);color:#fff;box-shadow:0 16px 30px -14px var(--teal)}.btn.tl:hover{background:var(--teal2)}
+.btn.wh{background:#fff;color:var(--ink)}.btn.wl{border-color:rgba(255,255,255,.7);color:#fff}.btn.ol{border-color:var(--ink);color:var(--ink)}
+.ham{display:none;background:none;border:0;width:46px;height:46px;color:inherit}.ham span{display:block;width:24px;height:2px;background:currentColor;margin:5px auto}
+/* hero */
+.hero{position:relative;min-height:100vh;display:flex;align-items:flex-end;color:#fff;overflow:hidden;padding:140px 0 70px}
+.hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:60% 30%;transform:scale(1.1);animation:hz 16s ease-out forwards}
+@keyframes hz{to{transform:scale(1)}}
+.hero:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(10,32,35,.9) 0%,rgba(10,32,35,.72) 45%,rgba(10,32,35,.15) 80%),linear-gradient(0deg,rgba(10,32,35,.6),transparent 40%)}
+.hero .wrap{position:relative;z-index:2}
+.who{display:inline-flex;background:rgba(255,255,255,.12);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:6px;margin-bottom:30px}
+.who button{border:0;background:none;color:#fff;padding:11px 20px;border-radius:999px;font-weight:700;font-size:15px;transition:background .3s,color .3s}
+.who button.on{background:#fff;color:var(--ink)}
+.hero h1{font-size:clamp(46px,6.6vw,92px);color:#fff;max-width:880px}.hero h1 em{color:#8FE1DE}
+.hero .sub{font-size:20.5px;max-width:600px;margin:22px 0 32px;opacity:.94}
+.swap{transition:opacity .35s}.swap.out{opacity:0}
+.ctas{display:flex;flex-wrap:wrap;gap:14px}
+.meaning{position:absolute;right:4vw;bottom:70px;z-index:2;background:rgba(255,255,255,.12);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.25);border-radius:22px;padding:20px 24px;max-width:300px}
+.meaning b{font-family:var(--serif);font-size:34px;display:block;line-height:1}.meaning b i{color:#8FE1DE}
+.meaning small{opacity:.88;font-size:14.5px;display:block;margin-top:8px}
+/* ribbon stats */
+.ribbon{background:var(--ink);color:#fff}
+.ribbon .wrap{display:grid;grid-template-columns:repeat(4,1fr)}
+.rb{padding:30px 20px;border-right:1px solid rgba(255,255,255,.12)}.rb:last-child{border:0}
+.rb b{display:block;font-family:var(--serif);font-size:44px;line-height:1;color:#8FE1DE;font-weight:400}.rb span{font-size:14.5px;opacity:.85}
+.sec{padding:120px 0;position:relative}.sec.mi{background:var(--mist)}.sec.sa{background:var(--sand)}.sec.dk{background:var(--ink);color:rgba(255,255,255,.82)}
+.eb{display:inline-flex;align-items:center;gap:10px;font-size:13px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--teal);margin-bottom:16px}
+.eb img{width:22px;height:22px;border-radius:6px}
+.dk .eb{color:#8FE1DE}
+.h2{font-size:clamp(40px,5vw,66px)}.dk .h2{color:#fff}.dk .h2 em{color:#8FE1DE}
+.lead{font-size:19px;max-width:660px;margin-top:16px}
+.head{margin-bottom:56px}.head.c{text-align:center}.head.c .lead{margin-left:auto;margin-right:auto}
+/* audience panes */
+.pane{display:none}.pane.on{display:block;animation:pop .5s var(--ease)}
+.acc{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;height:520px}
+.ac{position:relative;border-radius:26px;overflow:hidden;cursor:pointer;flex:1;transition:flex .7s var(--ease)}
+.acc{display:flex}
+.ac.on{flex:3.2}
+.ac img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .9s var(--ease)}
+.ac:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(16,39,42,0) 30%,rgba(16,39,42,.9))}
+.ac .tx{position:absolute;left:0;right:0;bottom:0;padding:24px;z-index:2;color:#fff}
+.ac h3{color:#fff;font-size:22px;white-space:nowrap}
+.ac:not(.on) h3{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:20px}
+.ac p{max-height:0;opacity:0;overflow:hidden;transition:opacity .5s .2s,max-height .5s;font-size:16px;margin-top:8px}
+.ac.on p{max-height:200px;opacity:1}
+.ac .num{position:absolute;top:18px;left:18px;z-index:2;background:rgba(255,255,255,.9);color:var(--ink);font-weight:800;border-radius:12px;padding:3px 10px;font-size:14px}
+.more{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:30px}
+.mo{background:#fff;border:1px solid var(--line);border-radius:20px;padding:22px}
+.mo b{display:block;color:var(--ink);font-size:17px;margin-bottom:4px}.mo small{font-size:15px}
+/* roster */
+.roster{display:grid;grid-template-columns:.9fr 1.1fr;gap:40px;align-items:stretch}
+.rlist{display:grid;gap:10px}
+.rbtn{display:flex;gap:16px;align-items:center;text-align:left;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:16px 18px;color:#fff;transition:background .3s,border-color .3s}
+.rbtn.on{background:#fff;color:var(--ink);border-color:#fff}
+.rbtn .tg{flex:none;width:54px;height:54px;border-radius:16px;background:var(--teal);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px}
+.rbtn b{display:block;font-size:17.5px}.rbtn small{opacity:.7;font-size:13.5px}
+.rcard{position:relative;border-radius:28px;overflow:hidden;min-height:480px}
+.rcard img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .5s}
+.rcard:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 30%,rgba(10,32,35,.92))}
+.rcard .tx{position:absolute;left:0;right:0;bottom:0;padding:34px;z-index:2}
+.rcard h3{color:#fff;font-size:30px;margin-bottom:10px}.rcard p{color:rgba(255,255,255,.9);font-size:17.5px}
+/* virtual */
+.virt{display:grid;grid-template-columns:1fr 1fr;gap:70px;align-items:center}
+.phone{width:330px;margin:0 auto;background:var(--ink);border-radius:46px;padding:14px;box-shadow:var(--sh);position:relative}
+.screen{background:var(--mist);border-radius:34px;height:600px;overflow:hidden;display:flex;flex-direction:column}
+.sh{background:var(--teal);color:#fff;padding:22px 20px 18px;display:flex;align-items:center;gap:12px}
+.sh img{width:42px;height:42px;border-radius:50%;object-fit:cover;border:2px solid #fff}
+.sh b{display:block;font-size:15.5px}.sh small{opacity:.85;font-size:12.5px}
+.feed{flex:1;padding:16px;display:flex;flex-direction:column;gap:12px}
+.ev{background:#fff;border-radius:18px;padding:14px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 10px 20px -16px rgba(0,0,0,.4);opacity:0;transform:translateY(16px);transition:opacity .6s var(--ease),transform .6s var(--ease)}
+.ev.in{opacity:1;transform:none}
+.ev .dot{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#fff;background:var(--c)}
+.ev b{display:block;color:var(--ink);font-size:14.5px}.ev small{color:var(--muted);font-size:12.5px}
+.vlist{list-style:none;display:grid;gap:16px;margin:28px 0 32px}
+.vlist li{display:flex;gap:14px}.vlist .ib{flex:none;width:46px;height:46px;border-radius:14px;background:var(--mint);color:var(--teal);display:grid;place-items:center}
+.vlist b{display:block;color:var(--ink)}
+/* recruitment */
+.rec{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;counter-reset:r}
+.rs{background:#fff;border-radius:22px;padding:28px;border:1px solid var(--line);position:relative;overflow:hidden}
+.rs:before{counter-increment:r;content:"0" counter(r);font-family:var(--serif);font-size:64px;color:var(--mint);position:absolute;right:16px;bottom:-18px;line-height:1}
+.rs h3{font-size:20px;margin-bottom:8px;position:relative}.rs p{font-size:15.5px;position:relative}
+/* story */
+.story{display:grid;grid-template-columns:1fr 1fr;gap:70px;align-items:start}
+.tline{position:relative;padding-left:40px}
+.tline:before{content:"";position:absolute;left:10px;top:8px;bottom:8px;width:2px;background:var(--line)}
+.tline .fill{position:absolute;left:10px;top:8px;width:2px;height:0;background:var(--teal);transition:height 2.4s var(--ease)}
+.tline.vis .fill{height:calc(100% - 16px)}
+.ti{position:relative;padding-bottom:34px}
+.ti:before{content:"";position:absolute;left:-36px;top:6px;width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--teal)}
+.ti b{font-family:var(--serif);font-size:30px;color:var(--teal);display:block;line-height:1}.ti h3{font-size:20px;margin:6px 0}
+.sphotos{position:relative;height:620px}
+.sphotos img{position:absolute;border-radius:24px;object-fit:cover;box-shadow:var(--sh)}
+.sphotos img:nth-child(1){left:0;top:0;width:70%;height:62%}.sphotos img:nth-child(2){right:0;top:40%;width:56%;height:44%;border:8px solid #fff}
+.sphotos .q{position:absolute;left:0;bottom:0;max-width:330px;background:var(--teal);color:#fff;border-radius:22px;padding:22px 24px;font-family:var(--serif);font-size:22px;line-height:1.3}
+.vals{display:flex;flex-wrap:wrap;gap:10px;margin-top:60px;justify-content:center}
+.vals span{background:#fff;border:1px solid var(--line);border-radius:999px;padding:10px 18px;font-weight:700;color:var(--ink);transition:background .3s,color .3s}
+.vals span:hover{background:var(--teal);color:#fff}
+/* locations */
+.locs{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.loc{background:#fff;border-radius:28px;overflow:hidden;border:1px solid var(--line);box-shadow:0 30px 60px -45px rgba(16,39,42,.5)}
+.loc .im{height:240px;position:relative}.loc .im img{width:100%;height:100%;object-fit:cover}
+.loc .im span{position:absolute;left:18px;top:18px;background:#fff;color:var(--ink);font-weight:800;border-radius:999px;padding:6px 14px;font-size:14px}
+.loc .bd{padding:28px}.loc h3{font-family:var(--serif);font-weight:400;font-size:34px;margin-bottom:10px}
+.loc p{display:flex;gap:10px;align-items:flex-start;margin-top:8px;font-size:16.5px}.loc p .i{color:var(--teal);margin-top:3px}
+.loc a{color:var(--ink);font-weight:700;text-decoration:none}
+/* careers */
+.car{display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center;background:linear-gradient(120deg,var(--teal2),var(--teal));border-radius:34px;padding:56px;color:rgba(255,255,255,.9);position:relative;overflow:hidden}
+.car:before{content:"";position:absolute;width:420px;height:420px;border-radius:50%;border:60px solid rgba(255,255,255,.08);right:-160px;top:-160px}
+.car h2{color:#fff}.car h2 em{color:#C8F3F1}
+.roles{display:grid;gap:12px;position:relative}
+.role{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-radius:18px;padding:16px 18px}
+.role b{display:block;color:#fff;font-size:17px}.role small{opacity:.85}
+/* faq + contact */
+.fq{display:grid;grid-template-columns:.8fr 1.2fr;gap:60px;align-items:start}
+.ask{background:var(--ink);color:#fff;border-radius:28px;padding:34px;position:sticky;top:110px}
+.ask h3{color:#fff;font-family:var(--serif);font-weight:400;font-size:32px}.ask p{opacity:.85;margin:10px 0 22px}
+details{border-bottom:1px solid var(--line);padding:22px 0}
+summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:20px;font-weight:700;font-size:20px;color:var(--ink)}
+summary::-webkit-details-marker{display:none}
+summary i{flex:none;width:34px;height:34px;border-radius:50%;background:var(--mint);position:relative;transition:transform .4s var(--ease)}
+summary i:before,summary i:after{content:"";position:absolute;left:50%;top:50%;width:13px;height:2px;background:var(--teal);transform:translate(-50%,-50%)}summary i:after{transform:translate(-50%,-50%) rotate(90deg)}
+details[open] summary i{transform:rotate(45deg)}details p{margin-top:10px}
+.ct{display:grid;grid-template-columns:.9fr 1.1fr;gap:44px;align-items:start}
+.ci{display:flex;gap:16px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line)}
+.ci .ib{width:50px;height:50px;border-radius:16px;background:var(--mint);color:var(--teal);display:grid;place-items:center}
+.ci small{display:block;color:var(--muted);font-weight:700;font-size:12.5px;letter-spacing:.08em;text-transform:uppercase}.ci a,.ci span{font-weight:700;color:var(--ink);text-decoration:none}
+.form{background:#fff;border-radius:28px;padding:38px;box-shadow:var(--sh);border-top:6px solid var(--teal)}
+.form h3{font-family:var(--serif);font-weight:400;font-size:34px}.form>p{color:var(--muted);font-size:15.5px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.form label{display:block;font-size:14px;font-weight:700;color:var(--ink);margin:16px 0 7px}
+.form input,.form textarea,.form select{width:100%;border:1.5px solid var(--line);border-radius:14px;padding:13px 14px;font:inherit;font-size:16px;color:var(--ink);background:var(--mist)}
+.form input:focus,.form textarea:focus,.form select:focus{outline:0;border-color:var(--teal);background:#fff}
+.form textarea{min-height:120px;resize:vertical}.form .btn{margin-top:20px;width:100%}
+.ok{display:none;margin-top:14px;background:var(--mint);border-radius:12px;padding:12px 14px;color:var(--ink);font-size:15px}
+footer{background:var(--ink);color:rgba(255,255,255,.75);padding:80px 0 40px;font-size:15px}
+footer .big{font-family:var(--serif);font-size:clamp(40px,6.4vw,92px);color:#fff;line-height:1}footer .big em{color:#8FE1DE}
+.fg{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:36px;margin-top:56px}
+footer h4{color:#fff;font-size:13px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:14px}footer ul{list-style:none;display:grid;gap:8px}footer a{text-decoration:none}footer a:hover{color:#8FE1DE}
+.fine{border-top:1px solid rgba(255,255,255,.12);margin-top:50px;padding-top:22px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:13px}
+.callbar .btn{padding:13px 10px}
+@media (max-width:1000px){
+ .links,.navr .btn{display:none}.ham{display:block}
+ .meaning{position:relative;right:auto;bottom:auto;margin-top:30px}.hero{display:block;padding:130px 0 60px}
+ .ribbon .wrap{grid-template-columns:1fr 1fr}.rb:nth-child(2){border-right:0}
+ .acc{flex-direction:column;height:auto}.ac{min-height:120px;flex:none}.ac.on{min-height:360px}.ac:not(.on) h3{writing-mode:horizontal-tb;transform:none}
+ .more,.rec{grid-template-columns:1fr 1fr}.roster,.virt,.story,.locs,.car,.fq,.ct{grid-template-columns:1fr}.ask{position:static}
+ .sec{padding:84px 0}.car{padding:36px 26px}.fg{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+ body{font-size:17px}.more,.rec,.row,.fg{grid-template-columns:1fr}.who{flex-direction:column;border-radius:22px;width:100%}.who button{text-align:left}
+ .phone{width:290px}.screen{height:540px}.sphotos{height:460px}.form{padding:26px}.rcard{min-height:400px}footer{padding-bottom:110px}
+}
+</style>
+</head>
+<body>
+<div id="prog"></div>
+<nav class="nav" id="nav"><div class="preview">Website preview built for <b>Valen Homecare</b> by Proximity Systems</div><div class="wrap">
+  <a class="logo" href="#top" aria-label="Valen Homecare home"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=480,fit=crop/3FzgJ9fOvtp7C0kq/93da563288a04a51a7cb8f63fc953683-f3ilQlfwKOdyFrWb.png" alt="Valen Homecare"></a>
+  <ul class="links"><li><a href="#care">Care</a></li><li><a href="#staffing">Staffing</a></li><li><a href="#virtual">Virtual Wellness</a></li><li><a href="#story">Our Story</a></li><li><a href="#locations">Locations</a></li><li><a href="#contact">Contact</a></li></ul>
+  <div class="navr"><a class="fr" href="https://www.valenhomecare.ca/fr">FR</a><a class="btn tl" href="tel:+16133832886"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h2.6l1.4 4.2-1.9 1.3a11 11 0 0 0 4.8 4.8l1.3-1.9L19 12.8v2.6A2.6 2.6 0 0 1 16.4 18 13.4 13.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg>24/7 line</a><button class="ham" id="ham" aria-label="Open menu"><span></span><span></span><span></span></button></div>
+</div></nav>
+<div id="mob"><button id="mobx" aria-label="Close menu">&times;</button><a href="#care">Care at home</a><a href="#staffing">Staffing</a><a href="#virtual">Virtual Wellness</a><a href="#story">Our Story</a><a href="#locations">Locations</a><a href="#careers">Careers</a><a href="#contact">Contact</a><a href="tel:+16133832886">Call Ottawa</a><a href="tel:+15063082510">Call Moncton</a></div>
+<main>
+<section class="hero" id="top">
+  <img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1600,fit=crop/3FzgJ9fOvtp7C0kq/1441688744-nkf3NugVqLnQGaMc.jpg" alt="A Valen Homecare nurse with a senior client">
+  <div class="wrap">
+    <div class="who ha" role="group" aria-label="I am looking for"><button type="button" class="on" data-a="family">I need care for a loved one</button><button type="button" data-a="facility">I need staff for my facility</button></div>
+    <h1 class="ha swap" id="h1" style="animation-delay:.15s">Heartfelt care, <em>where home is.</em></h1>
+    <p class="sub ha swap" id="sub" style="animation-delay:.3s">Rooted in frontline nursing, guided by heart. Personalized in home health services that foster independence, comfort and well being, with safety and dignity always at the center.</p>
+    <div class="ctas ha" style="animation-delay:.45s" id="ctas"><a class="btn tl" href="#contact" id="c1">Get care <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a><a class="btn wl" href="tel:+16133832886"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h2.6l1.4 4.2-1.9 1.3a11 11 0 0 0 4.8 4.8l1.3-1.9L19 12.8v2.6A2.6 2.6 0 0 1 16.4 18 13.4 13.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg>(613) 383 2886</a></div>
+  </div>
+  <div class="meaning ha" style="animation-delay:.7s"><b>Valen</b><small>Our name comes from Latin, meaning strength and health. That is our service mandate.</small></div>
+</section>
+<div class="ribbon"><div class="wrap"><div class="rb"><b>150+</b><span>Facilities trust us</span></div><div class="rb"><b>2023</b><span>Established, staffing since 2021</span></div><div class="rb"><b>24/7</b><span>Call in service</span></div><div class="rb"><b>2</b><span>Offices: Ottawa and Moncton</span></div></div></div>
+
+<section class="sec" id="care"><div class="wrap">
+  <div class="head"><p class="eb rv"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=200,fit=crop/3FzgJ9fOvtp7C0kq/favicon_badge-iYGSGDxcdmybVS8L.png" alt="">Care at home</p><h2 class="h2 wipe">Healing, brought <em>home</em></h2><p class="lead rv">Personalized care plans that adapt to the unique and changing needs of each client, so they can stay independent and comfortable in the familiar environment of their own home. Tap a service.</p></div>
+  <div class="acc rv" id="acc"><div class="ac on" tabindex="0"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/47-olQYAtpRVKJ1nCuy.png" alt="Personal care" loading="lazy"><span class="num">01</span><div class="tx"><h3>Personal care</h3><p>Assistance with bathing, dressing, grooming and mobility.</p></div></div><div class="ac" tabindex="0"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/44-RRE1IIQdzqmcq0fv.png" alt="Nursing and medical care" loading="lazy"><span class="num">02</span><div class="tx"><h3>Nursing and medical care</h3><p>Skilled nursing, including palliative care, chronic disease management, medication administration and post operative care.</p></div></div><div class="ac" tabindex="0"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/12-P1oo1bsODzMn038W.png" alt="Dementia and memory care" loading="lazy"><span class="num">03</span><div class="tx"><h3>Dementia and memory care</h3><p>Proven techniques to manage cognitive challenges, minimize distress and promote a safe, engaging environment.</p></div></div><div class="ac" tabindex="0"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/38-HGOXtWfb6F0GPGha.png" alt="Companionship and respite" loading="lazy"><span class="num">04</span><div class="tx"><h3>Companionship and respite</h3><p>Meaningful social interaction for the client and essential relief for family caregivers, helping to prevent burnout.</p></div></div><div class="ac" tabindex="0"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/10-P6hMcuuXFAgi2wDI.png" alt="Home support" loading="lazy"><span class="num">05</span><div class="tx"><h3>Home support</h3><p>Light housekeeping, laundry and meal preparation by trained Dietary Aides, for a clean, nutritious home.</p></div></div></div>
+  <div class="more"><div class="mo rv" style="transition-delay:0ms"><b>Meals on Wheels</b><small>Healthy fresh or frozen meals delivered right to your home.</small></div><div class="mo rv" style="transition-delay:70ms"><b>Foot care</b><small>Professional foot and nail care by an approved specialist.</small></div><div class="mo rv" style="transition-delay:140ms"><b>Safety technology</b><small>Personal emergency response systems like Lifeline, or remote monitoring like Carelink.</small></div><div class="mo rv" style="transition-delay:0ms"><b>Respite care</b><small>Temporary relief for caregivers, at home or in a special care facility.</small></div><div class="mo rv" style="transition-delay:70ms"><b>Support service liaison</b><small>Help accessing social programs, dementia activities and community support.</small></div><div class="mo rv" style="transition-delay:140ms"><b>Daily routines</b><small>Help getting dressed, grooming, bathing, eating meals and light housekeeping.</small></div></div>
+</div></section>
+
+<section class="sec dk" id="staffing"><div class="wrap">
+  <div class="head"><p class="eb rv">Staffing solutions</p><h2 class="h2 wipe">Caring professionals. <em>Reliable coverage.</em></h2><p class="lead rv">Rapid deployment for long term care, retirement homes and hospitals: a pre screened pool of qualified professionals for short term, long term and emergency needs. Choose a role.</p></div>
+  <div class="roster">
+    <div class="rlist rl" id="rlist"><button type="button" class="rbtn on" data-i="0"><span class="tg">RN</span><div><b>Registered Nurses</b><small>Available for your facility</small></div></button><button type="button" class="rbtn" data-i="1"><span class="tg">RPN</span><div><b>Registered Practical Nurses</b><small>Available for your facility</small></div></button><button type="button" class="rbtn" data-i="2"><span class="tg">PSW</span><div><b>Personal Support Workers and HCAs</b><small>Available for your facility</small></div></button><button type="button" class="rbtn" data-i="3"><span class="tg">DSW</span><div><b>Dementia Support Workers</b><small>Available for your facility</small></div></button><button type="button" class="rbtn" data-i="4"><span class="tg">DA</span><div><b>Dietary Aides and Housekeepers</b><small>Available for your facility</small></div></button></div>
+    <div class="rcard rr" id="rcard"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/46-8e23G7ZDYV9QsymO.png" alt="" id="rimg"><div class="tx"><h3 id="rt">Registered Nurses</h3><p id="rd">Manage complex medical conditions, administer medication, perform wound care and oversee health monitoring. They lead care coordination with physicians.</p></div></div>
+  </div>
+</div></section>
+
+<section class="sec mi"><div class="wrap">
+  <div class="head c"><p class="eb rv">Recruitment expertise</p><h2 class="h2 wipe">Your partner in <em>workforce excellence</em></h2><p class="lead rv">Beyond temporary relief, we fill permanent positions and leadership roles, because the right cultural fit and clinical expertise are crucial for long term success.</p></div>
+  <div class="rec"><div class="rs rv" style="transition-delay:0ms"><h3>Needs assessment</h3><p>A thorough consultation on your clinical requirements, culture and team dynamic.</p></div><div class="rs rv" style="transition-delay:90ms"><h3>Targeted sourcing</h3><p>Specialized networks for candidates with the qualifications, empathy and dedication long term care needs.</p></div><div class="rs rv" style="transition-delay:180ms"><h3>Rigorous vetting</h3><p>Background checks, skills assessments, credential verification and in depth interviews.</p></div><div class="rs rv" style="transition-delay:270ms"><h3>Placement and onboarding</h3><p>We facilitate placement and keep supporting both the candidate and your facility.</p></div></div>
+</div></section>
+
+<section class="sec" id="virtual"><div class="wrap virt">
+  <div class="rl">
+    <p class="eb"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=200,fit=crop/3FzgJ9fOvtp7C0kq/favicon_badge-iYGSGDxcdmybVS8L.png" alt="">Virtual wellness</p>
+    <h2 class="h2 wipe">Care that continues <em>between visits</em></h2>
+    <p class="lead">Secure technology that bridges the gap between in person visits, especially for seniors and people with chronic conditions.</p>
+    <ul class="vlist"><li><span class="ib"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg></span><div><b>Telehealth consultations</b>Video or phone calls with Nurses or Care Coordinators about health, vital signs and wellness.</div></li><li><span class="ib"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><div><b>Medication reminders</b>Smart technology for complex medication schedules.</div></li><li><span class="ib"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></span><div><b>Mental wellness checks</b>Regular check ins that combat loneliness and spot early signs of distress.</div></li><li><span class="ib"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span><div><b>Proactive intervention</b>Catching small issues early, before they become costly hospital admissions.</div></li></ul>
+    <a class="btn tl" href="#contact">Ask about virtual care</a>
+  </div>
+  <div class="phone rr" data-io id="phone"><div class="screen">
+    <div class="sh"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/33-RMfpwen7cRzdBXs0.png" alt=""><div><b>Valen Virtual Wellness</b><small>Example of a check in day</small></div></div>
+    <div class="feed"><div class="ev" style="--c:var(--teal)"><span class="dot"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg></span><div><b>Video check in</b><small>With your Care Coordinator</small></div></div><div class="ev" style="--c:var(--coral)"><span class="dot"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><div><b>Medication reminder</b><small>Evening dose</small></div></div><div class="ev" style="--c:#7A6CF0"><span class="dot"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></span><div><b>Wellness check</b><small>How are you feeling today?</small></div></div><div class="ev" style="--c:var(--aqua)"><span class="dot"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span><div><b>Trend review</b><small>Shared with the care team</small></div></div></div>
+  </div></div>
+</div></section>
+
+<section class="sec sa" id="story"><div class="wrap">
+  <div class="story">
+    <div class="rl">
+      <p class="eb"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=200,fit=crop/3FzgJ9fOvtp7C0kq/favicon_badge-iYGSGDxcdmybVS8L.png" alt="">Our story</p>
+      <h2 class="h2 wipe">Born on the <em>frontline</em></h2>
+      <p class="lead" style="margin-bottom:34px">Founded by two siblings, both nurses with over a decade of hands on experience in Canadian healthcare, raised in a family of medicine and service.</p>
+      <div class="tline" data-io><span class="fill"></span>
+        <div class="ti"><b>The pandemic</b><h3>Bedside nurses on the frontline</h3><p>Both founders served as frontline bedside nurses and saw how badly communities needed reliable, compassionate support.</p></div>
+        <div class="ti"><b>2021</b><h3>A critical staffing initiative</h3><p>Through a sister company pilot, we stabilized overwhelmed facilities across the greater Ottawa area, within a five hour radius.</p></div>
+        <div class="ti"><b>2023</b><h3>Valen Homecare is established</h3><p>We expanded from staffing and recruitment to full service homecare, to deliver care that is heartfelt and holistic.</p></div>
+        <div class="ti"><b>Today</b><h3>Ottawa to the East Coast</h3><p>A full network of nurses, PSWs and care coordinators, now with a Moncton office serving the Miramichi and Shediac area too.</p></div>
+      </div>
+    </div>
+    <div class="sphotos rr"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/7-fE14DYwBK8G3jr9H.png" alt="The Valen Homecare team" loading="lazy"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/12-P1oo1bsODzMn038W.png" alt="A Valen nurse with a client" loading="lazy"><div class="q">Every client is treated like family.</div></div>
+  </div>
+  <div class="vals"><span class="rv">Compassion</span><span class="rv">Integrity</span><span class="rv">Clear communication</span><span class="rv">Teamwork</span><span class="rv">Service excellence</span><span class="rv">Diversity</span><span class="rv">Client satisfaction</span><span class="rv">Reliability</span></div>
+</div></section>
+
+<section class="sec" id="locations"><div class="wrap">
+  <div class="head c"><p class="eb rv">Locations</p><h2 class="h2 wipe">Two offices, <em>one standard</em></h2><p class="lead rv">Serving urban, rural, hospitals, clinics and private homes across multiple regions, with a 24/7 call in service.</p></div>
+  <div class="locs">
+    <article class="loc rl"><div class="im"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/screenshot-2026-01-15-154313-pfbC1jNo5ujvsUje.png" alt="Valen Homecare Ottawa office" loading="lazy"><span>Ontario</span></div><div class="bd"><h3>Ottawa</h3><p><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>2255 St. Laurent Blvd, Ottawa, ON K1G 4K3</p><p><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h2.6l1.4 4.2-1.9 1.3a11 11 0 0 0 4.8 4.8l1.3-1.9L19 12.8v2.6A2.6 2.6 0 0 1 16.4 18 13.4 13.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg><a href="tel:+16133832886">(613) 383 2886</a></p><p><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Monday to Friday 9:00 to 18:00, 24/7 call in line</p></div></article>
+    <article class="loc rr"><div class="im"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/screenshot-2026-01-15-153930-wNMgMb0tha9qmfrd.png" alt="Valen Homecare Moncton office" loading="lazy"><span>New Brunswick</span></div><div class="bd"><h3>Moncton</h3><p><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>735 Main St, 2nd floor, Moncton, NB E1C 1E5. Visits by appointment.</p><p><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h2.6l1.4 4.2-1.9 1.3a11 11 0 0 0 4.8 4.8l1.3-1.9L19 12.8v2.6A2.6 2.6 0 0 1 16.4 18 13.4 13.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg><a href="tel:+15063082510">(506) 308 2510</a></p><p><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>24/7 call in line, serving Miramichi and Shediac too</p></div></article>
+  </div>
+</div></section>
+
+<section class="sec" id="careers" style="padding-top:0"><div class="wrap">
+  <div class="car rv"><div><p class="eb" style="color:#C8F3F1">Careers</p><h2 class="h2">Make a meaningful <em>healthcare impact</em></h2><p style="margin-top:14px;font-size:18px">Join a team that values respect, flexibility and your growth. Our founders personally oversee and train every member of the Valen team.</p><div class="ctas" style="margin-top:26px"><a class="btn wh" href="mailto:careers@valenhomecare.ca"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5 12 13l8.5-6.5"/></svg>Send your resume</a></div></div>
+  <div class="roles"><div class="role"><b>Registered Nurse</b><small>Skilled nursing, assessments and care coordination with physicians.</small></div><div class="role"><b>Registered Practical Nurse or LPN</b><small>Hands on nursing, vital signs and documentation alongside RNs and PSWs.</small></div><div class="role"><b>Personal Support Worker</b><small>Daily living support and personal care, partnering with nurses and families.</small></div></div></div>
+</div></section>
+
+<section class="sec mi" id="faq"><div class="wrap fq">
+  <div class="ask rl"><h3>Have a question right now?</h3><p>Ask our assistant, or call our 24/7 line.</p><button class="btn wh" type="button" data-open-chat><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>Ask a question</button></div>
+  <div class="rr"><p class="eb">Questions</p><h2 class="h2" style="margin-bottom:16px">Families and facilities <em>ask us</em></h2><details><summary>What care do you provide at home?<i></i></summary><p>Personal care, skilled nursing (including palliative care, chronic disease management, medication administration and post operative care), dementia and memory care, companionship and respite, and home support like housekeeping, laundry and meals.</p></details><details><summary>Do you provide staff to facilities?<i></i></summary><p>Yes. We provide pre screened RNs, RPNs, PSWs, HCAs, Dementia Support Workers, Dietary Aides and Housekeepers to long term care, retirement homes and hospitals, for short term, long term and emergency needs. We also recruit for permanent and leadership roles.</p></details><details><summary>Where are you located?<i></i></summary><p>We have offices in Ottawa (2255 St. Laurent Blvd) and Moncton (735 Main St), serving urban, rural, hospitals, clinics and private homes, including the Miramichi and Shediac area.</p></details><details><summary>When can I reach you?<i></i></summary><p>Our office is open Monday to Friday, 9:00 to 18:00. After hours, please call our 24/7 line.</p></details><details><summary>What is Virtual Wellness?<i></i></summary><p>Scheduled video or phone check ins with Nurses or Care Coordinators, smart medication reminders, mental wellness check ins, and proactive monitoring that can catch small issues before they become hospital visits.</p></details><details><summary>Are you hiring?<i></i></summary><p>Yes. We are hiring Registered Nurses, Registered Practical Nurses or LPNs, and Personal Support Workers. Email your resume to careers@valenhomecare.ca.</p></details></div>
+</div></section>
+
+<section class="sec" id="contact"><div class="wrap ct">
+  <div class="rl">
+    <p class="eb"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=200,fit=crop/3FzgJ9fOvtp7C0kq/favicon_badge-iYGSGDxcdmybVS8L.png" alt="">Get in touch</p><h2 class="h2 wipe">We’re here to <em>listen</em></h2>
+    <p class="lead" style="margin-bottom:16px">Reach out to Valen Homecare, we’re here to support your care and staffing needs.</p>
+    <div class="ci"><span class="ib"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5 12 13l8.5-6.5"/></svg></span><div><small>Email</small><a href="mailto:info@valenhomecare.ca">info@valenhomecare.ca</a></div></div>
+    <div class="ci"><span class="ib"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h2.6l1.4 4.2-1.9 1.3a11 11 0 0 0 4.8 4.8l1.3-1.9L19 12.8v2.6A2.6 2.6 0 0 1 16.4 18 13.4 13.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg></span><div><small>Ottawa</small><a href="tel:+16133832886">(613) 383 2886</a></div></div>
+    <div class="ci"><span class="ib"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h2.6l1.4 4.2-1.9 1.3a11 11 0 0 0 4.8 4.8l1.3-1.9L19 12.8v2.6A2.6 2.6 0 0 1 16.4 18 13.4 13.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg></span><div><small>Moncton</small><a href="tel:+15063082510">(506) 308 2510</a></div></div>
+    <div class="ci"><span class="ib"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><div><small>Hours</small><span>Mon to Fri 9:00 to 18:00, after hours 24/7 line</span></div></div>
+  </div>
+  <form class="form rr" data-mail="Valen Homecare inquiry">
+    <h3>Send us a message</h3><p>We appreciate your interest and look forward to hearing from you.</p>
+    <div class="row"><div><label for="n">Name</label><input id="n" name="Name" required></div><div><label for="p">Phone</label><input id="p" name="Phone" type="tel"></div></div>
+    <label for="e">Email</label><input id="e" name="Email" type="email" required>
+    <label for="t">I am looking for</label><select id="t" name="Looking for"><option>Care for a loved one</option><option>Staff for my facility</option><option>Recruitment for a permanent role</option><option>Virtual wellness</option><option>Something else</option></select>
+    <label for="m">Message</label><textarea id="m" name="Message" required></textarea>
+    <button class="btn tl" type="submit">Send message <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    <p class="ok">Your email app should now open with your message to info@valenhomecare.ca.</p>
+  </form>
+</div></section>
+</main>
+<footer><div class="wrap">
+  <p class="big">Strength and health, <em>at home.</em></p>
+  <div class="fg">
+    <div><span class="logo" style="display:inline-flex"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=480,fit=crop/3FzgJ9fOvtp7C0kq/93da563288a04a51a7cb8f63fc953683-f3ilQlfwKOdyFrWb.png" alt="Valen Homecare"></span><p style="margin-top:16px;max-width:360px">Rooted in frontline nursing, guided by heart. Homecare, staffing, recruitment and virtual wellness.</p></div>
+    <div><h4>Explore</h4><ul><li><a href="#care">Care at home</a></li><li><a href="#staffing">Staffing</a></li><li><a href="#virtual">Virtual Wellness</a></li><li><a href="https://www.valenhomecare.ca/fr">Français</a></li></ul></div>
+    <div><h4>Ottawa</h4><ul><li><a href="tel:+16133832886">(613) 383 2886</a></li><li>2255 St. Laurent Blvd</li><li><a href="mailto:info@valenhomecare.ca">info@valenhomecare.ca</a></li></ul></div>
+    <div><h4>Moncton</h4><ul><li><a href="tel:+15063082510">(506) 308 2510</a></li><li>735 Main St</li><li><a href="mailto:careers@valenhomecare.ca">careers@valenhomecare.ca</a></li></ul></div>
+  </div>
+  <div class="fine"><span>&copy; 2026 Valen Homecare Ltd. <a href="https://www.facebook.com/valenhomecare">Facebook</a> · <a href="https://www.instagram.com/valen_homecare">Instagram</a></span><span>Preview by Proximity Systems</span></div>
+</div></footer>
+<div class="callbar"><a class="btn tl" href="tel:+16133832886"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h2.6l1.4 4.2-1.9 1.3a11 11 0 0 0 4.8 4.8l1.3-1.9L19 12.8v2.6A2.6 2.6 0 0 1 16.4 18 13.4 13.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg>Call 24/7</a><a class="btn ol" href="#contact">Message us</a></div>
+<button id="cbtn" type="button" aria-label="Open chat"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg></span><em>Questions? Ask us</em></button>
+<div id="chat" role="dialog" aria-label="Chat with Valen Homecare">
+  <div class="chd"><div class="av"><img src="https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=200,fit=crop/3FzgJ9fOvtp7C0kq/favicon_badge-iYGSGDxcdmybVS8L.png" alt=""></div><div><b>Valen Homecare</b><small>Usually replies right away</small></div><button id="chx" type="button" aria-label="Close chat">&times;</button></div>
+  <div class="cm" id="cm"><div class="msg b">Hi, welcome to Valen Homecare. How can we help you today?</div><div class="typing" id="ty"><i></i><i></i><i></i></div></div>
+  <div class="cq"><button type="button" data-k="services">What care do you provide at home?</button><button type="button" data-k="staffing">Do you provide staff to facilities?</button><button type="button" data-k="where">Where are you located?</button><button type="button" data-k="hours">When can I reach you?</button><button type="button" data-k="virtual">What is Virtual Wellness?</button><button type="button" data-k="jobs">Are you hiring?</button><button type="button" data-k="book">Send us a message</button></div>
+  <div class="cr"><input id="ci" placeholder="Type your question" aria-label="Type your question"><button id="cs" type="button" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/></svg></button></div>
+  <div class="cnote">Preview assistant. Answers come from Valen Homecare’s website.</div>
+</div>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)},all=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+var nav=$('nav'),prog=$('prog');
+function sc(){var y=scrollY,h=document.documentElement.scrollHeight-innerHeight;if(nav)nav.classList.toggle('sc',y>10);prog.style.width=(h>0?y/h*100:0)+'%';all('[data-par]').forEach(function(p){var r=p.parentNode.getBoundingClientRect();if(r.bottom>0&&r.top<innerHeight)p.style.transform='translateY('+((r.top-innerHeight/2)*-0.08)+'px)'})}
+addEventListener('scroll',sc,{passive:true});sc();
+if($('ham'))$('ham').onclick=function(){$('mob').classList.add('open')};if($('mobx'))$('mobx').onclick=function(){$('mob').classList.remove('open')};
+all('#mob a').forEach(function(a){a.addEventListener('click',function(){$('mob').classList.remove('open')})});
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;e.target.classList.add('vis');io.unobserve(e.target);
+ var c=e.target.querySelector&&e.target.querySelector('.count');if(c&&!c.done){c.done=1;var to=+c.getAttribute('data-to'),t0=null;(function f(t){t0=t0||t;var p=Math.min(1,(t-t0)/1400);c.textContent=Math.round(to*(1-Math.pow(1-p,3)));if(p<1)requestAnimationFrame(f)})(performance.now())}})},{threshold:.15});
+all('.rv,.rl,.rr,.wipe,[data-io]').forEach(function(e){io.observe(e)});
+all('form[data-mail]').forEach(function(f){f.addEventListener('submit',function(e){e.preventDefault();var d=new FormData(f),t=[];d.forEach(function(v,k){t.push(k+': '+v)});location.href='mailto:info@valenhomecare.ca?subject='+encodeURIComponent(f.getAttribute('data-mail'))+'&body='+encodeURIComponent(t.join('\n'));var ok=f.querySelector('.ok');if(ok)ok.style.display='block'})});
+var A={services:"Personal care, skilled nursing (including palliative care, chronic disease management, medication administration and post operative care), dementia and memory care, companionship and respite, and home support like housekeeping, laundry and meals.",staffing:"Yes. We provide pre screened RNs, RPNs, PSWs, HCAs, Dementia Support Workers, Dietary Aides and Housekeepers to long term care, retirement homes and hospitals, for short term, long term and emergency needs. We also recruit for permanent and leadership roles.",where:"We have offices in Ottawa (2255 St. Laurent Blvd) and Moncton (735 Main St), serving urban, rural, hospitals, clinics and private homes, including the Miramichi and Shediac area.",hours:"Our office is open Monday to Friday, 9:00 to 18:00. After hours, please call our 24/7 line.",virtual:"Scheduled video or phone check ins with Nurses or Care Coordinators, smart medication reminders, mental wellness check ins, and proactive monitoring that can catch small issues before they become hospital visits.",jobs:"Yes. We are hiring Registered Nurses, Registered Practical Nurses or LPNs, and Personal Support Workers. Email your resume to careers@valenhomecare.ca.",other:"Thank you for your question. The quickest way to get an answer is to call Ottawa at (613) 383 2886, Moncton at (506) 308 2510, or email info@valenhomecare.ca."};
+var chat=$('chat'),cm=$('cm'),ty=$('ty'),busy=false;
+function add(c,t){var d=document.createElement('div');d.className='msg '+c;d.textContent=t;cm.insertBefore(d,ty);cm.scrollTop=cm.scrollHeight}
+function ask(t,k){if(busy)return;busy=true;add('u',t);
+ if(k==='book'){setTimeout(function(){add('b',"Great. I will take you to our message form now.");busy=false;setTimeout(function(){chat.classList.remove('open');var tg=$("contact");if(tg)tg.scrollIntoView({behavior:'smooth'});setTimeout(function(){var f=$("n");if(f)f.focus({preventScroll:true})},800)},700)},400);return}
+ ty.classList.add('show');cm.scrollTop=cm.scrollHeight;setTimeout(function(){ty.classList.remove('show');add('b',A[k]||A.other);if(k!=='other')add('b','Anything else? You can also tap the last button to book.');busy=false},800)}
+$('cbtn').onclick=function(){chat.classList.toggle('open')};$('chx').onclick=function(){chat.classList.remove('open')};
+all('[data-open-chat]').forEach(function(b){b.addEventListener('click',function(){chat.classList.add('open')})});
+all('.cq button').forEach(function(b){b.addEventListener('click',function(){ask(b.textContent,b.getAttribute('data-k'))})});
+var M=[[/staff|facility|nurse for|shortage|ltc|hospital/i,"staffing"],[/where|ottawa|moncton|location|office|address/i,"where"],[/hour|open|when|24/i,"hours"],[/virtual|tele|video|remote/i,"virtual"],[/job|hiring|career|work for|apply/i,"jobs"],[/care|service|dementia|palliative|personal/i,"services"],[/contact|message|email|book/i,"book"]];
+function typed(){var t=$('ci').value.trim();if(!t)return;$('ci').value='';var k='other';for(var i=0;i<M.length;i++){if(M[i][0].test(t)){k=M[i][1];break}}ask(t,k)}
+$('cs').onclick=typed;$('ci').addEventListener('keydown',function(e){if(e.key==='Enter')typed()});
+})();
+</script>
+<script>
+(function(){
+var A={family:{h:'Heartfelt care, <em>where home is.</em>',s:'Rooted in frontline nursing, guided by heart. Personalized in home health services that foster independence, comfort and well being, with safety and dignity always at the center.',c:'Get care',href:'#care'},
+facility:{h:'Caring professionals. <em>Reliable coverage.</em>',s:'Rapid deployment of pre screened RNs, RPNs, PSWs and support staff for long term care, retirement homes and hospitals, plus recruitment for permanent and leadership roles.',c:'Request staff',href:'#staffing'}};
+var bs=[].slice.call(document.querySelectorAll('.who button')),h1=document.getElementById('h1'),sub=document.getElementById('sub'),c1=document.getElementById('c1'),sel=document.getElementById('t');
+bs.forEach(function(b){b.addEventListener('click',function(){var a=A[b.getAttribute('data-a')];bs.forEach(function(x){x.classList.toggle('on',x===b)});h1.classList.add('out');sub.classList.add('out');
+ setTimeout(function(){h1.innerHTML=a.h;sub.textContent=a.s;c1.firstChild.textContent=a.c+' ';c1.setAttribute('href',a.href);h1.classList.remove('out');sub.classList.remove('out')},300);
+ if(sel)sel.selectedIndex=b.getAttribute('data-a')==='facility'?1:0})});
+var acs=[].slice.call(document.querySelectorAll('.ac'));acs.forEach(function(a){function o(){acs.forEach(function(x){x.classList.toggle('on',x===a)})}a.addEventListener('click',o);a.addEventListener('mouseenter',function(){if(matchMedia('(hover:hover) and (min-width:1001px)').matches)o()});a.addEventListener('keydown',function(e){if(e.key==='Enter')o()})});
+var R=[["Registered Nurses","Manage complex medical conditions, administer medication, perform wound care and oversee health monitoring. They lead care coordination with physicians.","https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/46-8e23G7ZDYV9QsymO.png"],["Registered Practical Nurses","Hands on nursing under the guidance of RNs and physicians: vital signs, documentation and coordinated care alongside RNs and PSWs.","https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/33-RMfpwen7cRzdBXs0.png"],["Personal Support Workers and HCAs","Essential hands on help with daily living, mobility, personal hygiene and companionship, partnering with nurses and families.","https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/47-olQYAtpRVKJ1nCuy.png"],["Dementia Support Workers","Specialized support for people living with dementia, as part of our wider team of Residential Workers.","https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/12-P1oo1bsODzMn038W.png"],["Dietary Aides and Housekeepers","Meal preparation, light housekeeping and laundry, so every part of home and facility comfort is covered.","https://assets.zyrosite.com/cdn-cgi/image/format=auto,w=1200,fit=crop/3FzgJ9fOvtp7C0kq/10-P6hMcuuXFAgi2wDI.png"]],rb=[].slice.call(document.querySelectorAll('.rbtn')),ri=document.getElementById('rimg');
+rb.forEach(function(b,i){b.addEventListener('click',function(){rb.forEach(function(x){x.classList.toggle('on',x===b)});ri.style.opacity=0;setTimeout(function(){ri.src=R[i][2];document.getElementById('rt').textContent=R[i][0];document.getElementById('rd').textContent=R[i][1];ri.style.opacity=1},250)})});
+var ph=document.getElementById('phone'),evs=[].slice.call(ph.querySelectorAll('.ev'));
+var po=new IntersectionObserver(function(es){if(es[0].isIntersecting){evs.forEach(function(e,i){setTimeout(function(){e.classList.add('in')},300+i*700)});po.disconnect()}},{threshold:.3});po.observe(ph);
+})();
+</script>
+</body>
+</html>
