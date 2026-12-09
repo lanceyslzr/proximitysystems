@@ -329,7 +329,8 @@
 
   // Today and the week ahead. Isolde's booking starts at the next 5 minute mark plus 10 minutes after the page opens,
   // so a visitor arrives inside the server's 30 minute window (8 hours, her usual shift). Marguerite's visit is in
-  // progress right now, checked in 35 minutes ago at her door, so HQ's live map has a caregiver on it (the server's
+  // progress right now, checked in 35 minutes ago at her door (never before today's midnight: then at 00:00), so HQ's
+  // live map has a caregiver on it (the server's
   // rule: in_progress visits with a check in location). Every other day of every plan, today to 7 days out, is a
   // scheduled booking; a slot already over today is a completed visit instead.
   (function seedWeek() {
@@ -340,9 +341,11 @@
     var mg = clientByName('Marguerite Sato'), startM = Math.max(0, nowMin - 35), mHM = hm(Math.floor(startM / 5) * 5);
     var mb = PX.bookingRow({ client_name: 'Marguerite Sato', psw_name: 'Yolanda Ferreira', assigned_to: 'Yolanda Ferreira', scheduled_date: today, scheduled_time: mHM + ':00', duration_minutes: 180, location: mg.address, created_at: new Date(now.getTime() - 5 * 86400000).toISOString() });
     db.bookings.push(mb);
-    var tin = hm(startM);
+    // One instant for the check in: time_in's minute, so checkin_time (the map's elapsed, the activity log, the check
+    // out's hours) and time_in (HQ's elapsed) always agree, also in the first 35 minutes after midnight.
+    var tin = hm(startM), tinAt = new Date(now.getTime() - now.getSeconds() * 1000 - now.getMilliseconds() - (nowMin - startM) * 60000).toISOString();
     db.visits.push(PX.visitRow({ psw_name: 'Yolanda Ferreira', client_name: 'Marguerite Sato', visit_date: today, time_in: tin + ':00', time_out: null, hours_worked: null, status: 'in_progress', visit_stage: 'in_progress',
-      checkin_time: new Date(now.getTime() - 35 * 60000).toISOString(), created_at: new Date(now.getTime() - 35 * 60000).toISOString(), updated_at: new Date(now.getTime() - 35 * 60000).toISOString(),
+      checkin_time: tinAt, created_at: tinAt, updated_at: tinAt,
       booking_id: mb.id, geofence_status: 'pass', checkin_distance_m: 4, checkin_lat: mg.lat + 0.00003, checkin_lng: mg.lng + 0.00002, arrival_variance_min: 0, tasks_completed: null, client_mood: null, visit_summary: null, visit_notes: null }));
     for (var d = 0; d <= 7; d++) {
       var ds = addDays(today, d), wd = new Date(ds + 'T12:00:00').getDay();
