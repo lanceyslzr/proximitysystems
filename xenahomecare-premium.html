@@ -138,7 +138,7 @@ h2{font-size:clamp(32px,4.4vw,54px)}h2 em{font-style:normal;color:var(--c-acc)}
 .checks li{display:flex;gap:12px}.checks .i{color:var(--c-acc);margin-top:3px}
 /* jody */
 .jody{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center;margin-top:34px;background:#fff;border-radius:22px;padding:22px;border:1px solid var(--c-line)}
-.jody img{width:110px;height:110px;border-radius:18px;object-fit:cover}
+.jody .jm{width:84px;height:84px;border-radius:50%;background:linear-gradient(135deg,#8E44B8,#602478);color:#fff;display:grid;place-items:center;font-family:var(--c-serif);font-size:38px;font-weight:700}
 .jody b{font-family:var(--c-serif);font-size:20px;color:var(--c-ink)}
 /* reach */
 .reach{background:var(--c-ink);color:#fff;text-align:center}
@@ -161,6 +161,14 @@ h2{font-size:clamp(32px,4.4vw,54px)}h2 em{font-style:normal;color:var(--c-acc)}
 .gal{display:grid;grid-template-columns:2fr 1fr 1fr;grid-template-rows:240px 240px;gap:14px;margin-top:46px}
 .gal div{border-radius:20px;overflow:hidden}.gal div:first-child{grid-row:span 2}
 .gal img{width:100%;height:100%;object-fit:cover;transition:transform 1.2s}.gal div:hover img{transform:scale(1.06)}
+.xsteps{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:44px}
+.xs{border:1px solid var(--c-line);border-radius:24px;padding:30px;position:relative;overflow:hidden}
+.xs b{font-family:var(--c-serif);font-size:56px;color:#E6D8EE;line-height:1;display:block;margin-bottom:14px}.xs h3{font-size:22px;margin-bottom:6px}
+.news{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:24px}
+.nw{display:flex;gap:18px;align-items:center;background:var(--c-soft);border-radius:22px;padding:20px}
+.nw img{width:84px;height:84px;object-fit:contain;flex:none;background:#fff;border-radius:14px;padding:4px}
+.nw .big3{width:84px;height:84px;flex:none;border-radius:14px;background:var(--c-ink);color:#fff;display:grid;place-items:center;font-family:'Figtree',sans-serif;font-weight:800;font-size:44px}
+.nw small{font-weight:700;letter-spacing:.14em;text-transform:uppercase;font-size:11.5px;color:var(--c-acc)}.nw h3{font-size:18px;margin:4px 0}.nw p{font-size:14.5px}
 /* areas */
 .areas{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
 .areas span{padding:12px 20px;border-radius:999px;border:1px solid var(--c-line);background:#fff;font-weight:600;color:var(--c-ink);display:inline-flex;gap:8px;align-items:center}
@@ -191,7 +199,7 @@ footer b{color:#fff;font-family:var(--c-serif);letter-spacing:.1em}
  .hgrid,.svc,.dgrid,.cgrid{grid-template-columns:1fr}
  .arch{justify-self:center}.float{left:-8px}
  .spot{position:relative;top:0}.stats .wrap{grid-template-columns:1fr 1fr}.st:nth-child(3){border-left:0}.st{border-top:1px solid rgba(255,255,255,.14)}
- .gal{grid-template-columns:1fr 1fr;grid-template-rows:200px 200px 200px}.gal div:first-child{grid-column:span 2;grid-row:auto}
+ .gal{grid-template-columns:1fr 1fr;grid-template-rows:200px 200px 200px}.xsteps,.news{grid-template-columns:1fr}.gal div:first-child{grid-column:span 2;grid-row:auto}
 }
 @media (max-width:640px){
  .sec{padding:80px 0}.hero{padding:46px 0 80px}.cta{padding:32px 22px}form .two{grid-template-columns:1fr}
@@ -253,7 +261,7 @@ footer b{color:#fff;font-family:var(--c-serif);letter-spacing:.1em}
    <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Vulnerable sector checked, with proof of certificate</span></li>
    <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Matched to the client they are most compatible with</span></li>
   </ul>
-  <div class="jody"><img src="https://img1.wsimg.com/isteam/ip/7eddbf2c-cc6f-44b6-8796-17fe95ca1e9e/mom%20sitting%20with%20client.jpg" alt="Xena caregiver visiting a client"><div><b>Meet Jody, our case manager</b><p style="margin-top:6px;font-size:15.5px">Jody specializes in strength training, geriatric care and non medical assessments, and helps families understand the devices a loved one needs.</p></div></div>
+  <div class="jody"><span class="jm">J</span><div><b>Meet Jody, our case manager</b><p style="margin-top:6px;font-size:15.5px">Jody specializes in strength training, geriatric care and non medical assessments, and helps families understand the devices a loved one needs.</p></div></div>
  </div>
 </div></section>
 
@@ -262,20 +270,36 @@ footer b{color:#fff;font-family:var(--c-serif);letter-spacing:.1em}
  <h2 class="rv" style="margin-top:14px">We <em style="color:#C9A3E0">REACH</em> for every family</h2>
  <div class="letters rv"><button type="button" class="on" data-r="0" aria-label="Relationships">R</button><button type="button" class="" data-r="1" aria-label="Engagement">E</button><button type="button" class="" data-r="2" aria-label="Appreciation">A</button><button type="button" class="" data-r="3" aria-label="Compassion">C</button><button type="button" class="" data-r="4" aria-label="Homecare">H</button></div>
  <div class="rtx"><b id="rt">Relationships</b><p id="rd">To develop nurturing relationships with you and your loved ones.</p></div>
- <p class="mission rv">“Our mission is to serve you with the same dedication and love that we have for God, guided by the commandment to love one another.”</p>
+ <p class="mission rv">“Our mission is to serve you with the same dedication and love that we have for God. We are guided by the commandment to love one another.”</p>
 </div></section>
 
 <section class="sec rev" id="stories"><div class="wrap">
  <span class="eye rv">Family stories</span>
  <h2 class="rv" style="margin-top:14px">In their <em>own words</em></h2>
- <div class="rtrack" id="rtrack"><article class="rc rv"><div class="st5"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg></div><p>“We hired Xena full time and within a few weeks they created a care plan that expanded my mom’s and grandma’s quality of life. They are eating more, and they became social and outgoing again.”</p><b>Chris W.</b></article><article class="rc rv"><div class="st5"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg></div><p>“It was like having a third daughter for my dad. They cared for him and were patient and understanding when he had bad days. They made Dad’s last six months so much easier and dignified.”</p><b>Patty G.</b></article><article class="rc rv"><div class="st5"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg></div><p>“Our experience in the last year with Xena home care services for my mother has been fantastic. Nothing short of wonderful.”</p><b>Whitney B.</b></article><article class="rc rv"><div class="st5"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg></div><p>“Thorough and professional care that went way beyond my expectations. I would strongly recommend Xena Home Care.”</p><b>Larry B.</b></article></div>
+ <div class="rtrack" id="rtrack"><article class="rc rv"><div class="st5"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg></div><p>“We hired Xena full time and within a few weeks created a care plan that was reasonable and expanded my mom’s and grandma’s quality of life... They are eating more... and they became social and outgoing.”</p><b>Chris W.</b></article><article class="rc rv"><div class="st5"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg></div><p>“This service was more than we expected. It was like having a third daughter for my dad... They made Dad’s last six months so much easier and dignified.”</p><b>Patty G.</b></article><article class="rc rv"><div class="st5"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg></div><p>“Our experience in the last year with Xena home care services for my mother has been fantastic. Nothing short of wonderful.”</p><b>Whitney B.</b></article><article class="rc rv"><div class="st5"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.6-.8z"/></svg></div><p>“Brooke and her staff were amazing. While my wife was recovering from hip surgery, their friendly, kind, compassionate, thorough and professional care went way beyond my expectations. I would strongly recommend Xenahomecare!”</p><b>Larry B.</b></article></div>
  <div class="more"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>More than 20 families have shared their stories on our website.</span></div>
  <div class="gal">
   <div class="wipe"><img src="https://img1.wsimg.com/isteam/ip/7eddbf2c-cc6f-44b6-8796-17fe95ca1e9e/20200419_130257.jpg" alt="A Xena caregiver with a client at home"></div>
   <div class="wipe"><img src="https://img1.wsimg.com/isteam/ip/7eddbf2c-cc6f-44b6-8796-17fe95ca1e9e/mom%20by%20flower.jpg" alt="A client enjoying the garden"></div>
   <div class="wipe"><img src="https://img1.wsimg.com/isteam/ip/7eddbf2c-cc6f-44b6-8796-17fe95ca1e9e/fb_368935715402865_1200x1200.jpg" alt="Caregiver and client among the flowers"></div>
-  <div class="wipe"><img src="https://img1.wsimg.com/isteam/ip/7eddbf2c-cc6f-44b6-8796-17fe95ca1e9e/FB_IMG_1666712514801.jpg" alt="Xena jellies made by the team"></div>
+  <div class="wipe"><img src="https://img1.wsimg.com/isteam/ip/7eddbf2c-cc6f-44b6-8796-17fe95ca1e9e/FB_IMG_1666712514801.jpg" alt="Xena jellies"></div>
   <div class="wipe"><img src="https://img1.wsimg.com/isteam/ip/7eddbf2c-cc6f-44b6-8796-17fe95ca1e9e/caregiver%20laughing.jpg" alt="A caregiver sharing a laugh with a client"></div>
+ </div>
+</div></section>
+
+<section class="sec"><div class="wrap">
+ <span class="eye rv">Getting started</span>
+ <h2 class="rv" style="margin-top:14px">Three steps to <em>familiar care</em></h2>
+ <div class="xsteps">
+  <div class="xs rv"><b>I</b><h3>Call us, any hour</h3><p>We are available 24 hours a day at 705 627 8114.</p></div>
+  <div class="xs rv" style="transition-delay:.12s"><b>II</b><h3>We get to know you</h3><p>We take the time to understand your needs and build an individualized care plan.</p></div>
+  <div class="xs rv" style="transition-delay:.24s"><b>III</b><h3>Meet your caregivers</h3><p>Your primary and secondary caregiver, chosen as the best fit for your loved one.</p></div>
+ </div>
+ <span class="eye rv" style="margin-top:90px">News from Xena</span>
+ <div class="news">
+  <article class="nw rv"><img src="https://img1.wsimg.com/isteam/ip/7eddbf2c-cc6f-44b6-8796-17fe95ca1e9e/Winner-Badge-2025%20(1).png" alt="Canadian Choice Award winner 2025"><div><small>Award</small><h3>Canadian Choice Award winner</h3><p>A testament to the hard work, dedication and passion behind the business.</p></div></article>
+  <article class="nw rv"><img src="https://img1.wsimg.com/isteam/ip/7eddbf2c-cc6f-44b6-8796-17fe95ca1e9e/1000009937%20(1).png" alt="Community Votes Simcoe County 2025 Bronze"><div><small>Award</small><h3>Simcoe County Bronze, home health care</h3><p>Voted by the community in the home health care category.</p></div></article>
+  <article class="nw rv"><div class="big3">3</div><div><small>Milestone</small><h3>Celebrating 3 years</h3><p>Three years of helping loved ones stay in their homes, and thanks for every referral.</p></div></article>
  </div>
 </div></section>
 
@@ -296,7 +320,7 @@ footer b{color:#fff;font-family:var(--c-serif);letter-spacing:.1em}
   <p style="margin-top:12px">Call any time, day or night, or send a note and we will call you back.</p>
   <a class="row" href="tel:+17056278114"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3h2.6l1.4 4.2-1.9 1.3a11 11 0 0 0 4.8 4.8l1.3-1.9L19 12.8v2.6A2.6 2.6 0 0 1 16.4 18 13.4 13.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg></span>705 627 8114</a>
   <a class="row" href="mailto:xenahomecare@gmail.com"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5 12 13l8.5-6.5"/></svg></span>xenahomecare@gmail.com</a>
-  <div class="row"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></span>90 Concession 3 E, Tiny, Ontario</div>
+  <div class="row"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></span>Tiny, Ontario</div>
   <form data-mail="Care inquiry from the website"><div class="two"><input name="Name" placeholder="Your name" id="n" required><input name="Phone" placeholder="Phone" required></div>
    <select name="Care needed"><option>Personal care</option><option>Toe nail care</option><option>Strength training</option><option>Palliative care</option><option>Housekeeping</option><option>Companionship</option><option>Not sure yet</option></select>
    <textarea name="Message" rows="3" placeholder="Tell us a little about your loved one"></textarea>

@@ -148,6 +148,12 @@ h2{font-size:clamp(34px,4.6vw,58px)}h2 em,h1 em{color:var(--c-acc)}
 .age:hover{transform:translateY(-8px);background:var(--c-ink);color:#e7f0dc}.age:hover h3{color:#fff}
 .age h3{font-size:26px;margin-bottom:8px;transition:color .4s}
 .age .n{font-family:var(--c-serif);font-size:54px;color:var(--c-leaf);line-height:1}
+.fund{display:grid;grid-template-columns:1fr 1fr;gap:50px;align-items:center}.fund>*{min-width:0}
+.ins{display:flex;flex-wrap:wrap;gap:10px}
+.ins span{background:#fff;border:1px solid var(--c-line);border-radius:12px;padding:12px 16px;font-weight:600;color:var(--c-ink);font-size:15px;transition:all .3s}
+.ins span:hover{background:var(--c-ink);color:#fff;transform:translateY(-3px)}
+.deliv{display:flex;gap:16px;margin-top:22px;background:var(--c-soft);border-radius:20px;padding:20px}
+.deliv>span{width:48px;height:48px;border-radius:14px;background:#fff;color:var(--c-acc);display:grid;place-items:center;flex:none}.deliv b{color:var(--c-ink)}.deliv p{font-size:15px;margin-top:4px}
 /* team */
 .team{display:grid;grid-template-columns:repeat(5,1fr);gap:18px;margin-top:46px}
 .tm{text-align:center}
@@ -178,7 +184,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:30px;flex-wrap:wrap}
 .callbar .btn{padding:13px 10px;justify-content:center}
 @media (max-width:1000px){
  .links,.nav .btn.gr{display:none}#ham{display:block}
- .hgrid,.intake,.pkg,.cgrid{grid-template-columns:1fr}.rings{justify-self:center}
+ .hgrid,.intake,.pkg,.cgrid,.fund{grid-template-columns:1fr}.rings{justify-self:center}
  .agrow{grid-template-columns:1fr 1fr}.team{grid-template-columns:repeat(3,1fr)}
  .tray{position:relative;top:0}
 }
@@ -229,7 +235,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:30px;flex-wrap:wrap}
  <div class="tabs rv"><button type="button" class="on" data-g="0">Everyday care and companionship</button><button type="button" class="" data-g="1">Nursing, medical care and wellness</button><button type="button" class="" data-g="2">Specialized care and family support</button></div>
  <div class="pkg">
   <div class="panel rv"><div class="gim"><img id="gimg" src="assets/care/care-kitchen-walk.jpg" alt=""></div><h3 id="gt">Everyday care and companionship</h3><p id="gd">For the routines that make a day go well.</p><div class="items" id="items"></div></div>
-  <aside class="tray rr"><small>Your care package</small><h3>Pick what you need</h3><ul id="tray"><li class="empty" style="background:none;padding:0">Tap any service to add it. We will price it with you in a free consultation.</li></ul><a class="btn" href="#contact" id="send">Send my package <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></aside>
+  <aside class="tray rr"><small>Your care package</small><h3>Pick what you need</h3><ul id="tray"><li class="empty" style="background:none;padding:0">Tap any service to add it. We will go over it with you in a free consultation.</li></ul><a class="btn" href="#contact" id="send">Send my package <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></aside>
  </div>
 </div></section>
 
@@ -246,17 +252,25 @@ footer .wrap{display:flex;justify-content:space-between;gap:30px;flex-wrap:wrap}
 <section class="sec ages"><div class="wrap">
  <span class="eye rv">Every generation</span><h2 class="rv" style="margin-top:12px">Quality care has <em>no age limit.</em></h2>
  <div class="agrow">
-  <div class="age rv"><div class="n">01</div><h3>Children</h3><p>Care and support for young clients and the parents who love them.</p></div>
-  <div class="age rv" style="transition-delay:.1s"><div class="n">02</div><h3>Adults</h3><p>Help through illness, injury and recovery, short term or long term.</p></div>
-  <div class="age rv" style="transition-delay:.2s"><div class="n">03</div><h3>Seniors</h3><p>Support that keeps independence and well being at home.</p></div>
-  <div class="age rv" style="transition-delay:.3s"><div class="n">04</div><h3>Families</h3><p>Extra hands and a break for the people doing the caring.</p></div>
+  <div class="age rv"><div class="n">01</div><h3>Children</h3><p>Home healthcare for children, built around their specific needs.</p></div>
+  <div class="age rv" style="transition-delay:.1s"><div class="n">02</div><h3>Adults</h3><p>Support for people living with short or long term illnesses, and recovery after surgery.</p></div>
+  <div class="age rv" style="transition-delay:.2s"><div class="n">03</div><h3>Seniors</h3><p>Care that promotes independence and well being at home.</p></div>
+  <div class="age rv" style="transition-delay:.3s"><div class="n">04</div><h3>Families</h3><p>Extra support at home for families, and for the people who care for them.</p></div>
  </div>
+</div></section>
+
+<section class="sec" id="funding" style="padding-top:20px"><div class="wrap fund">
+ <div class="rl"><span class="eye">Insurance and funding</span><h2 style="margin-top:12px">We can call <em>your insurer for you.</em></h2>
+  <p style="margin-top:14px">Private pay, private insurance, or a government funded program: coverage varies, and our team helps clients, families and referring professionals understand the pathways. Where nothing is in place yet, Cedar can contact the insurer or funding organization to explore authorization and payment for you.</p>
+  <a class="btn gr" style="margin-top:22px" href="https://cedarhomehealthcare.com/insurances/" target="_blank" rel="noopener">See funding options <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
+ <div class="rr"><div class="ins"><span>Green Shield</span><span>Canada Life</span><span>Empire Life</span><span>Medic Construction</span><span>SSQ Insurance</span><span>Sun Life</span><span>Blue Cross</span><span>Manulife</span><span>Beneva</span><span>Desjardins Insurance</span><span>Cowan Insurance Group</span><span>People Corporation</span><span>WSIB</span><span>IFHP</span><span>Veterans</span></div>
+  <div class="deliv"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z"/></svg></span><div><b>Home delivery of care supplies</b><p>Everyday healthcare products and specialized medical necessities, delivered so you have what you need without leaving home.</p></div></div></div>
 </div></section>
 
 <section class="sec" id="team"><div class="wrap">
  <span class="eye rv">Our team</span><h2 class="rv" style="margin-top:12px">More than a home care company. <em>A community.</em></h2>
  <div class="team"><div class="tm rv" style="transition-delay:0s"><div class="ph"><img src="https://cedarhomehealthcare.com/wp-content/uploads/2026/10/Yendi-Lobato.png" alt="Yendi Lobato, CEO and Clinical Lead" referrerpolicy="no-referrer"></div><b>Yendi Lobato</b><span>CEO and Clinical Lead</span></div><div class="tm rv" style="transition-delay:0.08s"><div class="ph"><img src="https://cedarhomehealthcare.com/wp-content/uploads/2026/10/Nassimeh-Soleymari.png" alt="Nasimeh Soleymani, Operations Manager" referrerpolicy="no-referrer"></div><b>Nasimeh Soleymani</b><span>Operations Manager</span></div><div class="tm rv" style="transition-delay:0.16s"><div class="ph"><img src="https://cedarhomehealthcare.com/wp-content/uploads/2026/10/Maryam-Seyed-Marvasti1.png" alt="Maryam Marvasti, Payroll Manager" referrerpolicy="no-referrer"></div><b>Maryam Marvasti</b><span>Payroll Manager</span></div><div class="tm rv" style="transition-delay:0.24s"><div class="ph"><img src="https://cedarhomehealthcare.com/wp-content/uploads/2026/10/Ana-Lilia-Cruz.png" alt="Ana Lilia Cruz, Admin Support" referrerpolicy="no-referrer"></div><b>Ana Lilia Cruz</b><span>Admin Support</span></div><div class="tm rv" style="transition-delay:0.32s"><div class="ph"><img src="https://cedarhomehealthcare.com/wp-content/uploads/2026/10/Jercy-David.png" alt="Jercy David, Marketing and HR" referrerpolicy="no-referrer"></div><b>Jercy David</b><span>Marketing and HR</span></div></div>
- <div class="lead rv"><img src="https://cedarhomehealthcare.com/wp-content/uploads/2026/11/ACSealA-980x998.png" alt="Accreditation Canada seal" referrerpolicy="no-referrer"><p class="q">As a women led organization, we believe in supporting one another and building a community where everyone feels valued, respected and cared for.</p></div>
+ <div class="lead rv"><img src="https://cedarhomehealthcare.com/wp-content/uploads/2026/11/ACSealA-980x998.png" alt="Accreditation Canada seal" referrerpolicy="no-referrer"><p class="q">“As a women led organization, we believe in the strength of supporting one another and building a community where everyone feels valued, respected, and cared for.”</p></div>
 </div></section>
 
 <section class="sec" id="faq" style="padding-top:20px"><div class="wrap cgrid">
@@ -311,9 +325,9 @@ $('cs').onclick=typed;$('ci').addEventListener('keydown',function(e){if(e.key===
 </script>
 <script>
 (function(){
-var G=[["Everyday care and companionship","For the routines that make a day go well.","assets/care/care-kitchen-walk.jpg",["Personal care and daily living","Companionship and social support","Meal preparation and home support","Live in and extended hours care"]],["Nursing, medical care and wellness","Registered nursing and therapy without leaving home.","assets/care/care-therapy-ball.jpg",["Registered nursing and care coordination","Foot care","Post hospital and post surgical support","IV infusion, vitamin and iron therapy","Physiotherapy"]],["Specialized care and family support","Support for the harder seasons, and help with the paperwork.","assets/care/care-sofa-wide.jpg",["Family Managed Care","Palliative and end of life support","Mental health support","Blue Cross, IFHP and Veterans pathways","ODSP related assistance","WSIB and motor vehicle accident referrals","Sleeve Clinic candidate support"]]],I=[["I need care for myself or a family member","Start with a free consultation. Tell us what is going on and we will suggest a care package that fits."],["I am a healthcare professional making a referral","Send us the referral and we will reach out to your client quickly. WSIB, IFHP and Blue Cross clients are welcome."],["I want information about nursing or medical services","Our registered nurses provide care coordination, IV therapy, foot care and post surgical support at home."],["I need help with funding or insurance eligibility","We work with WSIB, Blue Cross, IFHP, Veterans pathways and ODSP related assistance. We will help you see what applies."],["I have a question about an existing Cedar service","Our office team can help Monday to Friday, 9 to 5. Care itself is available 24/7."],["I am interested in employment","We are always glad to meet caring people. Send us a note about your experience."]],picked=[];
+var G=[["Everyday care and companionship","For the routines that make a day go well.","assets/care/care-kitchen-walk.jpg",["Personal care and daily living","Companionship and social support","Meal preparation and home support","Live in and extended hours care"]],["Nursing, medical care and wellness","Registered nursing and therapy without leaving home.","assets/care/care-therapy-ball.jpg",["Registered nursing and care coordination","Foot care","Post hospital and post surgical support","IV infusion, vitamin and iron therapy","Physiotherapy"]],["Specialized care and family support","Support for the harder seasons, and help with the paperwork.","assets/care/care-sofa-wide.jpg",["Family Managed Care","Palliative and end of life support","Mental health support","Blue Cross, IFHP and Veterans pathways","ODSP related assistance","WSIB and motor vehicle accident referrals","Sleeve Clinic candidate support"]]],I=[["I need care for myself or a family member","Start with a free consultation. Tell us what is going on and we will suggest a care package that fits."],["I am a healthcare professional making a referral","Send us the referral and our intake team will follow up. WSIB, IFHP and Blue Cross clients are welcome."],["I want information about nursing or medical services","Our registered nurses provide care coordination, IV therapy, foot care and post surgical support at home."],["I need help with funding or insurance eligibility","We work with WSIB, Blue Cross, IFHP, Veterans pathways and ODSP related assistance. We will help you see what applies."],["I have a question about an existing Cedar service","Our office team can help Monday to Friday, 9 to 5. Care itself is available 24/7."],["I am interested in employment","Send us a note about your experience and the role you are looking for."]],picked=[];
 var items=document.getElementById('items'),tray=document.getElementById('tray'),tabs=[].slice.call(document.querySelectorAll('.tabs button'));
-function drawTray(){tray.innerHTML=picked.length?picked.map(function(p){return '<li>'+p+'</li>'}).join(''):'<li class="empty" style="background:none;padding:0">Tap any service to add it. We will price it with you in a free consultation.</li>'}
+function drawTray(){tray.innerHTML=picked.length?picked.map(function(p){return '<li>'+p+'</li>'}).join(''):'<li class="empty" style="background:none;padding:0">Tap any service to add it. We will go over it with you in a free consultation.</li>'}
 function group(g){tabs.forEach(function(t,k){t.classList.toggle('on',k===g)});document.getElementById('gt').textContent=G[g][0];document.getElementById('gd').textContent=G[g][1];
  var gi=document.getElementById('gimg');gi.style.opacity=0;setTimeout(function(){gi.src=G[g][2];gi.style.opacity=1},250);
  items.innerHTML=G[g][3].map(function(s){return '<button type="button" class="'+(picked.indexOf(s)>-1?'on':'')+'"><i></i><span>'+s+'</span></button>'}).join('');
