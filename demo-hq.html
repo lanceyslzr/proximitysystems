@@ -1213,6 +1213,134 @@
     var csv = rows.map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
     return { status: 200, file: { text: csv, type: 'text/csv' } };
   });
+
+  // SECTION 7, THE REST OF VISITS (Visits section 3b). Each route as server.js 0505b4f4 answers it, faults included:
+  // POST /hq/manual-visit (15688), POST /hq/visit (11408), PATCH /hq/visit/:id/stage (11559), POST /hq/visits/bulk-edit
+  // (11228), GET /hq/incidents-open (18963), POST /hq/incident-resolve (19000), POST /hq/flag-visits (19752). The server's
+  // /hq guard (requireHQAuth, 2677) sets the body's and the query's operator_id to the session's agency, so these act
+  // for the demo agency whatever was sent. What the demo leaves out: system and audit logs it does not keep, and the
+  // incident PDF, which it does not draw (the visit records the path the server records after a stored PDF; HQ cannot
+  // open that path live either, FINDINGS P71).
+  var HQ_STAGE_ACTIONS = ['clear_stage', 'set_eta', 'resolve_not_home'], HQ_CLEARABLE_STAGES = ['en_route', 'running_late'];
+  var NOT_HOME_RESOLUTIONS = ['reached_client', 'rescheduled', 'family_notified', 'welfare_check', 'no_action_needed', 'other'];
+  R('POST', '/hq/manual-visit', function (q) {
+    var b = q.body;
+    if (!b.psw_name || !b.client_name || !b.visit_date || !b.time_in || !b.time_out || !b.reason)
+      return err(400, { error: 'psw_name, client_name, visit_date, time_in, time_out, reason all required' });
+    // The hours the server answers: plain subtraction, no midnight wrap, two decimals (the stored hours are the
+    // generated column's, which do wrap: FINDINGS P68).
+    var hoursWorked = ((new Date('1970-01-01T' + b.time_out) - new Date('1970-01-01T' + b.time_in)) / 3600000).toFixed(2);
+    var now = new Date().toISOString();
+    var v = PX.visitRow({ psw_name: b.psw_name, client_name: b.client_name, visit_date: b.visit_date, time_in: b.time_in, time_out: b.time_out,
+      checkin_time: b.visit_date + 'T' + b.time_in + ':00', checkout_time: b.visit_date + 'T' + b.time_out + ':00',
+      status: 'completed', entry_type: 'manual', manual_entry_reason: b.reason, updated_at: now, created_at: now });
+    v.hours_worked = genHours(v.time_in, v.time_out);
+    db.visits.push(v); PX.notify('visits', 'INSERT', v, null);
+    return { success: true, visit_id: v.id, hours_worked: hoursWorked };
+  });
+  R('POST', '/hq/visit', function (q) {
+    var b = q.body, status = b.status || 'completed', by = b.entered_by || 'lance', reason = b.entry_reason || '';
+    if (!b.psw_name || !b.client_name || !b.visit_date) return err(400, { error: 'psw_name, client_name, visit_date required' });
+    var now = new Date().toISOString();
+    var v = PX.visitRow({ psw_name: b.psw_name, client_name: b.client_name, visit_date: b.visit_date, time_in: b.time_in || null, time_out: b.time_out || null, status: status,
+      visit_summary: b.visit_summary || '', entry_type: 'manual', manual_hours_override: b.manual_hours ? parseFloat(b.manual_hours) : null,
+      hq_edited: true, hq_edited_at: now, hq_edited_by: by, hq_notes: reason, checkin_time: now, checkout_time: now, created_at: now, updated_at: now });
+    v.hours_worked = genHours(v.time_in, v.time_out);
+    db.visits.push(v); PX.notify('visits', 'INSERT', v, null);
+    officeNote(b.psw_name, 'HQ', 'A visit for ' + b.client_name + ' on ' + b.visit_date + ' was manually added to your record by HQ' + (reason ? ': ' + reason : '') + '. Check your pay summary.');
+    return { success: true, visit_id: v.id };
+  });
+  R('PATCH', '/hq/visit/:id/stage', function (q) {
+    var b = q.body, action = b.action, by = b.changed_by || 'lance';
+    if (HQ_STAGE_ACTIONS.indexOf(action) < 0) return err(400, { error: 'Invalid action', allowed: HQ_STAGE_ACTIONS });
+    var sent = ['time_in', 'time_out', 'status', 'checkin_time', 'visit_stage'].filter(function (k) { return Object.prototype.hasOwnProperty.call(b, k); });
+    if (sent.length) return err(400, { error: 'This route cannot set check in state. Use /hq/visit/:id/verify for time corrections.', code: 'PRESENCE_NOT_EDITABLE', rejected_fields: sent });
+    var v = visitById(q.params.id); if (!v) return err(404, { error: 'Visit not found' });
+    var now = new Date().toISOString(), patch = {};
+    if (action === 'clear_stage') {
+      if (!b.reason || !String(b.reason).trim()) return err(400, { error: 'reason required when clearing a stage' });
+      if (v.time_in) return err(409, { error: 'This visit has a real check in and cannot be cleared. Use Edit Times or Verify instead.', code: 'VISIT_IS_LIVE' });
+      if (HQ_CLEARABLE_STAGES.indexOf(v.visit_stage) < 0) return err(409, { error: 'Only an On My Way or Running Late stub can be cleared.', code: 'STAGE_NOT_CLEARABLE', current_stage: v.visit_stage || null });
+      patch = { visit_stage: null, eta: null, stage_changed_by: by, stage_changed_at: now, stage_change_reason: String(b.reason).trim() };
+    }
+    if (action === 'set_eta') {
+      var mins = Number(b.eta_minutes);
+      if (!isFinite(mins) || mins < 0 || mins > 240) return err(400, { error: 'eta_minutes must be a number between 0 and 240' });
+      if (HQ_CLEARABLE_STAGES.indexOf(v.visit_stage) < 0) return err(409, { error: 'An ETA only applies to an On My Way or Running Late visit.', code: 'STAGE_HAS_NO_ETA', current_stage: v.visit_stage || null });
+      patch = { eta: new Date(Date.now() + Math.round(mins) * 60000).toISOString(), stage_changed_by: by, stage_changed_at: now, stage_change_reason: b.reason ? String(b.reason).trim() : 'ETA adjusted by HQ' };
+    }
+    if (action === 'resolve_not_home') {
+      if (NOT_HOME_RESOLUTIONS.indexOf(b.resolution) < 0) return err(400, { error: 'Invalid resolution', allowed: NOT_HOME_RESOLUTIONS });
+      if (v.visit_stage !== 'not_home') return err(409, { error: 'This visit is not a Client Not Home.', code: 'NOT_A_NOT_HOME', current_stage: v.visit_stage || null });
+      patch = { not_home_resolved: true, not_home_resolved_at: now, not_home_resolved_by: by, not_home_resolution: b.resolution, not_home_resolution_note: b.resolution_note ? String(b.resolution_note).trim() : null };
+    }
+    var before = copy(v); Object.keys(patch).forEach(function (k) { v[k] = patch[k]; }); PX.notify('visits', 'UPDATE', v, before);
+    return { success: true, visit_id: v.id, action: action, visit: copy(v) };
+  });
+  R('POST', '/hq/visits/bulk-edit', function (q) {
+    var b = q.body, by = b.edited_by || 'lance', list = b.visits;
+    if (!Array.isArray(list) || !list.length) return err(400, { error: 'visits array required' });
+    var now = new Date().toISOString(), results = [];
+    list.forEach(function (e) {
+      if (!e.id) return results.push({ id: e.id, success: false, error: 'Missing visit id' });
+      var v = visitById(e.id); if (!v) return results.push({ id: e.id, success: false, error: 'Visit not found' });
+      var before = copy(v), up = { hq_edited: true, hq_edited_at: now, hq_edited_by: by };   // no pay period lock check here (FINDINGS P69)
+      if (e.time_in) { up.original_time_in = v.time_in; up.time_in = e.time_in; }
+      if (e.time_out) { up.original_time_out = v.time_out; up.time_out = e.time_out; }
+      if (e.manual_hours != null) up.manual_hours_override = parseFloat(e.manual_hours);
+      if (e.notes) up.hq_notes = e.notes;
+      Object.keys(up).forEach(function (k) { v[k] = up[k]; });
+      if (e.time_in || e.time_out) v.hours_worked = genHours(v.time_in, v.time_out);
+      PX.notify('visits', 'UPDATE', v, before);
+      if (v.psw_name && (e.time_in || e.time_out || e.manual_hours != null))
+        officeNote(v.psw_name, 'HQ', e.manual_hours != null ? 'Your hours for ' + v.client_name + ' on ' + v.visit_date + ' were updated to ' + e.manual_hours + 'h by HQ (bulk edit). Pay summary updated.'
+          : 'Your visit times for ' + v.client_name + ' on ' + v.visit_date + ' were corrected by HQ. Pay summary updated.');
+      results.push({ id: e.id, success: true, visit_date: v.visit_date, manual_hours_override: up.manual_hours_override }); });
+    var ok = results.filter(function (r) { return r.success; }).length;
+    return { success: true, total: list.length, succeeded: ok, failed: list.length - ok, results: results };
+  });
+  R('GET', '/hq/incidents-open', function (q) {
+    if (!q.query.operator_id) return err(400, { error: 'operator_id required' });
+    var today = PX.today(), t = new Date(today + 'T12:00:00');
+    var rows = db.visits.filter(function (v) { return v.operator_id === OP && v.incident_reported === true && v.incident_resolved !== true; })
+      .sort(function (a, b) { return a.visit_date < b.visit_date ? -1 : a.visit_date > b.visit_date ? 1 : 0; }).slice(0, 200)
+      .map(function (v) { return { id: v.id, visit_date: v.visit_date, psw_name: v.psw_name, client_name: v.client_name, incident_notes: v.incident_notes, incident_reported: v.incident_reported,
+        incident_resolved: v.incident_resolved, incident_report_ref: v.incident_report_ref || null, age_days: Math.max(0, Math.round((t - new Date(String(v.visit_date) + 'T12:00:00')) / 86400000)) }; });
+    return { success: true, incidents: rows, count: rows.length, oldest_age_days: rows.length ? rows[0].age_days : 0 };
+  });
+  R('POST', '/hq/incident-resolve', function (q) {
+    var b = q.body;
+    if (!b.visit_id) return err(400, { error: 'visit_id required' });
+    if (!b.resolution_note) return err(400, { error: 'resolution_note required' });
+    var v = visitById(b.visit_id); if (!v) return err(404, { error: 'Visit not found' });
+    // The reference is built from the server's own clock, which is UTC (getFullYear, getMonth, getDate on Railway).
+    var now = new Date(), nowStr = now.toISOString(), u = nowStr.slice(0, 10).split('-');
+    var ref = 'IR-' + OP.slice(0, 3).toUpperCase() + '-' + u[0] + u[1] + u[2] + '-' + String(b.visit_id).slice(0, 6).toUpperCase();
+    var before = copy(v);
+    v.incident_resolved = true; v.incident_resolution_note = b.resolution_note; v.incident_resolved_at = nowStr; v.incident_report_url = 'incident-reports/' + ref + '.pdf'; v.incident_report_ref = ref; v.updated_at = nowStr;
+    PX.notify('visits', 'UPDATE', v, before);
+    (db.incidents || []).forEach(function (r) { if (r.visit_id === b.visit_id && (r.operator_id || OP) === OP) { r.resolved = true; r.resolved_at = nowStr; r.resolved_by = 'lance'; r.resolution_note = b.resolution_note; } });
+    return { success: true, visit_id: b.visit_id, resolved: true, report_url: v.incident_report_url, report_ref: ref };
+  });
+  R('POST', '/hq/flag-visits', function (q) {
+    // The server's three days ago is UTC (toISOString), and its rules are fixed words, not a model.
+    var since = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
+    var vs = db.visits.filter(function (v) { return v.operator_id === OP && (v.status === 'complete' || v.status === 'completed') && v.visit_date >= since; })
+      .map(function (v, i) { return { v: v, i: i }; }).sort(function (a, b) { return a.v.visit_date < b.v.visit_date ? 1 : a.v.visit_date > b.v.visit_date ? -1 : a.i - b.i; }).map(function (o) { return o.v; });
+    if (!vs.length) return { success: true, flags: [] };
+    var flags = [];
+    vs.forEach(function (v) {
+      var hrs = parseFloat(v.hours_worked || 0), mood = (v.client_mood || '').toLowerCase(), summary = (v.visit_summary || '').toLowerCase(), tasks = Array.isArray(v.tasks_completed) ? v.tasks_completed : [];
+      var f = function (type, detail) { flags.push({ visit_id: v.id, psw: v.psw_name, client: v.client_name, date: v.visit_date, type: type, detail: detail }); };
+      if (hrs < 2 && hrs > 0) f('short_visit', 'Only ' + hrs + 'h logged');
+      if (['poor', 'bad', 'very poor', 'terrible', 'sad', 'distressed'].some(function (m) { return mood.indexOf(m) >= 0; })) f('low_mood', 'Mood: ' + v.client_mood);
+      if (tasks.length === 0) f('no_tasks', 'No checklist items logged');
+      var found = ['fall', 'fell', 'confusion', 'refused', 'agitated', 'pain', 'bleeding', 'hospital', 'emergency'].filter(function (c) { return summary.indexOf(c) >= 0; });
+      if (found.length) f('concern_keywords', 'Keywords: ' + found.join(', '));
+      if (v.incident_reported && !v.incident_resolved) f('open_incident', v.incident_notes || 'Incident not resolved');
+      if (v.satisfaction_rating && v.satisfaction_rating <= 2) f('low_rating', 'Family rated ' + v.satisfaction_rating + '/5'); });
+    return { success: true, flags: flags, visits_scanned: vs.length };
+  });
 }());
 /* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
    for it, so the demo adds it to every map through Leaflet's own hooks (the app's code is untouched). The credit
