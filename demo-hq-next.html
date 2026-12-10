@@ -2940,6 +2940,22 @@ button.nx-t-stat{cursor:pointer}button.nx-t-stat:hover{background:#faf8f4}
 @container (width < 760px){.nx-s-grid{display:none}.nx-s-days{display:flex;flex-direction:column;gap:16px}.nx-s-days[hidden]{display:none}.nx-s-legend{display:none}}
 @media (max-width:599px){.nx-sched{padding:16px 16px 16px}.nx-sched h1{font-size:22px;line-height:28px}.nx-s-dk{display:none!important}.nx-s-more .nx-s-phm{display:flex}
   .nx-s-ph{display:inline-flex}.nx-s-flt{display:none;width:100%}.nx-s-fltopen .nx-s-flt{display:flex}.nx-s-search{width:100%}.nx-s-sp{display:none}.nx-s-row .nx-s-tm{flex-basis:80px}}
+/* Schedule part 2, the side panels: HQ's own stay in the section, hidden, and are mirrored. */
+#sched-needs-attn,#shift-offers-hq-section,#sched-templates-section,#sect-schedule div:has(> #vacant-list){display:none!important}
+.nx-s-attn{display:flex;flex-direction:column;gap:12px}.nx-s-attn:empty{display:none}
+.nx-s-panels{display:flex;flex-direction:column;gap:24px}
+.nx-s-pan{display:flex;flex-direction:column;gap:12px}.nx-s-pan[hidden]{display:none}
+.nx-s-panhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.nx-s-sub{font-size:16px;font-weight:400}
+.nx-s-plist{display:flex;flex-direction:column;gap:8px}.nx-s-plist[hidden]{display:none}
+.nx-s-prow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:64px;box-sizing:border-box;padding:12px 16px;border:1px solid rgba(30,36,32,.12);border-radius:16px;background:#ffffff}
+.nx-s-prow .nx-s-mid{flex:1 1 220px}
+.nx-s-row2{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.nx-s-pan.nx-s-warn .nx-s-prow{background:#fbf1e2;border-color:rgba(152,92,0,.32)}
+.nx-s-attn .nx-t-alert .nx-s-mid{display:flex;flex-direction:column;flex:1 1 240px;min-width:0}
+/* The page under the light Today and Schedule: HQ's body keeps space at its foot (for its old bottom bar), which showed
+   HQ's dark page colour under both. On those two sections the page itself is the light colour. */
+html:has(#sect-today.active),html:has(#sect-schedule.active),body:has(#sect-today.active),body:has(#sect-schedule.active){background:#faf8f4!important}
 </style>
 </head>
 <body>
@@ -4269,6 +4285,7 @@ button.nx-t-stat{cursor:pointer}button.nx-t-stat:hover{background:#faf8f4}
 <button type="button" class="nx-btn nx-btn-p" id="nx-s-add">Add shift</button>
 </div>
 <div class="nx-s-more" id="nx-s-more" hidden role="menu" aria-label="More schedule actions"></div>
+<div class="nx-s-attn" id="nx-s-attn" aria-live="polite"></div>
 <div class="nx-s-bar">
 <div class="nx-seg" role="group" aria-label="View"><button type="button" data-v="grid">Week</button><button type="button" data-v="cal">Calendar</button><button type="button" data-v="day">Day</button></div>
 <div class="nx-s-wk"><button type="button" class="nx-btn nx-btn-t" id="nx-s-prev" aria-label="Previous week">&#8249;</button><b id="nx-s-wklabel"></b><button type="button" class="nx-btn nx-btn-t" id="nx-s-next" aria-label="Next week">&#8250;</button><button type="button" class="nx-btn nx-btn-t" id="nx-s-this">This week</button></div>
@@ -4290,6 +4307,11 @@ button.nx-t-stat{cursor:pointer}button.nx-t-stat:hover{background:#faf8f4}
 <div class="nx-s-legend" aria-hidden="true"><span><i class="lg-done"></i>Done</span><span><i class="lg-on"></i>On shift</span><span><i class="lg-next"></i>Next</span><span><i></i>Booked</span><span><i class="lg-open"></i>No PSW</span><span><i class="lg-hold"></i>On hold</span><span><i class="lg-x"></i>Cancelled</span></div>
 </div>
 <p class="nx-muted nx-s-empty" id="nx-s-empty" hidden></p>
+<div class="nx-s-panels" id="nx-s-panels">
+<section class="nx-s-pan" id="nx-s-open" aria-labelledby="nx-s-openh"><div class="nx-s-panhead"><h2 id="nx-s-openh">Open shifts <span class="nx-muted nx-s-sub" id="nx-s-opensub"></span></h2></div><div class="nx-s-plist" id="nx-s-openlist"></div></section>
+<section class="nx-s-pan" id="nx-s-offers" aria-labelledby="nx-s-offh" hidden><div class="nx-s-panhead"><h2 id="nx-s-offh">Shift offers <span class="nx-muted nx-s-sub" id="nx-s-offsub"></span></h2></div><div class="nx-s-plist" id="nx-s-offlist"></div></section>
+<section class="nx-s-pan" id="nx-s-tmpl" aria-labelledby="nx-s-tmplh" hidden><div class="nx-s-panhead"><h2 id="nx-s-tmplh">Recurring templates <span class="nx-muted nx-s-sub" id="nx-s-tmplsub"></span></h2><div class="nx-s-row2"><button type="button" class="nx-btn nx-btn-t" id="nx-s-tmplshow" aria-expanded="false" aria-controls="nx-s-tmpllist">Show</button><button type="button" class="nx-btn nx-btn-s" id="nx-s-eng">Engagement</button><button type="button" class="nx-btn nx-btn-s" id="nx-s-newtmpl">New template</button></div></div><div class="nx-s-plist" id="nx-s-tmpllist" hidden></div></section>
+</div>
 </div>
 
   <!-- Everything above the grid is fixed-top, scrolls with section but not with grid -->
@@ -21313,6 +21335,7 @@ if ('serviceWorker' in navigator) {
     $('nx-s-sum').textContent = view !== 'grid' ? '' : (filtered ? 'Shown' : thisWeek ? 'This week' : wk) + ': ' + n + ' shift' + (n === 1 ? '' : 's') + ', ' +
       (open ? open + ' without a PSW' : n ? (n === 1 ? 'with a PSW' : 'all with a PSW') : 'none booked') + ', ' + hrs(h) + ' booked.';
     var empty = $('nx-s-empty'); empty.hidden = !(view === 'grid' && r.empty); empty.textContent = r.empty;
+    panels();
     grid.textContent = ''; if (view !== 'grid' || !r.dates.length) { $('nx-s-days').hidden = true; return; }
     $('nx-s-days').hidden = false;
     var t = today();
@@ -21340,6 +21363,75 @@ if ('serviceWorker' in navigator) {
       var s = STATE[c.state]; if (s) a.appendChild(el('span', 'nx-pill ' + s[0], s[1]));
       a.addEventListener('click', click(c.el)); dl.appendChild(a);
     });
+  }
+
+  // Part 2, the side panels (Lance: "Grid now, rest next"). Each is shown by HQ's own inline display, its rows are read
+  // from HQ's own markup, and every button clicks HQ's own. Glyphs at the start of HQ's labels are dropped.
+  var clean = function (t) { return sentenceCase2(String(t || '').replace(/^[^A-Za-z0-9]+/, '')); };
+  function sentenceCase2(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase().replace(/\bpsw(s?)\b/g, 'PSW$1') : t; }
+  var up = function (e) { return !!e && e.style.display !== 'none'; };
+  // HQ's panel lines carry raw values (2026-12-11, 09:00:00, 8.0h); shown in the grid's terms (Dec 11, 9:00 a.m., 8 h).
+  var strip = function (t) { return String(t || '').replace(/^[^A-Za-z0-9]+/, ''); };
+  function fmt(t) { return strip(t).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, function (m) { return md(m); }).replace(/\b(\d{1,2}):(\d{2})(?::\d{2})?\b/g, function (m) { return clock(m); })
+    .replace(/\b(\d+)\.0h\b/g, '$1 h').replace(/\b(\d+\.\d)h\b/g, '$1 h').replace(/ · /g, ', '); }
+  function btnFor(o, cls) { var b = el('button', 'nx-btn ' + (cls || 'nx-btn-s'), clean(tx(o))); b.type = 'button'; b.addEventListener('click', click(o)); return b; }
+  function prow(lines, pill, buttons) {
+    var r = el('div', 'nx-s-prow'), w = el('div', 'nx-s-mid');
+    lines.forEach(function (l, i) { if (l) w.appendChild(el('span', i ? 'nx-s-c2' : 'nx-s-c1', l)); });
+    r.appendChild(w); if (pill) r.appendChild(el('span', 'nx-pill ' + pill[0], pill[1]));
+    if (buttons.length) { var b = el('div', 'nx-s-row2'); buttons.forEach(function (x) { b.appendChild(x); }); r.appendChild(b); }
+    return r;
+  }
+  var KIND = { CANCEL: 'Cancellation request', CONFLICT: 'Conflict' };
+  function panels() {
+    // Needs attention, as banners under the header.
+    var attn = $('nx-s-attn'); attn.textContent = '';
+    if (up($('sched-needs-attn'))) {
+      [].forEach.call(document.querySelectorAll('#sched-cancel-list > div, #sched-conflict-list > div'), function (row) {
+        var sp = row.querySelectorAll(':scope > div:first-child > span'), why = row.querySelector(':scope > div:first-child > div');
+        var kind = tx(sp[0]).toUpperCase(), b = el('div', 'nx-t-alert ' + (kind === 'CONFLICT' ? 'nx-t-alert-red' : 'nx-t-alert-amber')); b.setAttribute('role', 'status');
+        var w = el('div', 'nx-s-mid'); w.appendChild(el('strong', null, KIND[kind] || clean(tx(sp[0]))));
+        w.appendChild(el('span', null, [fmt(tx(sp[1])), fmt(tx(sp[2]))].filter(Boolean).join(', ')));
+        if (why) w.appendChild(el('span', 'nx-muted', tx(why))); b.appendChild(w);
+        var bs = el('div', 'nx-s-row2'); [].forEach.call(row.querySelectorAll('button'), function (o, i) { bs.appendChild(btnFor(o, i ? 'nx-btn-t' : 'nx-btn-s')); }); b.appendChild(bs);
+        attn.appendChild(b);
+      });
+    }
+    // Open shifts: HQ's own list, always in full (HQ's panel is hidden, so its own expand flags are set here).
+    var n = parseInt(tx($('vacant-count')), 10) || 0, ol = $('nx-s-openlist'); ol.textContent = '';
+    $('nx-s-opensub').textContent = '· next 7 days' + (n ? ', ' + n : '');
+    if (n && (!window._vacantExpanded || !window._vacantShowAll)) { window._vacantExpanded = true; window._vacantShowAll = true; if (typeof renderVacantVisits === 'function') renderVacantVisits(); return; }
+    if (!n) ol.appendChild(el('p', 'nx-muted', 'Every shift in the next 7 days has a PSW.'));
+    [].forEach.call(document.querySelectorAll('#vacant-list .vacant-card'), function (c) {
+      ol.appendChild(prow([tx(c.querySelector('.vacant-client')), fmt(tx(c.querySelector('.vacant-time')))], ['nx-p-warn', 'No PSW'], [btnFor(c.querySelector('.vacant-btn'))]));
+    });
+    $('nx-s-open').classList.toggle('nx-s-warn', !!n);
+    // Shift offers.
+    var offUp = up($('shift-offers-hq-section')); $('nx-s-offers').hidden = !offUp;
+    var fl = $('nx-s-offlist'); fl.textContent = '';
+    if (offUp) {
+      var rows = document.querySelectorAll('#shift-offers-hq-list .offer-history-row'); $('nx-s-offsub').textContent = '· ' + rows.length;
+      [].forEach.call(rows, function (r) {
+        var left = r.querySelector(':scope > div:first-child'), right = r.querySelector(':scope > div:last-child'), ls = left ? left.querySelectorAll(':scope > div') : [];
+        var chip = right && right.querySelector('.offer-status-chip'), st = chip ? clean(tx(chip)) : '';
+        var extra = right ? [].filter.call(right.querySelectorAll(':scope > span:not(.offer-status-chip)'), function (x) { return tx(x); }).map(tx) : [];
+        fl.appendChild(prow([tx(ls[0]), fmt(tx(ls[1])), ls[2] ? fmt(tx(ls[2])) : '', extra.map(fmt).join(', ')],
+          [st === 'Filled' ? 'nx-p-on' : st === 'Cancelled' ? 'nx-p-done' : 'nx-p-next', st || 'Open'],
+          [].map.call(right ? right.querySelectorAll('button') : [], function (o) { return btnFor(o, /cancel/i.test(tx(o)) ? 'nx-btn-t' : 'nx-btn-s'); })));
+      });
+    }
+    // Recurring templates.
+    var tUp = up($('sched-templates-section')); $('nx-s-tmpl').hidden = !tUp;
+    var tl = $('nx-s-tmpllist'); tl.textContent = '';
+    if (tUp) {
+      var tr = [].filter.call(document.querySelectorAll('#templates-list-body > div'), function (r) { return r.querySelector('button'); });
+      $('nx-s-tmplsub').textContent = '· ' + (parseInt(tx($('templates-count')), 10) || tr.length);
+      tr.forEach(function (r) {
+        var ls = r.querySelectorAll(':scope > div:first-child > div'), st = clean(tx(r.querySelector(':scope > span')));
+        tl.appendChild(prow([fmt(tx(ls[0])), fmt(tx(ls[1]))], [st === 'Paused' ? 'nx-p-warn' : 'nx-p-on', st],
+          [].map.call(r.querySelectorAll('button'), function (o) { return btnFor(o, /end/i.test(tx(o)) ? 'nx-btn-t' : 'nx-btn-s'); })));
+      });
+    }
   }
 
   var queued = false;
@@ -21379,6 +21471,11 @@ if ('serviceWorker' in navigator) {
     mo.observe($('schedule-board'), { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
     mo.observe($('resource-board'), { attributes: true, attributeFilter: ['style'] });
     mo.observe($('sched-week-label'), { childList: true, characterData: true, subtree: true });
+    var sh = $('nx-s-tmplshow'); sh.addEventListener('click', function () { var l = $('nx-s-tmpllist'); l.hidden = !l.hidden; sh.setAttribute('aria-expanded', String(!l.hidden)); sh.textContent = l.hidden ? 'Show' : 'Hide'; });
+    $('nx-s-eng').addEventListener('click', click(sect.querySelector('#sched-templates-section [onclick="openEngagementSheet()"]')));
+    $('nx-s-newtmpl').addEventListener('click', click(sect.querySelector('#sched-templates-section [onclick="openTemplateSheet()"]')));
+    var po = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style'] };
+    ['sched-needs-attn', 'vacant-count', 'vacant-list', 'shift-offers-hq-section', 'sched-templates-section'].forEach(function (id) { if ($(id)) mo.observe($(id), po); });
     setInterval(soon, 30000); render();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
