@@ -276,8 +276,17 @@
   var VISIT_NULLS = ['original_time_in', 'original_time_out', 'entry_type', 'manual_entry_reason', 'task_photos', 'voice_note_url', 'incident_notes', 'incident_report_url', 'not_home_at', 'not_home_note',
     'satisfaction_rating', 'satisfaction_comment', 'checkout_distance_m', 'checkout_geofence_status', 'geofence_override_reason', 'geofence_override_by', 'checkout_override_reason', 'eta', 'travel_distance_m', 'travel_duration_s',
     'arrival_variance_min', 'variance_reason', 'agreed_time', 'agreed_with', 'agreed_method', 'agreed_by', 'agreed_note', 'hq_edited_by', 'hq_edited_at', 'hq_notes', 'psw_observations', 'verified_by', 'verified_at', 'joint_visit_id', 'booking_id', 'agreement_id', 'shift_type'];
+  // hours_worked is GENERATED ALWAYS in the database (Lance's SQL on information_schema, 2026-12-10): null when either
+  // time is null; when time_out >= time_in, (time_out - time_in) in hours; otherwise the same plus 24 hours; exact, not
+  // rounded. Here it is a read only property computed from the row's own times, so no route and no seed can write it,
+  // as no statement can write the column (Visits section 3c; the seed and the caregiver checkout used to write it
+  // rounded to 2 places, which the database never does).
+  PX.genHours = function (tin, tout) { var p = function (t) { var m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t || ''); return m ? +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0) : null; };
+    var a = p(tin), b = p(tout); if (a == null || b == null) return null; var d = b - a; if (d < 0) d += 86400; return d / 3600; };
+  PX.generated = function (v) { delete v.hours_worked;
+    Object.defineProperty(v, 'hours_worked', { enumerable: true, configurable: false, get: function () { return PX.genHours(this.time_in, this.time_out); } }); return v; };
   PX.visitRow = function (o) { var v = { id: uuid(), operator_id: 'demo-op', manual_hours_override: null, incident_reported: false, incident_resolved: false, not_home_resolved: false, sub_8_min: false, hq_edited: false, verified: false };
-    for (var k in o) v[k] = o[k]; return fill(v, VISIT_NULLS); };
+    for (var k in o) if (k !== 'hours_worked') v[k] = o[k]; return PX.generated(fill(v, VISIT_NULLS)); };
   PX.bookingRow = function (o) { var b = { id: uuid(), operator_id: 'demo-op', client_email: null, client_phone: null, time_in: null, time_out: null, booking_type: 'regular', status: 'scheduled', status_reason: null,
       recurring: true, series_id: null, joint_booking_id: null, notes: null, cancelled_by: null, cancellation_reason: null, cancelled_at: null, deleted_at: null, agreement_id: null, engagement_id: null, shift_type: null };
     for (var k in o) b[k] = o[k]; return b; };
@@ -287,13 +296,13 @@
       var c = clientByName(pl.client), first = pl.psw.split(' ')[0], start = hmToMin(pl.time);
       for (var back = 21; back >= 1; back--) {
         var ds = addDays(TODAY, -back), wd = new Date(ds + 'T12:00:00').getDay(); if (pl.days.indexOf(wd) < 0) continue;
-        var tin = hm(start + 2), tout = hm(start + pl.minutes + 1), hrs = Math.round((pl.minutes - 1) / 60 * 100) / 100;
+        var tin = hm(start + 2), tout = hm(start + pl.minutes + 1);
         // Its booking, as the server leaves one after the visit: still status scheduled (no route marks a booking completed,
         // measured in server.js 0505b4f4), the worked times on it as today's finished slots carry them, the visit linked to it.
         var pb = PX.bookingRow({ client_name: pl.client, psw_name: pl.psw, assigned_to: pl.psw, scheduled_date: ds, scheduled_time: pl.time + ':00', duration_minutes: pl.minutes, location: c.address,
           created_at: addDays(ds, -7) + 'T14:00:00.000+00:00', time_in: tin, time_out: tout });
         db.bookings.push(pb);
-        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', hours_worked: hrs, status: 'completed', visit_stage: 'complete', booking_id: pb.id,
+        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', status: 'completed', visit_stage: 'complete', booking_id: pb.id,
           checkin_time: ds + 'T' + tin + ':00', created_at: ds + 'T' + tin + ':00.000-05:00', updated_at: ds + 'T' + tout + ':00.000-05:00', visit_notes: null, geofence_status: 'pass', checkin_distance_m: 6, checkin_lat: c.lat, checkin_lng: c.lng,
           tasks_completed: JSON.stringify(['Personal care', 'Meal prepared', 'Medication reminder']), client_mood: 'Good',   /* visits.tasks_completed is text in the live database; the server's array is stored as JSON text with no spaces (measured in the live database 2026-12-06: 149 of 149) */
           visit_summary: pl.psw + ' supported ' + pl.client + ' from ' + tin + ' to ' + tout + '. ' + first + ' noted a good visit with no concerns.' }));   // CLAUDE: summary
@@ -358,7 +367,7 @@
     // One instant for the check in: time_in's minute, so checkin_time (the map's elapsed, the activity log, the check
     // out's hours) and time_in (HQ's elapsed) always agree, also in the first 35 minutes after midnight.
     var tin = hm(startM), tinAt = new Date(now.getTime() - now.getSeconds() * 1000 - now.getMilliseconds() - (nowMin - startM) * 60000).toISOString();
-    db.visits.push(PX.visitRow({ psw_name: 'Yolanda Ferreira', client_name: 'Marguerite Sato', visit_date: today, time_in: tin + ':00', time_out: null, hours_worked: null, status: 'in_progress', visit_stage: 'in_progress',
+    db.visits.push(PX.visitRow({ psw_name: 'Yolanda Ferreira', client_name: 'Marguerite Sato', visit_date: today, time_in: tin + ':00', time_out: null, status: 'in_progress', visit_stage: 'in_progress',
       checkin_time: tinAt, created_at: tinAt, updated_at: tinAt,
       booking_id: mb.id, geofence_status: 'pass', checkin_distance_m: 4, checkin_lat: mg.lat + 0.00003, checkin_lng: mg.lng + 0.00002, arrival_variance_min: 0, tasks_completed: null, client_mood: null, visit_summary: null, visit_notes: null }));
     for (var d = 0; d <= 7; d++) {
@@ -370,7 +379,7 @@
         var bk = PX.bookingRow({ client_name: pl.client, psw_name: pl.psw, assigned_to: pl.psw, scheduled_date: ds, scheduled_time: pl.time + ':00', duration_minutes: pl.minutes, location: c.address, created_at: addDays(today, -7) + 'T14:00:00.000+00:00' });
         if (d === 0 && st + pl.minutes <= nowMin) {
           var a1 = hm(st + 2), a2 = hm(st + pl.minutes + 1); bk.time_in = a1; bk.time_out = a2;
-          db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: a1 + ':00', time_out: a2 + ':00', hours_worked: Math.round((pl.minutes - 1) / 60 * 100) / 100, status: 'completed', visit_stage: 'complete',
+          db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: a1 + ':00', time_out: a2 + ':00', status: 'completed', visit_stage: 'complete',
             checkin_time: ds + 'T' + a1 + ':00', created_at: ds + 'T' + a1 + ':00.000-05:00', updated_at: ds + 'T' + a2 + ':00.000-05:00', booking_id: bk.id, geofence_status: 'pass', checkin_distance_m: 5, checkin_lat: c.lat, checkin_lng: c.lng,
             tasks_completed: JSON.stringify(['Personal care', 'Meal prepared']), client_mood: 'Good', visit_summary: pl.psw + ' visited ' + pl.client + ' from ' + a1 + ' to ' + a2 + '. No concerns.', visit_notes: null }));   // CLAUDE
         }
@@ -1089,15 +1098,12 @@
   // PATCH /hq/visit/:id (11278), PATCH /hq/visit/:id/verify (11437), POST /hq/timesheet/preview (32435), POST
   // /hq/timesheet/approve (32560), POST and DELETE /hq/timesheet/lock (32621, 32643). Copied as they are, faults
   // included: verify stamps 'lance' (FINDINGS P60) and the preview flags every visit whose tasks are text (P27, P61).
-  // hours_worked is a generated column (BUILD_PLAN 4.24, measured): changing the times changes the hours, and nothing
-  // writes the hours. The demo has no email and no invoices, so the family email and the invoice review do nothing here.
+  // hours_worked is a generated column (BUILD_PLAN 4.24; its expression measured by Lance's SQL, 2026-12-10): every visit
+  // row computes it from its own times (PX.generated, data.js), so these routes change the times and never the hours.
+  // The demo has no email and no invoices, so the family email and the invoice review do nothing here.
   db.payLocks = db.payLocks || [];
   function visitById(id) { return db.visits.filter(function (v) { return v.id === id && v.operator_id === OP; })[0]; }
   function lockFor(date) { return db.payLocks.filter(function (l) { return l.operator_id === OP && l.from_date <= date && l.to_date >= date; })[0]; }
-  // The generated column, measured (Lance's SQL on information_schema, 2026-12-10): null when either time is null; when
-  // time_out >= time_in, (time_out - time_in) in hours; otherwise the same plus 24 hours. Exact, not rounded.
-  function genHours(tin, tout) { var p = function (t) { var m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t || ''); return m ? +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0) : null; };
-    var a = p(tin), b = p(tout); if (a == null || b == null) return null; var d = b - a; if (d < 0) d += 86400; return d / 3600; }
   R('PATCH', '/hq/visit/:id', function (q) {
     var b = q.body, id = q.params.id, operator_id = b.operator_id || 'proximity-care', edited_by = b.edited_by || 'lance';
     if (operator_id !== OP) return err(403, { error: 'Token does not match operator' });
@@ -1110,7 +1116,7 @@
     if (b.manual_hours != null) v.manual_hours_override = parseFloat(b.manual_hours);
     if (b.status) v.status = b.status; if (b.visit_summary) v.visit_summary = b.visit_summary; if (b.client_mood) v.client_mood = b.client_mood; if (b.notes) v.hq_notes = b.notes;
     if (b.time_in && before.time_in) v.original_time_in = before.time_in; if (b.time_out && before.time_out) v.original_time_out = before.time_out;
-    if (b.time_in || b.time_out) v.hours_worked = genHours(v.time_in, v.time_out);
+   
     v.updated_at = now; PX.notify('visits', 'UPDATE', v, before);
     if (v.psw_name && (b.time_in || b.time_out || b.manual_hours != null))
       officeNote(v.psw_name, 'HQ', (b.manual_hours != null ? 'Your hours for ' + v.client_name + ' on ' + v.visit_date + ' were updated to ' + b.manual_hours + 'h by HQ.'
@@ -1123,7 +1129,7 @@
     var now = new Date().toISOString(), before = copy(v);
     v.verified = true; v.verified_at = now; v.verified_by = by;
     if (cin || cout) { if (cin) { v.original_time_in = before.time_in; v.time_in = cin; } if (cout) { v.original_time_out = before.time_out; v.time_out = cout; }
-      v.time_corrected_by = by; v.time_corrected_at = now; v.hours_worked = genHours(v.time_in, v.time_out); }
+      v.time_corrected_by = by; v.time_corrected_at = now; }
     v.updated_at = now; PX.notify('visits', 'UPDATE', v, before);
     if ((cin || cout) && v.psw_name) {
       officeNote(v.psw_name, 'HQ', 'Your visit times for ' + v.client_name + ' on ' + v.visit_date + ' were corrected by HQ: ' + (cin || before.time_in) + ' → ' + (cout || before.time_out) + '. Your records have been updated.');
@@ -1246,7 +1252,6 @@
     var v = PX.visitRow({ psw_name: b.psw_name, client_name: b.client_name, visit_date: b.visit_date, time_in: b.time_in, time_out: b.time_out,
       checkin_time: b.visit_date + 'T' + b.time_in + ':00', checkout_time: b.visit_date + 'T' + b.time_out + ':00',
       status: 'completed', entry_type: 'manual', manual_entry_reason: b.reason, updated_at: now, created_at: now });
-    v.hours_worked = genHours(v.time_in, v.time_out);
     db.visits.push(v); PX.notify('visits', 'INSERT', v, null);
     return { success: true, visit_id: v.id, hours_worked: hoursWorked };
   });
@@ -1257,7 +1262,6 @@
     var v = PX.visitRow({ psw_name: b.psw_name, client_name: b.client_name, visit_date: b.visit_date, time_in: b.time_in || null, time_out: b.time_out || null, status: status,
       visit_summary: b.visit_summary || '', entry_type: 'manual', manual_hours_override: b.manual_hours ? parseFloat(b.manual_hours) : null,
       hq_edited: true, hq_edited_at: now, hq_edited_by: by, hq_notes: reason, checkin_time: now, checkout_time: now, created_at: now, updated_at: now });
-    v.hours_worked = genHours(v.time_in, v.time_out);
     db.visits.push(v); PX.notify('visits', 'INSERT', v, null);
     officeNote(b.psw_name, 'HQ', 'A visit for ' + b.client_name + ' on ' + b.visit_date + ' was manually added to your record by HQ' + (reason ? ': ' + reason : '') + '. Check your pay summary.');
     return { success: true, visit_id: v.id };
@@ -1302,7 +1306,6 @@
       if (e.manual_hours != null) up.manual_hours_override = parseFloat(e.manual_hours);
       if (e.notes) up.hq_notes = e.notes;
       Object.keys(up).forEach(function (k) { v[k] = up[k]; });
-      if (e.time_in || e.time_out) v.hours_worked = genHours(v.time_in, v.time_out);
       PX.notify('visits', 'UPDATE', v, before);
       if (v.psw_name && (e.time_in || e.time_out || e.manual_hours != null))
         officeNote(v.psw_name, 'HQ', e.manual_hours != null ? 'Your hours for ' + v.client_name + ' on ' + v.visit_date + ' were updated to ' + e.manual_hours + 'h by HQ (bulk edit). Pay summary updated.'
@@ -1481,7 +1484,7 @@
     var etaMin = (isFinite(+b.eta_minutes) && +b.eta_minutes > 0) ? Math.round(+b.eta_minutes) : 15, eta = new Date(Date.now() + etaMin * 60000);
     var etaStr = eta.toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: TZ });
     var today = torontoDate(), stub = db.visits.filter(function (v) { return v.psw_name === b.psw_name && v.client_name === PX.fullName(c) && v.visit_date === today && v.status === 'scheduled'; })[0];
-    if (!stub) { stub = { id: PX.uuid(), operator_id: 'demo-op', psw_name: b.psw_name, client_name: PX.fullName(c), visit_date: today, status: 'scheduled', created_at: new Date().toISOString() }; db.visits.push(stub); }
+    if (!stub) { stub = PX.generated({ id: PX.uuid(), operator_id: 'demo-op', psw_name: b.psw_name, client_name: PX.fullName(c), visit_date: today, status: 'scheduled', created_at: new Date().toISOString() }); db.visits.push(stub); }
     stub.visit_stage = 'en_route'; stub.eta = eta.toISOString(); stub.checkin_lat = b.latitude != null ? b.latitude : null; stub.checkin_lng = b.longitude != null ? b.longitude : null;
     stub.travel_distance_m = isFinite(+b.travel_distance_m) ? Math.round(+b.travel_distance_m) : null; stub.travel_duration_s = isFinite(+b.travel_duration_s) ? Math.round(+b.travel_duration_s) : null;
     PX.notify('visits', 'UPDATE', stub);
@@ -1524,7 +1527,7 @@
               geofence_status: gf === 'fail' ? 'override' : gf, geofence_override_by: gf === 'fail' ? b.psw_name : null, geofence_override_reason: gf === 'fail' ? (b.geofence_override_reason || null) : null,
               arrival_variance_min: variance, variance_reason: b.variance_reason || null, entry_type: null };
     var v = stub;
-    if (!v) { v = { id: PX.uuid(), operator_id: 'demo-op', psw_name: b.psw_name, client_name: b.client_name, visit_date: today, created_at: now.toISOString() }; db.visits.push(v); }
+    if (!v) { v = PX.generated({ id: PX.uuid(), operator_id: 'demo-op', psw_name: b.psw_name, client_name: b.client_name, visit_date: today, created_at: now.toISOString() }); db.visits.push(v); }
     for (var k in f) v[k] = f[k];
     PX.notify('visits', stub ? 'UPDATE' : 'INSERT', v);
     return { success: true, visit_id: v.id, time_in: timeIn, checkin_time: v.checkin_time };
@@ -1550,7 +1553,12 @@
     var summary = v.psw_name + ' visited ' + v.client_name + ' from ' + v.time_in + ' to ' + timeOut + '. ' + (tasks.length ? 'Completed: ' + tasks.join(', ') + '. ' : '') + (b.client_mood ? 'Mood: ' + b.client_mood + '. ' : '') + (b.incident_reported ? 'An incident was reported.' : 'No incidents.');
     var f = { time_out: timeOut, checkout_time: now.toISOString(), tasks_completed: JSON.stringify(tasks),   /* the array lands in a text column as JSON text */
       client_mood: b.client_mood || null, incident_reported: !!b.incident_reported, incident_notes: b.incident_notes || null,
-              observations: b.observations || null, progress_note: b.progress_note || null, meds_given: (Array.isArray(b.meds_given) ? b.meds_given : (b.meds_given ? [b.meds_given] : [])).length ? (Array.isArray(b.meds_given) ? b.meds_given : [b.meds_given]) : null, task_photos: Array.isArray(b.task_photos) && b.task_photos.length ? b.task_photos : null, voice_note_url: b.voice_note_url || null, supply_needs: b.supply_needs || null, status: 'completed', visit_stage: 'complete', hours_worked: parseFloat(hours), sub_8_min: minutes < 8, short_visit: minutes < 8, visit_summary: summary, updated_at: now.toISOString() };
+              observations: b.observations || null, progress_note: b.progress_note || null, meds_given: (Array.isArray(b.meds_given) ? b.meds_given : (b.meds_given ? [b.meds_given] : [])).length ? (Array.isArray(b.meds_given) ? b.meds_given : [b.meds_given]) : null, task_photos: Array.isArray(b.task_photos) && b.task_photos.length ? b.task_photos : null, voice_note_url: b.voice_note_url || null, supply_needs: b.supply_needs || null, status: 'completed', visit_stage: 'complete', sub_8_min: minutes < 8, short_visit: minutes < 8, visit_summary: summary, updated_at: now.toISOString() };
+    // As the server (17319): a check out earlier in the day than the check in spans midnight, and the server sets the
+    // hours override to the wall clock hours (its comment expects the generated column to go negative there; the
+    // measured expression wraps instead, so the two agree).
+    var inM = (v.time_in || '').split(':').map(Number), outM = timeOut.split(':').map(Number);
+    if (v.time_in && (outM[0] || 0) * 60 + (outM[1] || 0) < (inM[0] || 0) * 60 + (inM[1] || 0)) f.manual_hours_override = parseFloat(hours);
     for (var k in f) v[k] = f[k];
     db.bookings.forEach(function (x) { if (x.id === v.booking_id) { x.time_in = v.time_in; x.time_out = timeOut; } });
     PX.notify('visits', 'UPDATE', v);
