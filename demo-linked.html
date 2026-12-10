@@ -1080,6 +1080,102 @@
       preferences: c.preferences, emergency_contact_name: c.emergency_contact_1_name, emergency_contact_phone: c.emergency_contact_1_phone, assigned_psw: c.assigned_psw, hours_per_week: c.hours_per_week, start_date: c.start_date,
       last_updated_by: 'demo-op', created_at: c.created_at, updated_at: c.created_at } };
   });
+
+  // SECTION 5, VISITS: CHECK, VERIFY AND PAY. Lance 2026-12-10: "Yes, add them first". The rules of server.js 0505b4f4
+  // PATCH /hq/visit/:id (11278), PATCH /hq/visit/:id/verify (11437), POST /hq/timesheet/preview (32435), POST
+  // /hq/timesheet/approve (32560), POST and DELETE /hq/timesheet/lock (32621, 32643). Copied as they are, faults
+  // included: verify stamps 'lance' (FINDINGS P60) and the preview flags every visit whose tasks are text (P27, P61).
+  // hours_worked is a generated column (BUILD_PLAN 4.24, measured): changing the times changes the hours, and nothing
+  // writes the hours. The demo has no email and no invoices, so the family email and the invoice review do nothing here.
+  db.payLocks = db.payLocks || [];
+  function visitById(id) { return db.visits.filter(function (v) { return v.id === id && v.operator_id === OP; })[0]; }
+  function lockFor(date) { return db.payLocks.filter(function (l) { return l.operator_id === OP && l.from_date <= date && l.to_date >= date; })[0]; }
+  // The generated column, as HQ describes it (hq.html saveVisitEdit, VE1c: "hours_worked is a generated column that wraps
+  // midnight"); the expression itself is UNVERIFIED (information_schema, Lance's SQL). Exact, not rounded, as 4.24 measured.
+  function genHours(tin, tout) { var p = function (t) { var m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t || ''); return m ? +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0) : null; };
+    var a = p(tin), b = p(tout); if (a == null || b == null) return null; var d = b - a; if (d < 0) d += 86400; return d / 3600; }
+  R('PATCH', '/hq/visit/:id', function (q) {
+    var b = q.body, id = q.params.id, operator_id = b.operator_id || 'proximity-care', edited_by = b.edited_by || 'lance';
+    if (operator_id !== OP) return err(403, { error: 'Token does not match operator' });
+    var v = visitById(id); if (!v) return err(404, { error: 'Visit not found' });
+    if (!b.force_unlock) { var lk = lockFor(v.visit_date);
+      if (lk) return err(423, { error: 'This visit falls in a locked pay period', locked_by: lk.locked_by, locked_at: lk.locked_at, hint: 'Unlock the pay period in HQ Timesheet before editing, or pass force_unlock:true' }); }
+    var now = new Date().toISOString(), before = copy(v);
+    v.hq_edited = true; v.hq_edited_at = now; v.hq_edited_by = edited_by;
+    if (b.time_in) v.time_in = b.time_in; if (b.time_out) v.time_out = b.time_out;
+    if (b.manual_hours != null) v.manual_hours_override = parseFloat(b.manual_hours);
+    if (b.status) v.status = b.status; if (b.visit_summary) v.visit_summary = b.visit_summary; if (b.client_mood) v.client_mood = b.client_mood; if (b.notes) v.hq_notes = b.notes;
+    if (b.time_in && before.time_in) v.original_time_in = before.time_in; if (b.time_out && before.time_out) v.original_time_out = before.time_out;
+    if (b.time_in || b.time_out) v.hours_worked = genHours(v.time_in, v.time_out);
+    v.updated_at = now; PX.notify('visits', 'UPDATE', v, before);
+    if (v.psw_name && (b.time_in || b.time_out || b.manual_hours != null))
+      officeNote(v.psw_name, 'HQ', (b.manual_hours != null ? 'Your hours for ' + v.client_name + ' on ' + v.visit_date + ' were updated to ' + b.manual_hours + 'h by HQ.'
+        : 'Your visit times for ' + v.client_name + ' on ' + v.visit_date + ' were corrected by HQ.') + ' Your pay summary has been updated.');
+    return { success: true, visit_id: id };
+  });
+  R('PATCH', '/hq/visit/:id/verify', function (q) {
+    var b = q.body, id = q.params.id, by = b.verified_by || 'lance', cin = b.corrected_time_in, cout = b.corrected_time_out;
+    var v = visitById(id); if (!v) return err(404, { error: 'Visit not found' });
+    var now = new Date().toISOString(), before = copy(v);
+    v.verified = true; v.verified_at = now; v.verified_by = by;
+    if (cin || cout) { if (cin) { v.original_time_in = before.time_in; v.time_in = cin; } if (cout) { v.original_time_out = before.time_out; v.time_out = cout; }
+      v.time_corrected_by = by; v.time_corrected_at = now; v.hours_worked = genHours(v.time_in, v.time_out); }
+    v.updated_at = now; PX.notify('visits', 'UPDATE', v, before);
+    if ((cin || cout) && v.psw_name) {
+      officeNote(v.psw_name, 'HQ', 'Your visit times for ' + v.client_name + ' on ' + v.visit_date + ' were corrected by HQ: ' + (cin || before.time_in) + ' → ' + (cout || before.time_out) + '. Your records have been updated.');
+      logRow('visit.time_corrected', 'hq', v.psw_name, { visit_id: id, client: v.client_name, date: v.visit_date, original_in: before.time_in, corrected_in: cin, original_out: before.time_out, corrected_out: cout }); }
+    return { success: true, visit_id: id, verified: true, time_corrected: !!(cin || cout) };
+  });
+  R('POST', '/hq/timesheet/preview', function (q) {
+    var from = q.body.from_date, to = q.body.to_date;
+    if (!from || !to) return err(400, { error: 'from_date and to_date required' });
+    var vs = db.visits.filter(function (v) { return v.operator_id === OP && (v.status === 'complete' || v.status === 'completed') && v.verified === false && v.visit_date >= from && v.visit_date <= to; })
+      .sort(function (a, c) { return a.visit_date < c.visit_date ? -1 : a.visit_date > c.visit_date ? 1 : 0; });
+    var idx = {}; db.bookings.filter(function (x) { return x.operator_id === OP && x.scheduled_date >= from && x.scheduled_date <= to && x.scheduled_time != null; })
+      .forEach(function (x) { idx[(x.assigned_to || '').toLowerCase() + '|' + (x.client_name || '').toLowerCase() + '|' + x.scheduled_date] = x.scheduled_time; });
+    var lk = db.payLocks.filter(function (l) { return l.operator_id === OP && l.from_date <= from && l.to_date >= to; })[0];
+    var auto = [], review = [];
+    vs.forEach(function (v) { var reasons = [];
+      if (v.sub_8_min) reasons.push('Sub-8-minute visit, flagged for review');
+      if (v.entry_type === 'manual') reasons.push('Manual entry, verify hours with PSW');
+      if (v.hq_edited) reasons.push('Times were edited in HQ');
+      var tasks = Array.isArray(v.tasks_completed) ? v.tasks_completed : [];   // the column is text (P27): as the server, no tasks are seen
+      if (!tasks.length) reasons.push('No tasks checked, checklist empty');
+      if (v.geofence_status === 'fail' || (v.checkin_distance_m != null && v.checkin_distance_m > 1000)) reasons.push('GPS out of range (' + v.checkin_distance_m + 'm)');
+      if (v.incident_reported) reasons.push('Incident reported, verify resolution');
+      if (v.time_in) { var st = idx[(v.psw_name || '').toLowerCase() + '|' + (v.client_name || '').toLowerCase() + '|' + v.visit_date];
+        if (st) { var s = st.split(':').map(Number), t = v.time_in.split(':').map(Number), d = Math.abs((t[0] * 60 + t[1]) - (s[0] * 60 + s[1]));
+          if (d > 15) reasons.push('Check-in ' + d + ' min ' + (t[0] * 60 + t[1] > s[0] * 60 + s[1] ? 'late' : 'early') + ' vs booking'); } }
+      var hours = parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0));
+      var e = { id: v.id, psw_name: v.psw_name, client_name: v.client_name, visit_date: v.visit_date, time_in: v.time_in, time_out: v.time_out, hours: hours, tasks_count: tasks.length, flags: reasons };
+      (reasons.length ? review : auto).push(e); });
+    var total = auto.concat(review).reduce(function (s, e) { return s + e.hours; }, 0);
+    return { success: true, from_date: from, to_date: to, already_locked: !!lk, lock_info: lk ? { id: lk.id, locked_at: lk.locked_at, locked_by: lk.locked_by, lock_note: lk.lock_note } : null,
+      auto_approvable: auto, needs_review: review, total_visits: vs.length, total_hours: Math.round(total * 100) / 100 };
+  });
+  R('POST', '/hq/timesheet/approve', function (q) {
+    var ids = q.body.visit_ids, by = q.body.approved_by || 'hq';
+    if (!Array.isArray(ids) || !ids.length) return err(400, { error: 'visit_ids array required' });
+    var now = new Date().toISOString(), results = [];
+    ids.forEach(function (id) { var v = visitById(id);
+      if (!v) return results.push({ id: id, success: false, error: 'Visit not found' });
+      if (lockFor(v.visit_date)) return results.push({ id: id, success: false, error: 'Visit falls in a locked pay period' });
+      var before = copy(v); v.verified = true; v.verified_at = now; v.verified_by = by; PX.notify('visits', 'UPDATE', v, before); results.push({ id: id, success: true }); });
+    var ok = results.filter(function (r) { return r.success; }).length;
+    return { success: true, approved: ok, failed: results.length - ok, results: results };
+  });
+  R('POST', '/hq/timesheet/lock', function (q) {
+    var b = q.body; if (!b.from_date || !b.to_date) return err(400, { error: 'from_date and to_date required' });
+    var row = db.payLocks.filter(function (l) { return l.operator_id === OP && l.from_date === b.from_date && l.to_date === b.to_date; })[0];   // upsert on operator_id, from_date, to_date
+    if (!row) { row = { id: uuid(), operator_id: OP, from_date: b.from_date, to_date: b.to_date }; db.payLocks.push(row); }
+    row.locked_by = b.locked_by || 'hq'; row.locked_at = new Date().toISOString(); row.lock_note = b.lock_note || null;
+    return { success: true, from_date: b.from_date, to_date: b.to_date, locked_by: row.locked_by };
+  });
+  R('DELETE', '/hq/timesheet/lock', function (q) {
+    var b = q.body; if (!b.from_date || !b.to_date) return err(400, { error: 'from_date and to_date required' });
+    db.payLocks = db.payLocks.filter(function (l) { return !(l.operator_id === OP && l.from_date === b.from_date && l.to_date === b.to_date); });
+    return { success: true, unlocked: true };
+  });
 }());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
    out, the note), each ported from server.js 0505b4f4. */
