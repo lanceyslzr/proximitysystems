@@ -1078,8 +1078,8 @@
   db.payLocks = db.payLocks || [];
   function visitById(id) { return db.visits.filter(function (v) { return v.id === id && v.operator_id === OP; })[0]; }
   function lockFor(date) { return db.payLocks.filter(function (l) { return l.operator_id === OP && l.from_date <= date && l.to_date >= date; })[0]; }
-  // The generated column, as HQ describes it (hq.html saveVisitEdit, VE1c: "hours_worked is a generated column that wraps
-  // midnight"); the expression itself is UNVERIFIED (information_schema, Lance's SQL). Exact, not rounded, as 4.24 measured.
+  // The generated column, measured (Lance's SQL on information_schema, 2026-12-10): null when either time is null; when
+  // time_out >= time_in, (time_out - time_in) in hours; otherwise the same plus 24 hours. Exact, not rounded.
   function genHours(tin, tout) { var p = function (t) { var m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t || ''); return m ? +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0) : null; };
     var a = p(tin), b = p(tout); if (a == null || b == null) return null; var d = b - a; if (d < 0) d += 86400; return d / 3600; }
   R('PATCH', '/hq/visit/:id', function (q) {

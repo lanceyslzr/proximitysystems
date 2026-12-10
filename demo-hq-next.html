@@ -1078,8 +1078,8 @@
   db.payLocks = db.payLocks || [];
   function visitById(id) { return db.visits.filter(function (v) { return v.id === id && v.operator_id === OP; })[0]; }
   function lockFor(date) { return db.payLocks.filter(function (l) { return l.operator_id === OP && l.from_date <= date && l.to_date >= date; })[0]; }
-  // The generated column, as HQ describes it (hq.html saveVisitEdit, VE1c: "hours_worked is a generated column that wraps
-  // midnight"); the expression itself is UNVERIFIED (information_schema, Lance's SQL). Exact, not rounded, as 4.24 measured.
+  // The generated column, measured (Lance's SQL on information_schema, 2026-12-10): null when either time is null; when
+  // time_out >= time_in, (time_out - time_in) in hours; otherwise the same plus 24 hours. Exact, not rounded.
   function genHours(tin, tout) { var p = function (t) { var m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(t || ''); return m ? +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0) : null; };
     var a = p(tin), b = p(tout); if (a == null || b == null) return null; var d = b - a; if (d < 0) d += 86400; return d / 3600; }
   R('PATCH', '/hq/visit/:id', function (q) {
@@ -3080,6 +3080,53 @@ html:has(#sect-today.active),html:has(#sect-schedule.active),body:has(#sect-toda
 .nx-s-dayttl{margin:0;font-size:16px;line-height:24px;font-weight:600}
 .nx-s-pcol{display:flex;flex-direction:column;gap:8px;padding:8px 0;border-top:1px solid rgba(30,36,32,.08)}
 .nx-s-ph2{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;line-height:20px}
+/* Visits (Lance's pick B, "Check, then pay"). HQ's own Visits screen stays in the page, hidden until the full log
+   is opened; its sheets live outside the section and are untouched. */
+#sect-visits.active:not(.nx-v-logmode){height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding:0!important}
+#sect-visits:not(.nx-v-logmode) > :not(#nx-visits){display:none!important}
+#sect-visits.nx-v-logmode .nx-visits > :not(.nx-v-logbar){display:none!important}
+#sect-visits.nx-v-logmode .nx-visits{padding-bottom:0}
+.nx-visits{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px;color:#1e2420}
+.nx-visits h1{margin:0;font-size:28px;line-height:36px;font-weight:600;color:#1e2420}
+.nx-visits h2{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#1e2420}
+.nx-visits h3{margin:0;font-size:16px;line-height:24px;font-weight:600;color:#1e2420}
+.nx-visits p{margin:0}
+.nx-v-fail{padding:16px;border-radius:16px;background:#fbf1e2;color:#985c00}
+.nx-v-failed .nx-v-steps,.nx-v-failed .nx-v-cols{display:none}
+.nx-v-steps{display:flex;flex-wrap:wrap;gap:12px;margin:0;padding:0;list-style:none}
+.nx-v-step{flex:1 1 240px;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px;box-sizing:border-box;padding:16px;border:1px solid rgba(30,36,32,.12);border-radius:16px;background:#ffffff}
+.nx-v-step h2{font-size:16px;line-height:24px}
+.nx-v-n{font-size:13px;line-height:18px;font-weight:600;color:#2c5d6b}
+.nx-v-cur{border-color:#3d7a8a;box-shadow:inset 0 3px 0 #3d7a8a}
+.nx-v-done{background:#f2f0eb;border-color:transparent}
+.nx-v-cols{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.nx-v-main{flex:2 1 520px;min-width:0;display:flex;flex-direction:column;gap:24px}
+.nx-v-aside{flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:24px}
+.nx-v-sec{display:flex;flex-direction:column;gap:12px}
+.nx-v-sec[hidden]{display:none}
+.nx-v-list{display:flex;flex-direction:column;gap:16px}
+.nx-v-list[hidden]{display:none}
+.nx-v-day{display:flex;flex-direction:column;gap:8px}
+.nx-v-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;box-sizing:border-box;padding:16px;border:1px solid rgba(30,36,32,.12);border-radius:16px;background:#ffffff}
+.nx-v-row.nx-v-on{box-shadow:inset 3px 0 0 #387444}
+.nx-v-who{flex:1 1 260px;min-width:0;display:flex;flex-direction:column}
+.nx-v-who b{font-weight:600}
+.nx-v-who span{font-size:14px;line-height:20px}
+.nx-v-pills{display:flex;flex-wrap:wrap;gap:8px}
+.nx-v-h{flex:0 0 auto;min-width:48px;font-weight:600;text-align:right}
+.nx-v-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.nx-v-more2{align-self:flex-start}
+.nx-v-more2[hidden]{display:none}
+.nx-v-ps{display:flex;flex-direction:column;gap:4px}
+.nx-v-ps button{display:flex;align-items:center;gap:12px;min-height:56px;width:100%;box-sizing:border-box;padding:8px 12px;border:0;border-radius:12px;background:transparent;font:inherit;color:#1e2420;text-align:left;cursor:pointer}
+.nx-v-ps button:hover{background:#f2f0eb}
+.nx-v-ps button[aria-pressed="true"]{background:#e9f1f3}
+.nx-v-psn{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.nx-v-psn b{font-weight:600}
+.nx-v-open{align-self:flex-start}
+.nx-v-logbar[hidden]{display:none}
+html:has(#sect-visits.active:not(.nx-v-logmode)),body:has(#sect-visits.active:not(.nx-v-logmode)){background:#faf8f4!important}
+@media (max-width:599px){.nx-visits{padding:16px 16px 16px}.nx-visits h1{font-size:22px;line-height:28px}.nx-v-h{text-align:left}}
 </style>
 </head>
 <body>
@@ -3873,6 +3920,38 @@ html:has(#sect-today.active),html:has(#sect-schedule.active),body:has(#sect-toda
 
 <!-- VISITS -->
 <div class="section" id="sect-visits">
+
+<div class="nx nx-visits" id="nx-visits">
+<div class="nx-s-bar">
+<div class="nx-s-head"><h1>Visits</h1><p class="nx-muted" id="nx-v-sum"></p></div>
+<button type="button" class="nx-btn nx-btn-s" id="nx-v-morebtn" aria-haspopup="true" aria-expanded="false" aria-controls="nx-v-more">More</button>
+<button type="button" class="nx-btn nx-btn-p" id="nx-v-add">Add visit</button>
+</div>
+<div class="nx-s-more" id="nx-v-more" hidden role="menu" aria-label="More visit actions"></div>
+<p class="nx-v-fail" id="nx-v-fail" hidden></p>
+<ol class="nx-v-steps" aria-label="This month, step by step">
+<li class="nx-v-step" id="nx-v-st1"><span class="nx-v-n">Step 1 of 3</span><h2>Check the visits</h2><p class="nx-muted" id="nx-v-st1t"></p></li>
+<li class="nx-v-step" id="nx-v-st2"><span class="nx-v-n">Step 2 of 3</span><h2>Approve the timesheet</h2><p class="nx-muted" id="nx-v-st2t"></p><button type="button" class="nx-btn nx-btn-s" id="nx-v-ts">Open timesheet</button></li>
+<li class="nx-v-step" id="nx-v-st3"><span class="nx-v-n">Step 3 of 3</span><h2>Lock and export payroll</h2><p class="nx-muted" id="nx-v-st3t"></p><button type="button" class="nx-btn nx-btn-s" id="nx-v-csv">Export payroll</button></li>
+</ol>
+<div class="nx-v-cols">
+<div class="nx-v-main">
+<section class="nx-v-sec" id="nx-v-now" aria-labelledby="nx-v-nowh"><h2 id="nx-v-nowh">Happening now</h2><div class="nx-v-list" id="nx-v-nowlist"></div></section>
+<section class="nx-v-sec" aria-labelledby="nx-v-wh">
+<div class="nx-s-bar"><h2 class="nx-s-sp" id="nx-v-wh">To verify this week</h2><span class="nx-muted" id="nx-v-wsub"></span></div>
+<div class="nx-v-list" id="nx-v-week"></div>
+<button type="button" class="nx-btn nx-btn-t nx-v-more2" id="nx-v-earlier" aria-expanded="false" aria-controls="nx-v-earlist" hidden></button>
+<div class="nx-v-list" id="nx-v-earlist" hidden></div>
+</section>
+</div>
+<aside class="nx-v-aside">
+<section class="nx-card nx-v-sec" aria-labelledby="nx-v-ph"><h2 id="nx-v-ph">Hours by PSW this week</h2><div class="nx-v-ps" id="nx-v-ps" role="group" aria-label="Show one PSW"></div><p class="nx-lbl nx-muted" id="nx-v-psnote"></p></section>
+<section class="nx-card nx-v-sec" aria-labelledby="nx-v-lh"><h2 id="nx-v-lh">All visits</h2><p class="nx-muted">Every visit by date, with the date ranges, the PSW and client search, incidents and the CSV.</p><button type="button" class="nx-btn nx-btn-s nx-v-open" id="nx-v-log" aria-expanded="false">Open the full log</button></section>
+</aside>
+</div>
+<div class="nx-s-bar nx-v-logbar" id="nx-v-logbar" hidden><h2 class="nx-s-sp">All visits</h2><button type="button" class="nx-btn nx-btn-s" id="nx-v-back">Back to the checklist</button></div>
+</div>
+
   <div class="section-header">
     <span class="section-title">Visit Log</span>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -21740,6 +21819,186 @@ if ('serviceWorker' in navigator) {
     var po = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style'] };
     ['sched-needs-attn', 'vacant-count', 'vacant-list', 'shift-offers-hq-section', 'sched-templates-section'].forEach(function (id) { if ($(id)) mo.observe($(id), po); });
     setInterval(soon, 30000); render();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>
+<script id="nx-visits">
+/* HQ next, Visits (PLAN-HQ-REBUILD.md, Lance's pick "B. Check, then pay"). The month's job first: check the visits,
+   approve the timesheet, lock and export payroll; then the visits happening now, then this week's finished visits
+   still to verify, with hours by PSW beside them. HQ's own Visits screen stays in the page (hidden until "Open the
+   full log"), and every action here runs HQ's own function or clicks HQ's own button: verifyVisit, openVisitEditById,
+   openTimesheetApproval and its Preview, exportPayrollCSV, openAddVisit, openManualVisitSheet, openBulkVisitEdit,
+   setVisitView, toggleAttendance, runVisitFlags.
+   It reads the visits itself with HQ's hqLoad, from the earlier of the month's and the week's first day to today
+   (Toronto dates, tzTodayStr and tzWeekStartStr, with an end date, as HQ's Revenue does at 10905; HQ's own list asks
+   without one, FINDINGS P58, and its Today range is a day late after 7 p.m., P66). The month's timesheet counts and
+   lock come from HQ's own read, POST /hq/timesheet/preview, for the dates HQ's timesheet uses for This month.
+   Display rules, flagged in the plan: hours are manual_hours_override, else hours_worked, as HQ's totals and the
+   timesheet count them (HQ's card shows hours_worked alone, P57); a visit still in progress has no Verify (P62).
+   Text is set with textContent only. */
+(function () {
+  var TZ = 'America/Toronto', MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var DAYN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  var dow = function (iso) { return new Date(iso + 'T12:00:00Z').getUTCDay(); };
+  var md = function (iso) { var p = iso.split('-'); return MON[+p[1] - 1] + ' ' + (+p[2]); };
+  function clock(t) { var m = /^(\d{1,2}):(\d{2})/.exec(t || ''); if (!m) return t || ''; var h = +m[1] % 12 || 12; return h + ':' + m[2] + (+m[1] < 12 ? ' a.m.' : ' p.m.'); }
+  function hrs(n) { return (Math.round(n * 10) / 10) + ' h'; }
+  var hoursOf = function (v) { var x = parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0)); return isNaN(x) ? 0 : x; };
+  var finished = function (v) { return v.status === 'completed' || v.status === 'complete'; };
+  var state = { visits: null, ts: null, failed: null, psw: '', earlier: false, log: false, t: '', loading: false, again: false };
+
+  function dates() {
+    var t = tzTodayStr(), ms = t.slice(0, 8) + '01', ws = tzWeekStartStr(t, true);
+    var y = +t.slice(0, 4), m = +t.slice(5, 7), nx = (m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0')) + '-01';
+    return { t: t, ms: ms, me: tzAddDaysStr(nx, -1), ws: ws, from: ws < ms ? ws : ms, month: MONTH[m - 1] };
+  }
+  // One read of the visits and one of the month's timesheet; a second call while one runs asks for one more after it.
+  function load() {
+    if (state.loading) { state.again = true; return; }
+    state.loading = true; var d = dates();
+    var a = hqLoad(API + '/hq/visits?operator_id=' + encodeURIComponent(currentOp) + '&from_date=' + d.from + '&to_date=' + d.t + '&limit=2000');
+    var b = hqFetch(API + '/hq/timesheet/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operator_id: currentOp, from_date: d.ms, to_date: d.me }) })
+      .then(function (r) { return r.json().then(function (j) { return r.ok && j && j.success ? j : null; }); }).catch(function () { return null; });
+    Promise.all([a, b]).then(function (x) {
+      state.loading = false;
+      if (!x[0].ok) { state.failed = x[0]; state.visits = null; } else { state.failed = null; state.visits = (x[0].d.visits || []).filter(function (v) { return v.visit_date >= d.from && v.visit_date <= d.t; }); }
+      state.ts = x[1]; render();
+      if (state.again) { state.again = false; load(); }
+    });
+  }
+
+  function meta(v) {
+    var bits = [];
+    if (v.checkin_distance_m != null) {
+      var out = v.geofence_status === 'override' || v.geofence_status === 'fail';
+      bits.push('Checked in ' + Math.round(v.checkin_distance_m) + ' m from the home' + (out ? ', outside the check in area' : ''));
+    }
+    if (v.arrival_variance_min != null) { var a = Number(v.arrival_variance_min); bits.push(a === 0 ? 'on time' : Math.abs(a) + ' min ' + (a < 0 ? 'early' : 'late')); }
+    return bits.join(', ');
+  }
+  function flags(v) {
+    var f = [];
+    if (v.sub_8_min) f.push(['nx-p-warn', 'Under 8 min']);
+    if (v.entry_type === 'manual') f.push(['nx-p-warn', 'Entered by hand']);
+    if (v.visit_stage === 'not_home') f.push(['nx-p-warn', 'Client not home']);
+    if (v.incident_reported && !v.incident_resolved) f.push(['nx-p-warn', 'Incident']);
+    if (v.hq_edited) f.push(['nx-p-next', 'Times edited']);
+    return f;
+  }
+  function row(v, live) {
+    var r = el('div', 'nx-v-row' + (live ? ' nx-v-on' : ''));
+    var who = el('div', 'nx-v-who');
+    who.appendChild(el('b', null, (v.psw_name || 'No PSW') + ' with ' + (v.client_name || 'no client')));
+    who.appendChild(el('span', 'nx-muted', live ? 'Since ' + clock(v.time_in) : clock(v.time_in) + (v.time_out ? ' to ' + clock(v.time_out) : '')));
+    var m = meta(v); if (m) who.appendChild(el('span', 'nx-muted', m.charAt(0).toUpperCase() + m.slice(1)));
+    r.appendChild(who);
+    var pills = el('div', 'nx-v-pills');
+    if (live) pills.appendChild(el('span', 'nx-pill nx-p-on', 'In progress'));
+    else pills.appendChild(el('span', 'nx-pill ' + (v.verified ? 'nx-p-done' : 'nx-p-warn'), v.verified ? 'Verified' : 'Not verified'));
+    flags(v).forEach(function (f) { pills.appendChild(el('span', 'nx-pill ' + f[0], f[1])); });
+    r.appendChild(pills);
+    if (!live) { r.appendChild(el('span', 'nx-v-h', hrs(hoursOf(v))));
+      var acts = el('div', 'nx-v-acts');
+      if (!v.verified) { var vb = el('button', 'nx-btn nx-btn-s', 'Verify'); vb.type = 'button'; vb.setAttribute('aria-label', 'Verify ' + (v.psw_name || '') + ' with ' + (v.client_name || '') + ', ' + md(v.visit_date));
+        vb.addEventListener('click', function () { vb.disabled = true; Promise.resolve(verifyVisit(v.id)).then(load, load); }); acts.appendChild(vb); }
+      var eb = el('button', 'nx-btn nx-btn-t', 'Edit times'); eb.type = 'button'; eb.setAttribute('aria-label', 'Edit times for ' + (v.psw_name || '') + ' with ' + (v.client_name || '') + ', ' + md(v.visit_date));
+      eb.addEventListener('click', function () { (window._visitMap = window._visitMap || {})[v.id] = v; openVisitEditById(v.id); }); acts.appendChild(eb);
+      r.appendChild(acts); }
+    return r;
+  }
+  function byDay(box, list, t) {
+    box.textContent = ''; var days = [];
+    list.forEach(function (v) { if (days.indexOf(v.visit_date) < 0) days.push(v.visit_date); });
+    days.forEach(function (d) { var g = el('div', 'nx-v-day'); g.appendChild(el('h3', null, (d === t ? 'Today, ' : '') + DAYN[dow(d)] + ', ' + md(d)));
+      list.filter(function (v) { return v.visit_date === d; }).forEach(function (v) { g.appendChild(row(v, false)); }); box.appendChild(g); });
+  }
+  var newest = function (a, b) { return a.visit_date !== b.visit_date ? (a.visit_date < b.visit_date ? 1 : -1) : String(b.time_in || '').localeCompare(String(a.time_in || '')); };
+
+  function render() {
+    var root = $('nx-visits'); if (!root) return; var sect = $('sect-visits'), d = dates();
+    sect.classList.toggle('nx-v-logmode', state.log);
+    $('nx-v-logbar').hidden = !state.log; $('nx-v-log').setAttribute('aria-expanded', String(state.log));
+    var fail = $('nx-v-fail');
+    if (state.failed) { var ended = state.failed.status === 401 || state.failed.status === 403; fail.hidden = false;
+      fail.textContent = ended ? 'Your HQ session has ended, so the visits cannot be shown. Sign in again.' : 'Could not load the visits. Nothing is shown rather than a number that may be wrong.'; }
+    else fail.hidden = true;
+    root.classList.toggle('nx-v-failed', !!state.failed);
+    if (!state.visits) { $('nx-v-sum').textContent = state.failed ? '' : 'Loading the visits.'; return; }
+    var vs = state.visits.slice().sort(newest), t = d.t;
+    var mon = vs.filter(function (v) { return v.visit_date >= d.ms; }), monFin = mon.filter(finished), monWait = monFin.filter(function (v) { return !v.verified; });
+    var now = vs.filter(function (v) { return v.visit_date === t && v.status === 'in_progress'; });
+    $('nx-v-sum').textContent = d.month + ' so far: ' + mon.length + ' visit' + (mon.length === 1 ? '' : 's') + (now.length ? ', ' + now.length + ' in progress' : '') + ', ' + monFin.length + ' finished, ' +
+      (monFin.length - monWait.length ? (monFin.length - monWait.length) + ' verified.' : 'none verified yet.');
+    // The three steps.
+    var ts = state.ts, locked = !!(ts && ts.already_locked), li = ts && ts.lock_info;
+    $('nx-v-st1t').textContent = monWait.length ? monWait.length + ' finished visit' + (monWait.length === 1 ? ' is' : 's are') + ' waiting. Verify each one, or fix its times first.'
+      : monFin.length ? 'Every finished visit this month is verified.' : 'No finished visits this month yet.';
+    $('nx-v-st2t').textContent = !ts ? 'The timesheet could not be read just now.' : locked ? d.month + ' is locked, so nothing more can be approved.'
+      : ts.total_visits ? ts.total_visits + ' waiting: ' + ts.auto_approvable.length + ' clean, ' + ts.needs_review.length + ' to look at.' : 'Nothing waiting to approve.';
+    $('nx-v-st3t').textContent = (locked ? d.month + ' is locked' + (li && li.locked_by ? ' by ' + li.locked_by : '') + (li && li.locked_at ? ' on ' + md(new Date(li.locked_at).toLocaleDateString('en-CA', { timeZone: TZ })) : '') + '. '
+      : d.month + ' is open. Lock it in the timesheet once every visit is approved. ') + 'The payroll file covers the current pay period, which may not be the month.';
+    var cur = monWait.length ? 1 : (ts && ts.total_visits && !locked) ? 2 : !locked && monFin.length ? 3 : 0;
+    [1, 2, 3].forEach(function (n) { var s = $('nx-v-st' + n); s.classList.toggle('nx-v-cur', n === cur); s.classList.toggle('nx-v-done', cur === 0 ? monFin.length > 0 && locked : n < cur);
+      var lab = s.querySelector('.nx-v-n'); lab.textContent = 'Step ' + n + ' of 3' + (n === cur ? ', now' : cur === 0 && locked || n < cur ? ', done' : '');
+      if (n === cur) s.setAttribute('aria-current', 'step'); else s.removeAttribute('aria-current'); });
+    // Happening now.
+    $('nx-v-now').hidden = !now.length; var nl = $('nx-v-nowlist'); nl.textContent = ''; now.forEach(function (v) { nl.appendChild(row(v, true)); });
+    // This week to verify, then the month's earlier ones.
+    var pf = function (v) { return !state.psw || v.psw_name === state.psw; };
+    var wk = vs.filter(function (v) { return v.visit_date >= d.ws && finished(v) && !v.verified && pf(v); });
+    var early = vs.filter(function (v) { return v.visit_date >= d.ms && v.visit_date < d.ws && finished(v) && !v.verified && pf(v); });
+    $('nx-v-wsub').textContent = wk.length ? wk.length + ' visit' + (wk.length === 1 ? '' : 's') + ', ' + hrs(wk.reduce(function (s, v) { return s + hoursOf(v); }, 0)) + (state.psw ? ', ' + state.psw : '') : '';
+    byDay($('nx-v-week'), wk, t);
+    if (!wk.length) $('nx-v-week').appendChild(el('p', 'nx-muted', (state.psw ? state.psw + ' has no' : 'No') + ' finished visits this week waiting to be verified.'));
+    var eb = $('nx-v-earlier'), el2 = $('nx-v-earlist');
+    eb.hidden = !early.length; eb.textContent = (state.earlier ? 'Hide' : 'Show') + ' the ' + early.length + ' from earlier in ' + d.month; eb.setAttribute('aria-expanded', String(state.earlier && !!early.length));
+    el2.hidden = !(state.earlier && early.length); if (!el2.hidden) byDay(el2, early, t); else el2.textContent = '';
+    // Hours by PSW this week: every visit of the week, as HQ's breakdown counts them.
+    var wv = vs.filter(function (v) { return v.visit_date >= d.ws; }), per = {};
+    wv.forEach(function (v) { var n = v.psw_name || 'Unknown'; per[n] = per[n] || { h: 0, n: 0 }; per[n].h += hoursOf(v); per[n].n++; });
+    var ps = $('nx-v-ps'); ps.textContent = '';
+    Object.keys(per).sort(function (a, b) { return per[b].h - per[a].h; }).forEach(function (n) {
+      var b = el('button'); b.type = 'button'; b.setAttribute('aria-pressed', String(state.psw === n));
+      var ini = n.split(' ').map(function (w) { return w[0] || ''; }).join('').toUpperCase().slice(0, 2);
+      b.appendChild(el('span', 'nx-s-av', ini)).setAttribute('aria-hidden', 'true');
+      var mid = el('span', 'nx-v-psn'); mid.appendChild(el('b', null, n)); mid.appendChild(el('span', 'nx-lbl nx-muted', per[n].n + ' visit' + (per[n].n === 1 ? '' : 's'))); b.appendChild(mid);
+      b.appendChild(el('b', null, hrs(per[n].h)));
+      b.addEventListener('click', function () { state.psw = state.psw === n ? '' : n; render(); }); ps.appendChild(b); });
+    $('nx-v-psnote').textContent = !Object.keys(per).length ? 'No visits this week yet.' : state.psw ? 'Showing ' + state.psw + '’s visits. Tap again to show everyone.' : 'Tap a PSW to show only their visits.';
+  }
+
+  function start() {
+    var root = $('nx-visits'); if (!root) return; var sect = $('sect-visits'), hdr = sect.querySelector('.section-header');
+    var hq = function (on) { return hdr.querySelector('[onclick="' + on + '"]'); };
+    var showLog = function (on) { state.log = on; render(); window.scrollTo(0, 0); };
+    $('nx-v-add').addEventListener('click', function () { hq('openAddVisit()').click(); });
+    $('nx-v-ts').addEventListener('click', function () { hq('openTimesheetApproval()').click(); var p = $('ts-preview-btn'); if (p) p.click(); });
+    $('nx-v-csv').addEventListener('click', function () { hq('exportPayrollCSV()').click(); });
+    $('nx-v-log').addEventListener('click', function () { showLog(true); });
+    $('nx-v-back').addEventListener('click', function () { showLog(false); $('nx-v-log').focus(); });
+    $('nx-v-earlier').addEventListener('click', function () { state.earlier = !state.earlier; render(); });
+    // More: HQ's own header buttons. Those whose answer HQ draws in its own panels open the full log first.
+    var more = $('nx-v-more'), mb = $('nx-v-morebtn');
+    [['Timesheet', 'openTimesheetApproval()', false], ['Manual visit', null, false], ['Bulk edit', "openBulkVisitEdit('')", false], ['Payroll CSV', 'exportPayrollCSV()', false],
+     ['Incidents', "setVisitView('incidents')", true], ['Live now', 'toggleAttendance()', true], ['Flag visits', 'runVisitFlags()', true]].forEach(function (x) {
+      var o = x[1] ? hq(x[1]) : sect.querySelector('[onclick="openManualVisitSheet()"]'); if (!o) return;
+      var b = el('button', null, x[0]); b.type = 'button'; b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', function () { close(); if (x[2]) showLog(true); o.click(); }); more.appendChild(b); });
+    function close() { more.hidden = true; mb.setAttribute('aria-expanded', 'false'); }
+    mb.addEventListener('click', function (ev) { ev.stopPropagation(); more.hidden = !more.hidden; mb.setAttribute('aria-expanded', String(!more.hidden)); });
+    document.addEventListener('click', function (ev) { if (!more.hidden && !more.contains(ev.target)) close(); });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !more.hidden) { close(); mb.focus(); } });
+    // Read again whenever HQ redraws its own list (after Verify, Edit times, the timesheet, a manual or added visit) and
+    // when Visits opens; every minute while it is open.
+    var q = null, soon = function () { clearTimeout(q); q = setTimeout(function () { if (sect.classList.contains('active')) load(); }, 300); };
+    new MutationObserver(soon).observe($('visits-list'), { childList: true });
+    new MutationObserver(function () { if (sect.classList.contains('active')) soon(); }).observe(sect, { attributes: true, attributeFilter: ['class'] });
+    setInterval(function () { if (sect.classList.contains('active') && !document.hidden) load(); }, 60000);
+    render(); if (sect.classList.contains('active')) load();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
