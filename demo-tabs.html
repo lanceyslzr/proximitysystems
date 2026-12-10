@@ -59,9 +59,13 @@
           resolve({ status: 500, text: JSON.stringify({ success: false, error: 'Demo engine error' }), entry: JSON.stringify(entry) }); };
         // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
         // has a status field of its own (PATCH /hq/booking/:id/status answers status: 'on_hold'). A route that works over time
-        // (drawing a PDF, section 3b-1b) answers a Promise of the same.
-        var done = function (out) { var wrapped = !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
-          entry.status = wrapped ? out.status : 200;
+        // (drawing a PDF, section 3b-1b) answers a Promise of the same. A route that answers a file the way the server does
+        // (res.send of CSV text, Visits section 3) answers { status: <number>, file: { text, type } }: the text goes out as it is,
+        // with that Content-Type, and is never wrapped in JSON.
+        var done = function (out) { var file = !!out && typeof out.status === 'number' && !!out.file && typeof out.file.text === 'string';
+          var wrapped = !file && !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
+          entry.status = file || wrapped ? out.status : 200;
+          if (file) return resolve({ status: entry.status, text: out.file.text, type: out.file.type || 'text/plain', entry: JSON.stringify(entry) });
           resolve({ status: entry.status, text: JSON.stringify(wrapped ? out.json : out), entry: JSON.stringify(entry) }); };
         try {
           var out = hit.fn({ params: params, query: query, body: body || {}, method: method, headers: headers || {} });
@@ -89,7 +93,7 @@
     return Promise.resolve(PX.server.handle(method, u.href, JSON.parse(JSON.stringify(headers)), bodyText)).then(function (r) {
       if (PX.remote) { var entry = JSON.parse(r.entry); entry.frame = true; log.push(entry); }   // framed: this page keeps its own record too (standalone, the server's record is this page's)
       if (r.unreachable) throw new TypeError('Failed to fetch');
-      return new Response(r.text, { status: r.status, headers: { 'Content-Type': 'application/json' } });
+      return new Response(r.text, { status: r.status, headers: { 'Content-Type': r.type || 'application/json' } });
     });
   };
   // NAVIGATIONS TO THE SERVER. A link or a new window is not a fetch, and no Content Security Policy rule covers it, so
@@ -107,7 +111,7 @@
       PX.navs = (PX.navs || 0) + 1;
       var d = null; try { d = JSON.parse(r.text); } catch (x) { }
       var target = (r.status === 302 && d && typeof d.location === 'string') ? d.location
-        : URL.createObjectURL(new Blob([r.text || ''], { type: 'application/json' }));
+        : URL.createObjectURL(new Blob([r.text || ''], { type: r.type || 'application/json' }));
       if (w && !w.closed) w.location.href = target; else realOpen(target, '_blank');
       return target;
     });
@@ -1173,6 +1177,51 @@
     var b = q.body; if (!b.from_date || !b.to_date) return err(400, { error: 'from_date and to_date required' });
     db.payLocks = db.payLocks.filter(function (l) { return !(l.operator_id === OP && l.from_date === b.from_date && l.to_date === b.to_date); });
     return { success: true, unlocked: true };
+  });
+
+  // SECTION 6, PAYROLL CSV (Visits section 3a). GET /hq/payroll-csv as server.js 0505b4f4 answers it (19563): with no
+  // dates (HQ sends none, B139) the period is payPeriodFor of today, today taken as the UTC date (19604, FINDINGS P67),
+  // and this demo has no recorded pay_periods rows, so it is the computed last Friday schedule, PX.periodFor; complete
+  // and completed visits in the period, by PSW name then date; hours are computeVisitHours(...).payable (989) with the
+  // visit's own agreement; the rate is the PSW's psw_rate, else operator_config's default, else 19 (the demo has no
+  // operator_config row); a 404 when there are none. The server sends the file name in Content-Disposition, but it is not
+  // in Access-Control-Expose-Headers, so HQ in the browser cannot read it and names the file payroll_<date>.csv (hq.html
+  // 14236); this answer leaves that header out so the demo names the file the same way.
+  function computeVisitHours(visit, agreement) {
+    var v = visit || {}, a = agreement || {};
+    var base = parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0)) || 0;
+    if (a.id && v.agreement_id !== a.id) return { worked: base, billable: base, payable: base };
+    var num = function (x) { var n = (x === null || x === undefined || x === '') ? NaN : parseFloat(x); return isNaN(n) ? null : n; };
+    var daysOff = Array.isArray(a.days_off) ? a.days_off : (typeof a.days_off === 'string' ? JSON.parse(a.days_off || '[]') : []);
+    if (v.visit_date && daysOff.indexOf(v.visit_date) !== -1) return { worked: 0, billable: 0, payable: 0 };
+    var w = num(a.worked_hours_per_day), b = num(a.billable_hours_per_day), p = num(a.payable_hours_per_day);
+    if (w === null && b === null && p === null) return { worked: base, billable: base, payable: base };
+    return { worked: w !== null ? w : base, billable: b !== null ? b : (w !== null ? w : base), payable: p !== null ? p : (w !== null ? w : base) };
+  }
+  R('GET', '/hq/payroll-csv', function (q) {
+    var x = q.query, period = null, utcToday = new Date().toISOString().slice(0, 10);
+    if (!x.from_date && !x.to_date && !x.period_start && !x.period_end) { var pp = PX.periodFor(utcToday); period = { periodStart: pp.start, periodEnd: pp.end }; }
+    var end = x.to_date || x.period_end || (period ? period.periodEnd : utcToday), start = x.from_date || x.period_start || (period ? period.periodStart : utcToday);
+    var vs = db.visits.filter(function (v) { return v.operator_id === OP && (v.status === 'complete' || v.status === 'completed') && v.visit_date >= start && v.visit_date <= end
+        && (!x.psw_name || v.psw_name === x.psw_name) && (x.verified_only !== 'true' || v.verified === true); })
+      .map(function (v, i) { return { v: v, i: i }; })
+      .sort(function (a, b) { var n = String(a.v.psw_name).localeCompare(String(b.v.psw_name)); return n || (a.v.visit_date < b.v.visit_date ? -1 : a.v.visit_date > b.v.visit_date ? 1 : a.i - b.i); })
+      .map(function (o) { return o.v; });
+    if (!vs.length) return err(404, { error: 'No completed visits in this period' });
+    var defaultRate = 19, rateMap = {};
+    db.psws.forEach(function (p) { rateMap[p.full_name] = parseFloat(p.psw_rate) || defaultRate; });
+    var agMap = {}; (db.agreements || []).forEach(function (a) { agMap[a.id] = a; });
+    var rows = [['PSW Name', 'Visit Date', 'Client', 'Time In', 'Time Out', 'Hours', 'Rate ($/hr)', 'Amount ($)', 'Verified']], totals = {}, order = [];
+    vs.forEach(function (v) {
+      var hrs = parseFloat(computeVisitHours(v, v.agreement_id ? (agMap[v.agreement_id] || null) : null).payable) || 0;
+      var rate = rateMap[v.psw_name] || defaultRate, amt = (hrs * rate).toFixed(2);
+      rows.push([v.psw_name, v.visit_date, v.client_name, v.time_in || '', v.time_out || '', hrs.toFixed(2), rate.toFixed(2), amt, v.verified ? 'Yes' : 'No']);
+      if (!totals[v.psw_name]) { totals[v.psw_name] = { hours: 0, amount: 0, rate: rate }; order.push(v.psw_name); }
+      totals[v.psw_name].hours += hrs; totals[v.psw_name].amount += parseFloat(amt); });
+    rows.push(['', '', '', '', '', '', '', '', '']); rows.push(['SUMMARY', '', '', '', '', '', '', '', '']); rows.push(['PSW Name', 'Total Hours', 'Rate ($/hr)', 'Total Pay ($)', '', '', '', '', '']);
+    order.forEach(function (n) { var t = totals[n]; rows.push([n, t.hours.toFixed(2), t.rate.toFixed(2), t.amount.toFixed(2), '', '', '', '', '']); });
+    var csv = rows.map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
+    return { status: 200, file: { text: csv, type: 'text/csv' } };
   });
 }());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check

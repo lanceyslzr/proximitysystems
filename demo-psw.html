@@ -51,9 +51,13 @@
           resolve({ status: 500, text: JSON.stringify({ success: false, error: 'Demo engine error' }), entry: JSON.stringify(entry) }); };
         // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
         // has a status field of its own (PATCH /hq/booking/:id/status answers status: 'on_hold'). A route that works over time
-        // (drawing a PDF, section 3b-1b) answers a Promise of the same.
-        var done = function (out) { var wrapped = !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
-          entry.status = wrapped ? out.status : 200;
+        // (drawing a PDF, section 3b-1b) answers a Promise of the same. A route that answers a file the way the server does
+        // (res.send of CSV text, Visits section 3) answers { status: <number>, file: { text, type } }: the text goes out as it is,
+        // with that Content-Type, and is never wrapped in JSON.
+        var done = function (out) { var file = !!out && typeof out.status === 'number' && !!out.file && typeof out.file.text === 'string';
+          var wrapped = !file && !!out && typeof out.status === 'number' && Object.prototype.hasOwnProperty.call(out, 'json');
+          entry.status = file || wrapped ? out.status : 200;
+          if (file) return resolve({ status: entry.status, text: out.file.text, type: out.file.type || 'text/plain', entry: JSON.stringify(entry) });
           resolve({ status: entry.status, text: JSON.stringify(wrapped ? out.json : out), entry: JSON.stringify(entry) }); };
         try {
           var out = hit.fn({ params: params, query: query, body: body || {}, method: method, headers: headers || {} });
@@ -81,7 +85,7 @@
     return Promise.resolve(PX.server.handle(method, u.href, JSON.parse(JSON.stringify(headers)), bodyText)).then(function (r) {
       if (PX.remote) { var entry = JSON.parse(r.entry); entry.frame = true; log.push(entry); }   // framed: this page keeps its own record too (standalone, the server's record is this page's)
       if (r.unreachable) throw new TypeError('Failed to fetch');
-      return new Response(r.text, { status: r.status, headers: { 'Content-Type': 'application/json' } });
+      return new Response(r.text, { status: r.status, headers: { 'Content-Type': r.type || 'application/json' } });
     });
   };
   // NAVIGATIONS TO THE SERVER. A link or a new window is not a fetch, and no Content Security Policy rule covers it, so
@@ -99,7 +103,7 @@
       PX.navs = (PX.navs || 0) + 1;
       var d = null; try { d = JSON.parse(r.text); } catch (x) { }
       var target = (r.status === 302 && d && typeof d.location === 'string') ? d.location
-        : URL.createObjectURL(new Blob([r.text || ''], { type: 'application/json' }));
+        : URL.createObjectURL(new Blob([r.text || ''], { type: r.type || 'application/json' }));
       if (w && !w.closed) w.location.href = target; else realOpen(target, '_blank');
       return target;
     });
