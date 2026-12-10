@@ -413,7 +413,10 @@ var vl=all('#visit li'),vi=0;function tick(){if(vi<vl.length){vl[vi++].classList
 /* reveal */
 var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('vis');io.unobserve(e.target);
  if(e.target.classList.contains('stat')){var c=e.target.querySelector('.count');if(c){var to=+c.getAttribute('data-to'),t0=null;(function f(t){t0=t0||t;var p=Math.min(1,(t-t0)/1400);c.textContent=Math.round(to*(1-Math.pow(1-p,3)));if(p<1)requestAnimationFrame(f)})(performance.now())}}}})},{threshold:.15});
-all('.rv,.rl,.rr,.wipe,#tl').forEach(function(e){io.observe(e)});
+all('.rv,.rl,.rr,#tl').forEach(function(e){io.observe(e)});
+/* .wipe starts fully clipped, which Chrome reports as never intersecting, so watch the unclipped parent */
+var wio=new IntersectionObserver(function(es){es.forEach(function(x){if(!x.isIntersecting)return;all('.wipe').forEach(function(w){if(w.parentNode===x.target)w.classList.add('vis')});wio.unobserve(x.target)})},{rootMargin:'0px 0px -8% 0px'});
+all('.wipe').forEach(function(w){var p=w.parentNode;if(!p.__wo){p.__wo=1;wio.observe(p)}});
 /* care finder */
 var NAMES={personal:"Personal Care",companionship:"Companionship",housekeeping:"Light Housekeeping",respite:"Respite Care"},IM={personal:"https://images.unsplash.com/photo-1762955911235-adeb8838dcf1?auto=format&fit=crop&w=200&q=80",companionship:"https://images.unsplash.com/photo-1791318554884-5024e654fa8e?auto=format&fit=crop&w=200&q=80",housekeeping:"https://images.unsplash.com/photo-1758874960125-0b82f1aa54f9?auto=format&fit=crop&w=200&q=80",respite:"https://images.unsplash.com/photo-1761055923163-517bc7a55c84?auto=format&fit=crop&w=200&q=80"};
 var ORDER=["personal","companionship","housekeeping","respite"];
