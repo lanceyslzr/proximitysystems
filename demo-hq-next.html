@@ -571,9 +571,12 @@
         period_start: pc.start, period_end: pc.end, period_hours: Math.round(cH * 100) / 100,
         prev_period: { label: lab(pp), period_start: pp.start, period_end: pp.end, client_total: Math.round(pB * 100) / 100, psw_total: Math.round(pC * 100) / 100, hours: Math.round(pH * 100) / 100, pay_date: pp.end } } };
   });
+  // GET /hq/visits as server.js 0505b4f4 answers it: every visit of the agency in the dates, no status left out (a
+  // scheduled On my way stub included, which HQ's card offers to clear). The demo used to leave out status scheduled,
+  // which the server never does (found building the full log, Visits section 4).
   R('GET', '/hq/visits', function (q) {
     var lim = Math.min(parseInt(q.query.limit, 10) || 500, 2000);
-    var vs = db.visits.filter(function (v) { return (!q.query.from_date || v.visit_date >= q.query.from_date) && (!q.query.to_date || v.visit_date <= q.query.to_date) && (!q.query.psw_name || v.psw_name === q.query.psw_name) && v.status !== 'scheduled'; })
+    var vs = db.visits.filter(function (v) { return (!q.query.from_date || v.visit_date >= q.query.from_date) && (!q.query.to_date || v.visit_date <= q.query.to_date) && (!q.query.psw_name || v.psw_name === q.query.psw_name); })
       .sort(function (a, b) { return a.visit_date < b.visit_date ? 1 : a.visit_date > b.visit_date ? -1 : 0; });
     var all = vs.length; vs = vs.slice(0, lim).map(function (v) { return copy(v); });   // the server sends tasks_completed as stored (text)
     var t = today(), tv = vs.filter(function (v) { return v.visit_date === t; }), mv = vs.filter(function (v) { return (v.visit_date || '').indexOf(t.slice(0, 7)) === 0; });
@@ -3307,6 +3310,26 @@ html:has(#sect-today.active),html:has(#sect-schedule.active),body:has(#sect-toda
 .nx-v-logbar[hidden]{display:none}
 html:has(#sect-visits.active:not(.nx-v-logmode)),body:has(#sect-visits.active:not(.nx-v-logmode)){background:#faf8f4!important}
 @media (max-width:599px){.nx-visits{padding:16px 16px 16px}.nx-visits h1{font-size:22px;line-height:28px}.nx-v-h{text-align:left}}
+/* Visits, the full log (Lance's pick "A. Opens in place"). */
+#sect-visits.nx-v-logview .nx-v-steps,#sect-visits.nx-v-logview .nx-v-cols,#sect-visits.nx-v-logview #nx-v-add,#sect-visits.nx-v-logview > #nx-visits > .nx-v-fail{display:none!important}
+.nx-v-logv{display:flex;flex-direction:column;gap:16px;max-width:880px}
+.nx-v-logv[hidden],.nx-v-cust[hidden]{display:none}
+.nx-v-inp{min-height:44px;box-sizing:border-box;padding:0 12px;border:1px solid rgba(30,36,32,.24);border-radius:12px;background:#ffffff;font:inherit;font-size:16px;color:#1e2420}
+.nx-v-q{flex:1 1 240px;min-width:0}
+.nx-v-lab{display:flex;align-items:center;gap:8px;color:#2c5d6b}
+.nx-v-tot{color:#2c5d6b}
+.nx-v-lrow{display:flex;flex-direction:column;box-sizing:border-box;border:1px solid rgba(30,36,32,.12);border-radius:16px;background:#ffffff}
+.nx-v-lrow.nx-v-on{box-shadow:inset 3px 0 0 #387444}
+.nx-v-lhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;width:100%;min-height:56px;box-sizing:border-box;padding:16px;border:0;border-radius:16px;background:transparent;font:inherit;color:#1e2420;text-align:left;cursor:pointer}
+.nx-v-lhead:focus-visible{outline:2px solid #3d7a8a;outline-offset:2px}
+.nx-v-lhead .nx-v-who{flex:1 1 240px}
+.nx-v-chev{flex:0 0 auto;color:#2c5d6b;font-weight:600}
+.nx-v-lbody{display:flex;flex-direction:column;gap:16px;padding:16px;border-top:1px solid rgba(30,36,32,.08)}
+.nx-v-dl{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:8px 16px;margin:0}
+.nx-v-dl dt{color:#2c5d6b;font-size:14px;line-height:20px;padding-top:2px}
+.nx-v-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
+@media (max-width:599px){.nx-v-dl{grid-template-columns:1fr;gap:4px}.nx-v-dl dd{margin-bottom:8px}}
+.nx-v-rng{flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -4103,7 +4126,8 @@ html:has(#sect-visits.active:not(.nx-v-logmode)),body:has(#sect-visits.active:no
 
 <div class="nx nx-visits" id="nx-visits">
 <div class="nx-s-bar">
-<div class="nx-s-head"><h1>Visits</h1><p class="nx-muted" id="nx-v-sum"></p></div>
+<div class="nx-s-head"><h1 id="nx-v-h1">Visits</h1><p class="nx-muted" id="nx-v-sum"></p></div>
+<button type="button" class="nx-btn nx-btn-s" id="nx-v-back2" hidden>Back to the checklist</button>
 <button type="button" class="nx-btn nx-btn-s" id="nx-v-morebtn" aria-haspopup="true" aria-expanded="false" aria-controls="nx-v-more">More</button>
 <button type="button" class="nx-btn nx-btn-p" id="nx-v-add">Add visit</button>
 </div>
@@ -4129,6 +4153,13 @@ html:has(#sect-visits.active:not(.nx-v-logmode)),body:has(#sect-visits.active:no
 <section class="nx-card nx-v-sec" aria-labelledby="nx-v-lh"><h2 id="nx-v-lh">All visits</h2><p class="nx-muted">Every visit by date, with the date ranges, the PSW and client search, incidents and the CSV.</p><button type="button" class="nx-btn nx-btn-s nx-v-open" id="nx-v-log" aria-expanded="false">Open the full log</button></section>
 </aside>
 </div>
+<section class="nx-v-logv" id="nx-v-logv" hidden aria-label="All visits">
+<div class="nx-s-bar"><div class="nx-seg nx-v-rng" id="nx-v-rng" role="group" aria-label="Dates"></div></div>
+<div class="nx-s-bar nx-v-cust" id="nx-v-cust" hidden><label class="nx-v-lab">From <input class="nx-v-inp" type="date" id="nx-v-from"></label><label class="nx-v-lab">To <input class="nx-v-inp" type="date" id="nx-v-to"></label></div>
+<div class="nx-s-bar"><select class="nx-v-inp" id="nx-v-pswsel" aria-label="PSW"></select><input class="nx-v-inp nx-v-q" type="search" id="nx-v-q" placeholder="Search a PSW or client" aria-label="Search visits"></div>
+<p class="nx-v-tot" id="nx-v-tot"></p>
+<div class="nx-v-list" id="nx-v-loglist"></div>
+</section>
 <div class="nx-s-bar nx-v-logbar" id="nx-v-logbar" hidden><h2 class="nx-s-sp">All visits</h2><button type="button" class="nx-btn nx-btn-s" id="nx-v-back">Back to the checklist</button></div>
 </div>
 
@@ -22006,8 +22037,10 @@ if ('serviceWorker' in navigator) {
 <script id="nx-visits">
 /* HQ next, Visits (PLAN-HQ-REBUILD.md, Lance's pick "B. Check, then pay"). The month's job first: check the visits,
    approve the timesheet, lock and export payroll; then the visits happening now, then this week's finished visits
-   still to verify, with hours by PSW beside them. HQ's own Visits screen stays in the page (hidden until "Open the
-   full log"), and every action here runs HQ's own function or clicks HQ's own button: verifyVisit, openVisitEditById,
+   still to verify, with hours by PSW beside them. "Open the full log" shows every visit by date (Lance's pick "A. Opens
+   in place"). HQ's own Visits screen stays in the page, hidden, shown only for Incidents, Live now, Flag visits and
+   its old list; every action here runs HQ's own function or clicks HQ's own button (also openStageClear and
+   openNotHomeResolve in the log): verifyVisit, openVisitEditById,
    openTimesheetApproval and its Preview, exportPayrollCSV, openAddVisit, openManualVisitSheet, openBulkVisitEdit,
    setVisitView, toggleAttendance, runVisitFlags.
    It reads the visits itself with HQ's hqLoad, from the earlier of the month's and the week's first day to today
@@ -22029,7 +22062,10 @@ if ('serviceWorker' in navigator) {
   function hrs(n) { return (Math.round(n * 10) / 10) + ' h'; }
   var hoursOf = function (v) { var x = parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0)); return isNaN(x) ? 0 : x; };
   var finished = function (v) { return v.status === 'completed' || v.status === 'complete'; };
-  var state = { visits: null, ts: null, failed: null, psw: '', earlier: false, log: false, t: '', loading: false, again: false };
+  // log: false is the checklist, 'log' the full log (Lance's pick "A. Opens in place"), 'hq' HQ's own screen (Incidents,
+  // Live now, Flag visits and the old list draw there).
+  var state = { visits: null, ts: null, failed: null, psw: '', earlier: false, log: false, t: '', loading: false, again: false,
+    lg: { range: 'week', from: '', to: '', psw: '', q: '', visits: null, failed: null, open: {}, loading: false, again: false } };
 
   function dates() {
     var t = tzTodayStr(), ms = t.slice(0, 8) + '01', ws = tzWeekStartStr(t, true);
@@ -22098,10 +22134,100 @@ if ('serviceWorker' in navigator) {
   }
   var newest = function (a, b) { return a.visit_date !== b.visit_date ? (a.visit_date < b.visit_date ? 1 : -1) : String(b.time_in || '').localeCompare(String(a.time_in || '')); };
 
+  // THE FULL LOG. HQ's six ranges, worked out in Toronto dates (HQ's own are UTC after 7 p.m., P66), read with an end
+  // date and room for every visit (HQ's list asks for 500 from the start with no end, P58). The PSW filter and search
+  // work on what was read. A visit opens in place with what HQ's own card shows for it, and HQ's own buttons.
+  var RANGES = [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['lastmonth', 'Last month'], ['year', 'This year'], ['custom', 'Custom']];
+  function span() {
+    var g = state.lg, t = tzTodayStr(), y = +t.slice(0, 4), m = +t.slice(5, 7), pad = function (n) { return String(n).padStart(2, '0'); };
+    if (g.range === 'today') return [t, t];
+    if (g.range === 'week') return [tzWeekStartStr(t, true), t];
+    if (g.range === 'month') return [t.slice(0, 8) + '01', t];
+    if (g.range === 'lastmonth') { var py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1; return [py + '-' + pad(pm) + '-01', tzAddDaysStr(t.slice(0, 8) + '01', -1)]; }
+    if (g.range === 'year') return [y + '-01-01', t];
+    return g.from && g.to ? [g.from, g.to] : null;
+  }
+  function logLoad() {
+    var g = state.lg, sp = span(); if (!sp) { g.visits = []; g.failed = null; logRender(); return; }
+    if (g.loading) { g.again = true; return; } g.loading = true;
+    hqLoad(API + '/hq/visits?operator_id=' + encodeURIComponent(currentOp) + '&from_date=' + sp[0] + '&to_date=' + sp[1] + '&limit=2000').then(function (x) {
+      g.loading = false;
+      if (!x.ok) { g.failed = x; g.visits = null; } else { g.failed = null; g.visits = (x.d.visits || []).filter(function (v) { return v.visit_date >= sp[0] && v.visit_date <= sp[1]; }); }
+      logRender(); if (g.again) { g.again = false; logLoad(); } });
+  }
+  function tasksOf(v) { var t = v.tasks_completed; if (Array.isArray(t)) return t.join(', ');
+    if (typeof t === 'string' && t) { try { var a = JSON.parse(t); if (Array.isArray(a)) return a.join(', '); } catch (e) { } return t; } return ''; }
+  function stateOf(v) {
+    if (v.status === 'in_progress') return ['nx-p-on', 'In progress'];
+    if (v.visit_stage === 'en_route') return ['nx-p-next', 'On my way'];
+    if (v.visit_stage === 'running_late') return ['nx-p-warn', 'Running late'];
+    if (v.visit_stage === 'not_home') return ['nx-p-warn', v.not_home_resolved ? 'Not home, resolved' : 'Client not home'];
+    if (finished(v)) return v.verified ? ['nx-p-done', 'Verified'] : ['nx-p-warn', 'Not verified'];
+    return ['nx-p-next', 'Scheduled']; }
+  function record(v) {
+    var dl = el('dl', 'nx-v-dl'), add = function (k, x) { if (x == null || x === '') return; dl.appendChild(el('dt', null, k)); dl.appendChild(el('dd', null, String(x))); };
+    var out = function (s) { return s === 'override' || s === 'fail'; };
+    if (v.checkin_distance_m != null) { var a = v.arrival_variance_min == null ? '' : Number(v.arrival_variance_min) === 0 ? ', on time' : ', ' + Math.abs(Number(v.arrival_variance_min)) + ' min ' + (Number(v.arrival_variance_min) < 0 ? 'early' : 'late');
+      add('Checked in', Math.round(v.checkin_distance_m) + ' m from the home' + (out(v.geofence_status) ? ', outside the check in area' + (v.geofence_override_reason ? ': ' + v.geofence_override_reason : '') : '') + a); }
+    if (v.checkout_distance_m != null) add('Checked out', Math.round(v.checkout_distance_m) + ' m from the home' + (out(v.checkout_geofence_status) ? ', outside the check in area' + (v.checkout_override_reason ? ': ' + v.checkout_override_reason : '') : ''));
+    if (v.agreed_time) add('Agreed time', clock(v.agreed_time) + (v.agreed_with ? ', with ' + v.agreed_with : '') + (v.agreed_note ? '. ' + v.agreed_note : ''));
+    add('Tasks', tasksOf(v)); add('Client mood', v.client_mood); add('Care summary', v.visit_summary); add('PSW notes', v.psw_observations); add('Office note', v.hq_notes);
+    if (v.hq_edited) add('Times edited', (v.original_time_in || v.original_time_out ? 'From ' + clock(v.original_time_in || v.time_in) + ' to ' + clock(v.original_time_out || v.time_out) + ', ' : '') + 'by ' + (v.hq_edited_by || 'HQ') + (v.manual_hours_override != null ? ', hours set to ' + hrs(Number(v.manual_hours_override)) : ''));
+    if (v.entry_type === 'manual') add('Entered by hand', v.manual_entry_reason || 'Yes');
+    if (v.visit_stage === 'not_home') add('Client not home', (v.not_home_note || 'Reported by the PSW') + (v.not_home_resolved ? '. Resolved' + (v.not_home_resolution ? ': ' + v.not_home_resolution.replace(/_/g, ' ') : '') : ''));
+    if (v.incident_reported) add('Incident', (v.incident_notes || 'Reported') + (v.incident_resolved ? '. Resolved' : '. Open'));
+    if (v.satisfaction_rating) add('Family rating', v.satisfaction_rating + ' out of 5' + (v.satisfaction_comment ? ': ' + v.satisfaction_comment : ''));
+    var ph = Array.isArray(v.task_photos) ? v.task_photos.length : 0; if (ph) add('Photos', ph + ' in HQ\u2019s old list');
+    if (v.voice_note_url) add('Voice note', 'In HQ\u2019s old list');
+    if (v.verified) add('Verified', 'By ' + (v.verified_by || 'HQ') + (v.verified_at ? ' on ' + md(new Date(v.verified_at).toLocaleDateString('en-CA', { timeZone: TZ })) : ''));
+    return dl; }
+  function logRow(v) {
+    var open = !!state.lg.open[v.id], live = v.status === 'in_progress', wrap = el('div', 'nx-v-lrow' + (live ? ' nx-v-on' : ''));
+    var head = el('button', 'nx-v-lhead'); head.type = 'button'; head.setAttribute('aria-expanded', String(open)); head.setAttribute('aria-controls', 'nx-v-rec-' + v.id);
+    var who = el('span', 'nx-v-who'); who.appendChild(el('b', null, (v.psw_name || 'No PSW') + ' with ' + (v.client_name || 'no client')));
+    who.appendChild(el('span', 'nx-muted', live ? 'Since ' + clock(v.time_in) : v.time_in ? clock(v.time_in) + (v.time_out ? ' to ' + clock(v.time_out) : '') : 'No check in')); head.appendChild(who);
+    var s = stateOf(v), pills = el('span', 'nx-v-pills'); pills.appendChild(el('span', 'nx-pill ' + s[0], s[1])); flags(v).forEach(function (f) { if (f[1] !== s[1] && !(v.visit_stage === 'not_home' && f[1] === 'Client not home')) pills.appendChild(el('span', 'nx-pill ' + f[0], f[1])); }); head.appendChild(pills);
+    head.appendChild(el('span', 'nx-v-h', live || (v.hours_worked == null && v.manual_hours_override == null) ? '' : hrs(hoursOf(v))));
+    head.appendChild(el('span', 'nx-v-chev', open ? 'Close' : 'Open'));
+    head.addEventListener('click', function () { state.lg.open[v.id] = !open; logRender(); var h = document.querySelector('[aria-controls="nx-v-rec-' + v.id + '"]'); if (h) h.focus(); });
+    wrap.appendChild(head);
+    if (open) { var body = el('div', 'nx-v-lbody'); body.id = 'nx-v-rec-' + v.id; body.appendChild(record(v));
+      var acts = el('div', 'nx-v-acts'), btn = function (cls, text, fn) { var b = el('button', 'nx-btn ' + cls, text); b.type = 'button'; b.addEventListener('click', fn); acts.appendChild(b); return b; };
+      if (finished(v) && !v.verified) { var vb = btn('nx-btn-s', 'Verify', function () { vb.disabled = true; Promise.resolve(verifyVisit(v.id)).then(function () { load(); }, function () { load(); }); }); }
+      btn('nx-btn-t', 'Edit times', function () { (window._visitMap = window._visitMap || {})[v.id] = v; openVisitEditById(v.id); });
+      if ((v.visit_stage === 'en_route' || v.visit_stage === 'running_late') && !v.time_in) btn('nx-btn-t', 'Clear stage', function () { openStageClear(v.id, v.client_name || '', v.psw_name || '', v.visit_stage); });
+      if (v.visit_stage === 'not_home' && !v.not_home_resolved) btn('nx-btn-t', 'Resolve not home', function () { openNotHomeResolve(v.id, v.client_name || '', v.psw_name || '', v.not_home_at ? clock(new Date(v.not_home_at).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })) : ''); });
+      body.appendChild(acts); wrap.appendChild(body); }
+    return wrap; }
+  function logRender() {
+    var g = state.lg, box = $('nx-v-loglist'), t = tzTodayStr(); if (!box) return;
+    [].forEach.call($('nx-v-rng').children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-r') === g.range)); });
+    $('nx-v-cust').hidden = g.range !== 'custom';
+    box.textContent = '';
+    if (g.range === 'custom' && !span()) { $('nx-v-tot').textContent = ''; box.appendChild(el('p', 'nx-muted', 'Choose both dates to see the visits between them.')); return; }
+    if (g.failed) { var ended = g.failed.status === 401 || g.failed.status === 403; $('nx-v-tot').textContent = '';
+      box.appendChild(el('p', 'nx-v-fail', ended ? 'Your HQ session has ended, so the visits cannot be shown. Sign in again.' : 'Could not load the visits. Nothing is shown rather than a number that may be wrong.')); return; }
+    if (!g.visits) { $('nx-v-tot').textContent = 'Loading the visits.'; return; }
+    var names = {}; ((typeof D !== 'undefined' && D.psws) || []).forEach(function (p) { if ((p.status || 'active') === 'active' && (p.full_name || p.name)) names[p.full_name || p.name] = 1; });
+    g.visits.forEach(function (v) { if (v.psw_name) names[v.psw_name] = 1; });
+    var sel = $('nx-v-pswsel'), keep = g.psw; sel.textContent = ''; var o0 = el('option', null, 'All PSWs'); o0.value = ''; sel.appendChild(o0);
+    Object.keys(names).sort().forEach(function (n) { var o = el('option', null, n); o.value = n; sel.appendChild(o); }); sel.value = keep;
+    var q = g.q.trim().toLowerCase();
+    var vs = g.visits.filter(function (v) { return (!g.psw || v.psw_name === g.psw) && (!q || String(v.psw_name || '').toLowerCase().indexOf(q) >= 0 || String(v.client_name || '').toLowerCase().indexOf(q) >= 0); }).sort(newest);
+    var who = {}; vs.forEach(function (v) { if (v.psw_name) who[v.psw_name] = 1; }); var np = Object.keys(who).length;
+    $('nx-v-tot').textContent = vs.length + ' visit' + (vs.length === 1 ? '' : 's') + ', ' + hrs(vs.reduce(function (s, v) { return s + hoursOf(v); }, 0)) + ', ' + np + ' PSW' + (np === 1 ? '' : 's') + '.';
+    if (!vs.length) { box.appendChild(el('p', 'nx-muted', 'No visits match.')); return; }
+    var days = []; vs.forEach(function (v) { if (days.indexOf(v.visit_date) < 0) days.push(v.visit_date); });
+    days.forEach(function (d) { var sec = el('div', 'nx-v-day'); sec.appendChild(el('h3', null, (d === t ? 'Today, ' : '') + DAYN[dow(d)] + ', ' + md(d) + (d.slice(0, 4) !== t.slice(0, 4) ? ', ' + d.slice(0, 4) : '')));
+      vs.filter(function (v) { return v.visit_date === d; }).forEach(function (v) { sec.appendChild(logRow(v)); }); box.appendChild(sec); });
+  }
+
   function render() {
     var root = $('nx-visits'); if (!root) return; var sect = $('sect-visits'), d = dates();
-    sect.classList.toggle('nx-v-logmode', state.log);
-    $('nx-v-logbar').hidden = !state.log; $('nx-v-log').setAttribute('aria-expanded', String(state.log));
+    sect.classList.toggle('nx-v-logmode', state.log === 'hq'); sect.classList.toggle('nx-v-logview', state.log === 'log');
+    $('nx-v-logbar').hidden = state.log !== 'hq'; $('nx-v-logv').hidden = state.log !== 'log'; $('nx-v-back2').hidden = state.log !== 'log';
+    $('nx-v-log').setAttribute('aria-expanded', String(state.log === 'log')); $('nx-v-h1').textContent = state.log === 'log' ? 'All visits' : 'Visits';
+    if (state.log === 'log') { $('nx-v-sum').textContent = 'Every visit by date.'; return; }
     var fail = $('nx-v-fail');
     if (state.failed) { var ended = state.failed.status === 401 || state.failed.status === 403; fail.hidden = false;
       fail.textContent = ended ? 'Your HQ session has ended, so the visits cannot be shown. Sign in again.' : 'Could not load the visits. Nothing is shown rather than a number that may be wrong.'; }
@@ -22154,30 +22280,36 @@ if ('serviceWorker' in navigator) {
   function start() {
     var root = $('nx-visits'); if (!root) return; var sect = $('sect-visits'), hdr = sect.querySelector('.section-header');
     var hq = function (on) { return hdr.querySelector('[onclick="' + on + '"]'); };
-    var showLog = function (on) { state.log = on; render(); window.scrollTo(0, 0); };
+    var showLog = function (on) { state.log = on; render(); if (on === 'log') logLoad(); window.scrollTo(0, 0); };
+    RANGES.forEach(function (r) { var b = el('button', null, r[1]); b.type = 'button'; b.setAttribute('data-r', r[0]);
+      b.addEventListener('click', function () { state.lg.range = r[0]; state.lg.open = {}; logRender(); if (r[0] !== 'custom' || span()) logLoad(); }); $('nx-v-rng').appendChild(b); });
+    ['nx-v-from', 'nx-v-to'].forEach(function (id) { $(id).addEventListener('change', function () { state.lg.from = $('nx-v-from').value; state.lg.to = $('nx-v-to').value; logLoad(); }); });
+    $('nx-v-pswsel').addEventListener('change', function () { state.lg.psw = this.value; logRender(); });
+    $('nx-v-q').addEventListener('input', function () { state.lg.q = this.value; logRender(); });
+    $('nx-v-back2').addEventListener('click', function () { showLog(false); $('nx-v-log').focus(); });
     $('nx-v-add').addEventListener('click', function () { hq('openAddVisit()').click(); });
     $('nx-v-ts').addEventListener('click', function () { hq('openTimesheetApproval()').click(); var p = $('ts-preview-btn'); if (p) p.click(); });
     $('nx-v-csv').addEventListener('click', function () { hq('exportPayrollCSV()').click(); });
-    $('nx-v-log').addEventListener('click', function () { showLog(true); });
+    $('nx-v-log').addEventListener('click', function () { showLog('log'); });
     $('nx-v-back').addEventListener('click', function () { showLog(false); $('nx-v-log').focus(); });
     $('nx-v-earlier').addEventListener('click', function () { state.earlier = !state.earlier; render(); });
     // More: HQ's own header buttons. Those whose answer HQ draws in its own panels open the full log first.
     var more = $('nx-v-more'), mb = $('nx-v-morebtn');
     [['Timesheet', 'openTimesheetApproval()', false], ['Manual visit', null, false], ['Bulk edit', "openBulkVisitEdit('')", false], ['Payroll CSV', 'exportPayrollCSV()', false],
-     ['Incidents', "setVisitView('incidents')", true], ['Live now', 'toggleAttendance()', true], ['Flag visits', 'runVisitFlags()', true]].forEach(function (x) {
+     ['Incidents', "setVisitView('incidents')", true], ['Live now', 'toggleAttendance()', true], ['Flag visits', 'runVisitFlags()', true], ['HQ\u2019s old list', "setVisitView('log')", true]].forEach(function (x) {
       var o = x[1] ? hq(x[1]) : sect.querySelector('[onclick="openManualVisitSheet()"]'); if (!o) return;
       var b = el('button', null, x[0]); b.type = 'button'; b.setAttribute('role', 'menuitem');
-      b.addEventListener('click', function () { close(); if (x[2]) showLog(true); o.click(); }); more.appendChild(b); });
+      b.addEventListener('click', function () { close(); if (x[2]) showLog('hq'); o.click(); }); more.appendChild(b); });
     function close() { more.hidden = true; mb.setAttribute('aria-expanded', 'false'); }
     mb.addEventListener('click', function (ev) { ev.stopPropagation(); more.hidden = !more.hidden; mb.setAttribute('aria-expanded', String(!more.hidden)); });
     document.addEventListener('click', function (ev) { if (!more.hidden && !more.contains(ev.target)) close(); });
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !more.hidden) { close(); mb.focus(); } });
     // Read again whenever HQ redraws its own list (after Verify, Edit times, the timesheet, a manual or added visit) and
     // when Visits opens; every minute while it is open.
-    var q = null, soon = function () { clearTimeout(q); q = setTimeout(function () { if (sect.classList.contains('active')) load(); }, 300); };
+    var q = null, soon = function () { clearTimeout(q); q = setTimeout(function () { if (sect.classList.contains('active')) { load(); if (state.log === 'log') logLoad(); } }, 300); };
     new MutationObserver(soon).observe($('visits-list'), { childList: true });
     new MutationObserver(function () { if (sect.classList.contains('active')) soon(); }).observe(sect, { attributes: true, attributeFilter: ['class'] });
-    setInterval(function () { if (sect.classList.contains('active') && !document.hidden) load(); }, 60000);
+    setInterval(function () { if (sect.classList.contains('active') && !document.hidden) { load(); if (state.log === 'log') logLoad(); } }, 60000);
     render(); if (sect.classList.contains('active')) load();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

@@ -583,9 +583,12 @@
         period_start: pc.start, period_end: pc.end, period_hours: Math.round(cH * 100) / 100,
         prev_period: { label: lab(pp), period_start: pp.start, period_end: pp.end, client_total: Math.round(pB * 100) / 100, psw_total: Math.round(pC * 100) / 100, hours: Math.round(pH * 100) / 100, pay_date: pp.end } } };
   });
+  // GET /hq/visits as server.js 0505b4f4 answers it: every visit of the agency in the dates, no status left out (a
+  // scheduled On my way stub included, which HQ's card offers to clear). The demo used to leave out status scheduled,
+  // which the server never does (found building the full log, Visits section 4).
   R('GET', '/hq/visits', function (q) {
     var lim = Math.min(parseInt(q.query.limit, 10) || 500, 2000);
-    var vs = db.visits.filter(function (v) { return (!q.query.from_date || v.visit_date >= q.query.from_date) && (!q.query.to_date || v.visit_date <= q.query.to_date) && (!q.query.psw_name || v.psw_name === q.query.psw_name) && v.status !== 'scheduled'; })
+    var vs = db.visits.filter(function (v) { return (!q.query.from_date || v.visit_date >= q.query.from_date) && (!q.query.to_date || v.visit_date <= q.query.to_date) && (!q.query.psw_name || v.psw_name === q.query.psw_name); })
       .sort(function (a, b) { return a.visit_date < b.visit_date ? 1 : a.visit_date > b.visit_date ? -1 : 0; });
     var all = vs.length; vs = vs.slice(0, lim).map(function (v) { return copy(v); });   // the server sends tasks_completed as stored (text)
     var t = today(), tv = vs.filter(function (v) { return v.visit_date === t; }), mv = vs.filter(function (v) { return (v.visit_date || '').indexOf(t.slice(0, 7)) === 0; });
