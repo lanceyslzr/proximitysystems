@@ -3462,6 +3462,47 @@ html:has(#sect-visits.active:not(.nx-v-logmode)),body:has(#sect-visits.active:no
 .nx-v-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
 @media (max-width:599px){.nx-v-dl{grid-template-columns:1fr;gap:4px}.nx-v-dl dd{margin-bottom:8px}}
 .nx-v-rng{flex-wrap:wrap}
+/* Clients (section 2a, Lance's pick "A. Client's own page"). HQ's own list stays in the section, hidden. */
+#sect-clients.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding:0!important}
+#sect-clients > :not(#nx-clients){display:none!important}
+html:has(#sect-clients.active),body:has(#sect-clients.active){background:#faf8f4!important}
+.nx-clients{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px;color:#1e2420}
+.nx-clients h1{margin:0;font-size:28px;line-height:36px;font-weight:600;color:#1e2420}
+.nx-clients h2{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#1e2420}
+.nx-clients p{margin:0}
+#nx-c-name:focus,.nx-c-hd h2:focus{outline:none!important;box-shadow:none!important}
+.nx-clients #nx-c-listv,.nx-clients #nx-c-pagev{display:flex;flex-direction:column;gap:24px}
+.nx-clients [hidden]{display:none!important}
+.nx-c-tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.nx-c-inp{flex:1 1 280px;min-height:44px;box-sizing:border-box;padding:0 12px;border:1px solid rgba(30,36,32,.24);border-radius:12px;font:inherit;font-size:16px;color:#1e2420;background:#ffffff}
+.nx-c-list{display:flex;flex-direction:column;gap:8px;max-width:880px}
+.nx-c-row{display:flex;align-items:center;gap:12px;min-height:64px;box-sizing:border-box;padding:12px 16px;border:1px solid rgba(30,36,32,.12);border-radius:16px;background:#ffffff;width:100%;font:inherit;color:#1e2420;text-align:left;cursor:pointer}
+.nx-c-row:hover{border-color:#3d7a8a}
+.nx-c-av{flex:0 0 40px;height:40px;font-size:14px;line-height:20px}
+.nx-c-w{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}.nx-c-w b{font-weight:600}.nx-c-w span{font-size:14px;line-height:20px;color:#2c5d6b}
+.nx-c-pills{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.nx-c-who{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+.nx-c-who .nx-c-av{flex:0 0 56px;height:56px;font-size:18px;line-height:24px}
+.nx-c-n{flex:1 1 240px;min-width:0;display:flex;flex-direction:column;gap:4px}.nx-c-n h1{margin:0;outline:none}
+.nx-c-acts{gap:8px}
+.nx-c-menuw{position:relative;display:inline-flex}
+.nx-c-menuw .nx-s-more{position:absolute;top:100%;left:0;margin-top:8px;z-index:30}
+.nx-c-pg{display:flex;gap:24px;align-items:flex-start}
+.nx-c-idx{flex:0 0 200px;position:sticky;top:24px;display:flex;flex-direction:column;gap:4px}
+.nx-c-idx a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:10px;color:#2c5d6b;text-decoration:none}
+.nx-c-idx a:hover{background:#e9f1f3;color:#1e2420}
+.nx-c-body{flex:1 1 auto;min-width:0;max-width:880px;display:flex;flex-direction:column;gap:24px}
+.nx-c-sec{display:flex;flex-direction:column;gap:16px;box-sizing:border-box;padding:24px;border:1px solid rgba(30,36,32,.12);border-radius:16px;background:#ffffff;scroll-margin-top:24px}
+.nx-c-hd{display:flex;align-items:center;gap:12px}.nx-c-hd h2{flex:1 1 auto;margin:0;outline:none}
+.nx-c-sec h3{margin:0;font-size:16px;line-height:24px;font-weight:600}
+.nx-c-pre{white-space:pre-line}
+.nx-c-gap{margin:0;padding:12px 16px;border-radius:12px;background:#fbf1e2;color:#985c00;font-size:14px;line-height:20px}
+.nx-c-ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px}
+.nx-c-ul li{display:flex;flex-direction:column;gap:4px}
+.nx-c-nk{font-size:14px;line-height:20px;color:#2c5d6b}
+.nx-c-vis{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 0;border-top:1px solid rgba(30,36,32,.08)}
+.nx-c-vis .nx-c-h{min-width:40px;text-align:right}
+@media (max-width:599px){.nx-clients{padding:16px}.nx-clients h1{font-size:22px;line-height:28px}.nx-c-pg{flex-direction:column}.nx-c-idx{display:none}.nx-c-sec{padding:16px}.nx-c-row{flex-wrap:wrap;column-gap:8px}.nx-c-row .nx-c-w{flex:1 1 0}.nx-c-row .nx-c-pills{flex:1 0 100%;box-sizing:border-box;padding-left:48px;justify-content:flex-start}.nx-c-who .nx-c-av{flex-basis:48px;height:48px}.nx-c-vis .nx-c-h{text-align:left}}
 </style>
 </head>
 <body>
@@ -3979,6 +4020,39 @@ html:has(#sect-visits.active:not(.nx-v-logmode)),body:has(#sect-visits.active:no
 
 <!-- CLIENTS -->
 <div class="section" id="sect-clients">
+
+<div class="nx nx-clients" id="nx-clients">
+<div id="nx-c-listv">
+<div class="nx-s-bar">
+<div class="nx-s-head"><h1>Clients</h1><p class="nx-muted" id="nx-c-sum"></p></div>
+<button type="button" class="nx-btn nx-btn-p" id="nx-c-add">Add a client</button>
+</div>
+<div class="nx-c-tools">
+<input class="nx-c-inp" type="search" id="nx-c-q" placeholder="Search clients" aria-label="Search clients" autocomplete="off">
+<div class="nx-seg" role="group" aria-label="Show"><button type="button" id="nx-c-cur" aria-pressed="true">Receiving care</button><button type="button" id="nx-c-end" aria-pressed="false">Ended</button></div>
+</div>
+<p class="nx-v-fail" id="nx-c-arfail" hidden>Overdue amounts did not load. HQ tries again within a minute.</p>
+<div class="nx-c-list" id="nx-c-list" aria-live="polite"></div>
+</div>
+<div id="nx-c-pagev" hidden>
+<div class="nx-s-bar"><button type="button" class="nx-btn nx-btn-t" id="nx-c-back">Clients</button></div>
+<div class="nx-c-who">
+<span class="nx-s-av nx-c-av" id="nx-c-ini" aria-hidden="true"></span>
+<div class="nx-c-n"><h1 id="nx-c-name" tabindex="-1"></h1><p class="nx-muted" id="nx-c-sub"></p></div>
+<div class="nx-c-pills" id="nx-c-pills"></div>
+</div>
+<div class="nx-s-bar nx-c-acts">
+<button type="button" class="nx-btn nx-btn-p" id="nx-c-shift">Add a shift</button>
+<span class="nx-c-menuw"><button type="button" class="nx-btn nx-btn-s" id="nx-c-moneybtn" aria-haspopup="true" aria-expanded="false" aria-controls="nx-c-money">Money</button><span class="nx-s-more" id="nx-c-money" role="menu" aria-label="Money" hidden></span></span>
+<span class="nx-c-menuw"><button type="button" class="nx-btn nx-btn-s" id="nx-c-morebtn" aria-haspopup="true" aria-expanded="false" aria-controls="nx-c-more">More</button><span class="nx-s-more" id="nx-c-more" role="menu" aria-label="More for this client" hidden></span></span>
+</div>
+<div class="nx-c-pg">
+<nav class="nx-c-idx" id="nx-c-idx" aria-label="On this page"></nav>
+<div class="nx-c-body" id="nx-c-body"></div>
+</div>
+</div>
+</div>
+
   <div class="section-header">
     <span class="section-title">Active Clients</span>
     <div class="sect-action" onclick="showSect('onboard')">+ Onboard</div>
@@ -22443,6 +22517,235 @@ if ('serviceWorker' in navigator) {
     new MutationObserver(function () { if (sect.classList.contains('active')) soon(); }).observe(sect, { attributes: true, attributeFilter: ['class'] });
     setInterval(function () { if (sect.classList.contains('active') && !document.hidden) { load(); if (state.log === 'log') logLoad(); } }, 60000);
     render(); if (sect.classList.contains('active')) load();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>
+<script id="nx-clients">
+/* HQ next, Clients (PLAN-HQ-REBUILD.md, Lance's pick "A. Client's own page"). Section 2a: the list, then the
+   client's own page, every part HQ's client sheet holds, read only; each part's Edit opens HQ's own sheet on the tab
+   that edits it (section 2b replaces those with saves in place). Every action runs HQ's own function, with the
+   arguments HQ's own buttons give it: openClientSchedule, openInvoicePicker, openRemindSheet, openClientSendPayment,
+   openClientStatement, openHoursPanel, triggerOnboardClient, paccSendClient, openClientDetail and _cpTab; Add a client
+   clicks HQ's own + Onboard.
+   It reads what HQ reads: D.clients and D.visits (GET /hq/overview, the visits HQ loads), HQ's own overdue list
+   (window._arData, which renderClients fills), and per client GET /hq/care-plan/:slug, GET /hq/family-contacts/:slug,
+   GET /hq/client/:slug/notes and GET /hq/file-notes, each as HQ's sheet asks. The live state is HQ's own
+   visitLiveState and liveStateLabel over today's visits, as renderClients does.
+   Display rules, flagged in the plan: the list keeps the server's order (newest first); discharged and deceased sit
+   under Ended (HQ's "Active Clients" mixes them in, P82); a rate that is not set says so (HQ shows $22 and $19, P83);
+   the sixteen fields HQ never receives are named, not shown blank (P79); hours one place, as Visits.
+   Text is set with textContent only. */
+(function () {
+  var TZ = 'America/Toronto', MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var DAYN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  var nameOf = function (c) { return ((c.first_name || '') + ' ' + (c.last_name || '')).trim(); };
+  var initials = function (n) { return n.split(' ').map(function (w) { return w[0] || ''; }).join('').toUpperCase().slice(0, 2); };
+  var longDate = function (iso) { var p = String(iso || '').slice(0, 10).split('-'); if (p.length < 3) return ''; return MON[+p[1] - 1] + ' ' + (+p[2]) + ', ' + p[0]; };
+  var shortDay = function (iso) { var d = new Date(iso + 'T12:00:00Z'); return DAYN[d.getUTCDay()].slice(0, 3) + ', ' + MON[d.getUTCMonth()].slice(0, 3) + ' ' + d.getUTCDate(); };
+  var dayName = function (iso) { var d = new Date(iso + 'T12:00:00Z'); return DAYN[d.getUTCDay()] + ', ' + MON[d.getUTCMonth()] + ' ' + d.getUTCDate(); };
+  function clock(t) { var m = /^(\d{1,2}):(\d{2})/.exec(t || ''); if (!m) return t || ''; var h = +m[1] % 12 || 12; return h + ':' + m[2] + (+m[1] < 12 ? ' a.m.' : ' p.m.'); }
+  var hoursOf = function (v) { var x = parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0)); return isNaN(x) ? 0 : x; };
+  var hrs = function (n) { return (Math.round(n * 10) / 10) + ' h'; };
+  var money = function (n) { return '$' + Number(n).toFixed(2); };
+  var STATUS = { active: 'Active', on_hold: 'On hold', away: 'Away', vacation: 'Vacation', hospital: 'Hospital', hospitalized: 'Hospital', inactive: 'Inactive', discharged: 'Discharged', deceased: 'Deceased', paused: 'Paused', on_leave: 'On leave' };
+  var ENDED = { discharged: 1, deceased: 1 };
+  var state = { open: null, q: '', ended: false, per: {} };
+
+  function clients() { return (typeof D !== 'undefined' && D && D.clients) || []; }
+  function visitsOf(c) { var n = nameOf(c); return ((typeof D !== 'undefined' && D && D.visits) || []).filter(function (v) { return (v.client_name || '').trim() === n; })
+    .sort(function (a, b) { return (b.visit_date || '').localeCompare(a.visit_date || '') || (b.time_in || '').localeCompare(a.time_in || ''); }); }
+  // HQ's own rule (renderClients): today's visit with the highest live state.
+  function liveOf(c) {
+    var t = tzTodayStr(), rank = { checkedin: 0, nothome: 1, runninglate: 2, enroute: 3, off: 4 }, best = null;
+    visitsOf(c).forEach(function (v) { if (v.visit_date === t && (!best || rank[visitLiveState(v)] < rank[visitLiveState(best)])) best = v; });
+    var s = visitLiveState(best); return s === 'off' ? null : { s: s, v: best, label: liveStateLabel(s, best) };
+  }
+  function overdueOf(c) { var n = nameOf(c); return (window._arData || []).filter(function (i) { return i.client_name === n && i.overdue; })[0] || null; }
+  function pill(text, kind) { return el('span', 'nx-pill nx-p-' + kind, text); }
+  function statusPill(c) { var s = c.status || 'active'; return pill(STATUS[s] || s, s === 'active' ? 'done' : ENDED[s] ? 'done' : 'warn'); }
+
+  // ── The list ──
+  function renderList() {
+    var all = clients(), cur = all.filter(function (c) { return !ENDED[c.status]; }), end = all.filter(function (c) { return ENDED[c.status]; });
+    var now = cur.filter(function (c) { var l = liveOf(c); return l && l.s === 'checkedin'; }).length;
+    $('nx-c-sum').textContent = cur.length + (cur.length === 1 ? ' client' : ' clients') + ' receiving care' + (now ? '. ' + now + (now === 1 ? ' visit' : ' visits') + ' going on now.' : '.');
+    $('nx-c-cur').setAttribute('aria-pressed', String(!state.ended)); $('nx-c-end').setAttribute('aria-pressed', String(state.ended));
+    $('nx-c-end').textContent = 'Ended' + (end.length ? ' (' + end.length + ')' : '');
+    $('nx-c-arfail').hidden = !window._arFailed;
+    var q = state.q.trim().toLowerCase(), rows = (state.ended ? end : cur).filter(function (c) { return !q || nameOf(c).toLowerCase().indexOf(q) >= 0 || (c.assigned_psw || '').toLowerCase().indexOf(q) >= 0; });
+    var list = $('nx-c-list'); list.textContent = '';
+    if (!rows.length) { list.appendChild(el('p', 'nx-muted', q ? 'No clients match.' : state.ended ? 'No ended clients.' : 'No clients receiving care yet. Add a client to start.')); return; }
+    rows.forEach(function (c) {
+      var n = nameOf(c), l = liveOf(c), last = visitsOf(c).filter(function (v) { return v.time_out; })[0];
+      var b = el('button', 'nx-c-row'); b.type = 'button'; b.setAttribute('data-id', c.id);
+      b.appendChild(el('span', 'nx-s-av nx-c-av', initials(n))).setAttribute('aria-hidden', 'true');
+      var w = el('span', 'nx-c-w'); w.appendChild(el('b', null, n));
+      var psw = c.assigned_psw || 'No PSW';
+      w.appendChild(el('span', null, l && l.s === 'checkedin' ? 'With ' + (l.v.psw_name || psw) + ' now' : psw + '. ' + (last ? 'Last visit ' + shortDay(last.visit_date) + (last.client_mood ? ', mood ' + last.client_mood.toLowerCase() : '') : 'No visits yet')));
+      b.appendChild(w);
+      var ps = el('span', 'nx-c-pills');
+      ps.appendChild(l ? pill(l.label, l.s === 'checkedin' ? 'on' : l.s === 'nothome' ? 'alert' : 'next') : statusPill(c));
+      if (!c.consent_given) ps.appendChild(pill('Consent needed', 'warn'));
+      var od = overdueOf(c); if (od) ps.appendChild(pill('Overdue ' + money(_arOwed(od)), 'alert'));
+      if (c.requires_two_psw) ps.appendChild(pill('2 PSWs', 'next'));
+      b.appendChild(ps);
+      b.addEventListener('click', function () { openPage(c.id); });
+      list.appendChild(b);
+    });
+  }
+
+  // ── The client's page ──
+  var PARTS = [['care', 'Care plan'], ['health', 'Health'], ['people', 'People'], ['status', 'Status'], ['papers', 'Papers'], ['money', 'Money'], ['notes', 'Notes'], ['visits', 'Visits']];
+  function openPage(id) {
+    state.open = id; state.per[id] = state.per[id] || {}; render(); window.scrollTo(0, 0); $('nx-c-name').focus(); loadPer(id);
+  }
+  function getJ(url) { return hqLoad(url).then(function (r) { return r.ok ? r.d : { failed: true }; }); }
+  function loadPer(id) {
+    var c = clients().filter(function (x) { return x.id === id; })[0]; if (!c || !c.portal_slug) return;
+    var s = encodeURIComponent(c.portal_slug), op = encodeURIComponent(currentOp), n = nameOf(c), p = state.per[id];
+    Promise.all([getJ(API + '/hq/care-plan/' + s), getJ(API + '/hq/family-contacts/' + s + '?operator_id=' + op),
+      getJ(API + '/hq/client/' + s + '/notes?operator_id=' + op), getJ(API + '/hq/file-notes?operator_id=' + op + '&entity_type=client&entity_name=' + encodeURIComponent(n))]).then(function (x) {
+      p.plan = x[0].failed ? 'failed' : (x[0].care_plan || null); p.contacts = x[1].failed ? 'failed' : (x[1].contacts || []);
+      p.notes = x[2].failed || x[3].failed ? 'failed' : (x[2].notes || []).map(function (m) { return { at: m.created_at, kind: 'Office note', text: m.note, by: m.created_by || '' }; })
+        .concat((x[3].notes || []).map(function (m) { var pl = m.payload || {}; return { at: m.created_at, kind: FN[pl.note_type] || 'File note', text: pl.note_text || pl.text || '', by: pl.added_by || '' }; }))
+        .sort(function (a, b) { return (b.at || '').localeCompare(a.at || ''); });
+      if (state.open === id) renderPage();
+    });
+  }
+  var FN = { general: 'General note', care_plan: 'Care plan change', medication: 'Medication change', doctors_note: 'Doctor’s note', incident: 'Incident note', hospital: 'Hospital or medical', performance: 'Performance' };
+  function dl(rows) { var d = el('dl', 'nx-v-dl'); rows.forEach(function (r) { if (r[1] == null || r[1] === '') r[1] = 'Not on file'; d.appendChild(el('dt', null, r[0])); var dd = el('dd', r[2] || null, r[1]); d.appendChild(dd); }); return d; }
+  function part(c, key, title, tab, fill) {
+    var s = el('section', 'nx-c-sec'); s.id = 'nx-c-s-' + key; s.setAttribute('aria-labelledby', 'nx-c-h-' + key);
+    var hd = el('div', 'nx-c-hd'), h = el('h2', null, title); h.id = 'nx-c-h-' + key; hd.appendChild(h);
+    if (tab) { var e = el('button', 'nx-btn nx-btn-t', 'Edit'); e.type = 'button'; e.setAttribute('aria-label', 'Edit ' + title.toLowerCase());
+      e.addEventListener('click', function () { editIn(c, tab); }); hd.appendChild(e); }
+    s.appendChild(hd); fill(s); return s;
+  }
+  // HQ's own sheet, on the tab that edits this part.
+  function editIn(c, tab) {
+    openClientDetail(c.id);
+    var t = [].slice.call(document.querySelectorAll('#client-sheet-body .prof-tab')).filter(function (x) { return (x.getAttribute('onclick') || '').indexOf("'" + tab + "'") >= 0; })[0];
+    if (t) t.click();
+  }
+  function renderPage() {
+    var c = clients().filter(function (x) { return x.id === state.open; })[0];
+    if (!c) { state.open = null; render(); return; }
+    var n = nameOf(c), p = state.per[c.id] || {}, vs = visitsOf(c), l = liveOf(c), wk = tzWeekStartStr(tzTodayStr(), true);
+    var week = vs.filter(function (v) { return v.visit_date >= wk; });
+    $('nx-c-ini').textContent = initials(n); $('nx-c-name').textContent = n;
+    $('nx-c-sub').textContent = (c.assigned_psw ? 'PSW: ' + c.assigned_psw : 'No PSW assigned') + '. This week: ' + week.length + (week.length === 1 ? ' visit' : ' visits') + ', ' + hrs(week.reduce(function (s, v) { return s + hoursOf(v); }, 0)) + '.';
+    var ps = $('nx-c-pills'); ps.textContent = '';
+    ps.appendChild(l ? pill(l.label, l.s === 'checkedin' ? 'on' : l.s === 'nothome' ? 'alert' : 'next') : statusPill(c));
+    if (c.allergies) ps.appendChild(pill('Allergy: ' + c.allergies, 'warn'));
+    if (c.requires_two_psw) ps.appendChild(pill('2 PSWs' + (c.two_psw_reason ? ': ' + c.two_psw_reason : ''), 'next'));
+    if (!c.consent_given) ps.appendChild(pill('Consent needed', 'warn'));
+    var idx = $('nx-c-idx'); idx.textContent = '';
+    PARTS.forEach(function (x) { var a = el('a', null, x[1]); a.href = '#nx-c-s-' + x[0];
+      a.addEventListener('click', function (ev) { ev.preventDefault(); var t = $('nx-c-s-' + x[0]); if (t) { t.scrollIntoView({ block: 'start' }); t.querySelector('h2').setAttribute('tabindex', '-1'); t.querySelector('h2').focus({ preventScroll: true }); } });
+      idx.appendChild(a); });
+    var body = $('nx-c-body'); body.textContent = '';
+    var wait = function (x, what) { return x === undefined ? 'Loading ' + what + '…' : x === 'failed' ? 'Could not load ' + what + '. Open the client again to retry.' : null; };
+    body.appendChild(part(c, 'care', 'Care plan', 'cpt-care', function (s) {
+      var w = wait(p.plan, 'the care plan'); if (w) { s.appendChild(el('p', 'nx-muted', w)); return; }
+      if (!p.plan) { s.appendChild(el('p', 'nx-muted', 'No care plan yet.')); return; }
+      s.appendChild(dl([['Summary', p.plan.summary], ['Goals', p.plan.goals], ['Daily routine', p.plan.daily_routine, 'nx-c-pre'], ['Preferences', p.plan.preferences],
+        ['Hours a week', p.plan.hours_per_week != null ? String(p.plan.hours_per_week) : '']]));
+    }));
+    body.appendChild(part(c, 'health', 'Health', 'cpt-info', function (s) {
+      s.appendChild(dl([['Allergies', c.allergies], ['Medications', c.medications], ['Resuscitation', c.dnr_status], ['Mobility', c.mobility_level], ['Thinking', c.cognitive_status],
+        ['Doctor', [c.physician_name, c.physician_phone].filter(Boolean).join(', ')], ['Born', c.date_of_birth ? longDate(c.date_of_birth) : ''],
+        ['Two PSWs', c.requires_two_psw ? 'Needed' + (c.two_psw_reason ? ': ' + c.two_psw_reason : '') : 'Not needed']]));
+      s.appendChild(el('p', 'nx-c-gap', 'Fall risk, diagnosis, care directives and 13 other fields are not sent to HQ yet, so they cannot show here (P79).'));
+    }));
+    body.appendChild(part(c, 'people', 'People', 'cpt-info', function (s) {
+      var ec = function (k) { return [c['emergency_contact_' + k + '_name'], c['emergency_contact_' + k + '_relation'], c['emergency_contact_' + k + '_phone']].filter(Boolean).join(', '); };
+      s.appendChild(dl([['Family', [c.family_contact_name, c.family_email].filter(Boolean).join(', ')], ['Phone', c.phone], ['Address', c.address], ['Emergency 1', ec(1)], ['Emergency 2', ec(2)],
+        ['Home access', c.home_access_instructions]]));
+      s.appendChild(el('h3', null, 'More contacts'));
+      var w = wait(p.contacts, 'the contacts'); if (w) { s.appendChild(el('p', 'nx-muted', w)); return; }
+      if (!p.contacts.length) { s.appendChild(el('p', 'nx-muted', 'None yet. Visit notices go to the family email.')); return; }
+      var ul = el('ul', 'nx-c-ul');
+      p.contacts.forEach(function (f) { var on = [['checkin', 'check ins'], ['summary', 'summaries'], ['missed_visit', 'missed visits']].filter(function (k) { return f['receives_' + k[0]] !== false; }).map(function (k) { return k[1]; });
+        ul.appendChild(el('li', null, [f.name, f.relationship, f.email, f.phone].filter(Boolean).join(', ') + '. Gets ' + (on.length ? on.join(', ') : 'no notices') + '.')); });
+      s.appendChild(ul);
+    }));
+    body.appendChild(part(c, 'status', 'Status', 'cpt-status', function (s) {
+      s.appendChild(dl([['Now', STATUS[c.status || 'active'] || c.status], ['Care started', c.start_date ? longDate(c.start_date) : '']]));
+      s.appendChild(el('p', 'nx-muted', 'On hold, Away, Vacation and Hospital do not move shifts. Discharge and Deceased cancel the shifts ahead.'));
+    }));
+    body.appendChild(part(c, 'papers', 'Papers', 'cpt-docs', function (s) {
+      s.appendChild(dl([['Consent', c.consent_given ? 'On file' + (c.consent_date ? ' since ' + longDate(c.consent_date) : '') + (c.consent_version ? ', version ' + c.consent_version : '') : 'Not on file'],
+        ['Service agreement', c.service_agreement_url ? 'On file' : 'Missing'], ['Photo ID', c.client_photo_url ? 'On file' : 'Missing'], ['Family portal', c.portal_slug], ['Came from', c.referral_source]]));
+    }));
+    body.appendChild(part(c, 'money', 'Money', 'cpt-billing', function (s) {
+      var cr = c.client_rate != null ? +c.client_rate : null, pr = c.psw_rate != null ? +c.psw_rate : null;
+      s.appendChild(dl([['Client pays', cr != null ? money(cr) + ' an hour' : 'Not set. HQ bills $22.00 an hour (P83).'], ['PSW earns', pr != null ? money(pr) + ' an hour' : 'Not set. HQ uses $19.00 an hour (P83).'],
+        ['Margin', cr != null && pr != null ? money(cr - pr) + ' an hour' : ''], ['Insurance', [c.insurance_provider, c.insurance_policy].filter(Boolean).join(', ')],
+        ['Assessed', c.assessment_date ? longDate(c.assessment_date) : ''], ['Reassess by', c.reassessment_due ? longDate(c.reassessment_due) : '']]));
+      var od = overdueOf(c); s.appendChild(el('p', od ? 'nx-c-gap' : 'nx-muted', od ? 'Overdue: ' + money(_arOwed(od)) + '.' : window._arFailed ? 'Overdue amounts did not load.' : 'Nothing overdue.'));
+    }));
+    body.appendChild(part(c, 'notes', 'Notes', 'cpt-cnotes', function (s) {
+      var w = wait(p.notes, 'the notes'); if (w) { s.appendChild(el('p', 'nx-muted', w)); return; }
+      if (!p.notes.length) { s.appendChild(el('p', 'nx-muted', 'No notes yet.')); return; }
+      var ul = el('ul', 'nx-c-ul');
+      p.notes.forEach(function (m) { var li = el('li'); li.appendChild(el('span', 'nx-c-nk', m.kind + ', ' + (m.at ? longDate(m.at.slice(0, 10)) : '') + (m.by ? ', ' + m.by : ''))); li.appendChild(el('span', null, m.text)); ul.appendChild(li); });
+      s.appendChild(ul);
+    }));
+    body.appendChild(part(c, 'visits', 'Visits', null, function (s) {
+      if (!vs.length) { s.appendChild(el('p', 'nx-muted', 'No visits in the last 90 days.')); return; }
+      vs.slice(0, 5).forEach(function (v) {
+        var r = el('div', 'nx-c-vis'), w = el('span', 'nx-c-w'); w.appendChild(el('b', null, dayName(v.visit_date)));
+        w.appendChild(el('span', null, (v.psw_name || '') + ', ' + (v.time_in ? (v.time_out ? clock(v.time_in) + ' to ' + clock(v.time_out) : 'since ' + clock(v.time_in)) : 'not started')));
+        r.appendChild(w);
+        r.appendChild(v.time_in && !v.time_out ? pill('In progress', 'on') : v.verified ? pill('Verified', 'done') : v.time_out ? pill('Not verified', 'warn') : pill('Scheduled', 'next'));
+        r.appendChild(el('b', 'nx-c-h', v.time_out ? hrs(hoursOf(v)) : ''));
+        s.appendChild(r); });
+      if (vs.length > 5) s.appendChild(el('p', 'nx-muted', (vs.length - 5) + ' more in the last 90 days, in Visits.'));
+    }));
+  }
+
+  function render() {
+    var page = !!state.open; $('nx-c-listv').hidden = page; $('nx-c-pagev').hidden = !page;
+    if (page) renderPage(); else renderList();
+  }
+
+  function menu(btn, box, items) {
+    items.forEach(function (x) { var b = el('button', null, x[0]); b.type = 'button'; b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', function () { shut(); var c = clients().filter(function (y) { return y.id === state.open; })[0]; if (c) x[1](c); }); box.appendChild(b); });
+    function shut() { box.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+    btn.addEventListener('click', function (ev) { ev.stopPropagation(); box.hidden = !box.hidden; btn.setAttribute('aria-expanded', String(!box.hidden)); });
+    document.addEventListener('click', function (ev) { if (!box.hidden && !box.contains(ev.target)) shut(); });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !box.hidden) { shut(); btn.focus(); } });
+  }
+  function start() {
+    var root = $('nx-clients'); if (!root) return; var sect = $('sect-clients');
+    $('nx-c-add').addEventListener('click', function () { var o = sect.querySelector('.section-header [onclick="showSect(\'onboard\')"]'); if (o) o.click(); });
+    $('nx-c-q').addEventListener('input', function () { state.q = this.value; renderList(); });
+    $('nx-c-cur').addEventListener('click', function () { state.ended = false; renderList(); });
+    $('nx-c-end').addEventListener('click', function () { state.ended = true; renderList(); });
+    $('nx-c-back').addEventListener('click', function () { var id = state.open; state.open = null; render(); var b = document.querySelector('#nx-c-list [data-id="' + id + '"]'); if (b) b.focus(); });
+    $('nx-c-shift').addEventListener('click', function () { var c = clients().filter(function (y) { return y.id === state.open; })[0]; if (c) openClientSchedule(nameOf(c)); });
+    // The arguments HQ's own sheet buttons give (openClientDetail, hq.html 13575 to 13580).
+    menu($('nx-c-moneybtn'), $('nx-c-money'), [
+      ['Invoice', function (c) { openInvoicePicker(nameOf(c), c.family_email || c.email || '', c.assigned_psw || '', c.client_rate || 22, c.psw_rate || 19); }],
+      ['Remind about payment', function (c) { openRemindSheet(c.id || '', nameOf(c)); }],
+      ['Record a payment', function (c) { openClientSendPayment(nameOf(c), c.family_email || c.email || '', parseFloat(c.client_rate || 22), c.id || ''); }],
+      ['Statement', function (c) { openClientStatement(nameOf(c)); }],
+      ['Hours', function (c) { openHoursPanel('client', nameOf(c)); }]]);
+    menu($('nx-c-morebtn'), $('nx-c-more'), [
+      ['Send the welcome email again', function (c) { triggerOnboardClient(c.portal_slug || ''); }],
+      ['Email the family their PIN', function (c) { paccSendClient(PACC_ID.test(c.id || '') ? c.id : ''); }],
+      ['HQ’s old client sheet', function (c) { openClientDetail(c.id); }]]);
+    // Draw again whenever HQ redraws its own list (after loadAll, a save, the overdue list) and when Clients opens.
+    var q = null, soon = function () { clearTimeout(q); q = setTimeout(function () { if (sect.classList.contains('active')) render(); }, 200); };
+    new MutationObserver(soon).observe($('clients-list'), { childList: true, subtree: true });
+    new MutationObserver(function () { if (sect.classList.contains('active')) soon(); }).observe(sect, { attributes: true, attributeFilter: ['class'] });
+    // A sheet closing after a save reloads the open client's own reads.
+    var sh = $('client-sheet'); if (sh) new MutationObserver(function () { if (!sh.classList.contains('open') && state.open) loadPer(state.open); }).observe(sh, { attributes: true, attributeFilter: ['class'] });
+    render();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
