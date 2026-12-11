@@ -3503,6 +3503,30 @@ html:has(#sect-clients.active),body:has(#sect-clients.active){background:#faf8f4
 .nx-c-vis{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 0;border-top:1px solid rgba(30,36,32,.08)}
 .nx-c-vis .nx-c-h{min-width:40px;text-align:right}
 @media (max-width:599px){.nx-clients{padding:16px}.nx-clients h1{font-size:22px;line-height:28px}.nx-c-pg{flex-direction:column}.nx-c-idx{display:none}.nx-c-sec{padding:16px}.nx-c-row{flex-wrap:wrap;column-gap:8px}.nx-c-row .nx-c-w{flex:1 1 0}.nx-c-row .nx-c-pills{flex:1 0 100%;box-sizing:border-box;padding-left:48px;justify-content:flex-start}.nx-c-who .nx-c-av{flex-basis:48px;height:48px}.nx-c-vis .nx-c-h{text-align:left}}
+/* Clients section 2b: a part edited in place. */
+.nx-c-sec.nx-c-ed{border-color:#3d7a8a;box-shadow:inset 0 3px 0 #3d7a8a}
+.nx-c-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.nx-c-fld{display:flex;flex-direction:column;gap:4px;min-width:0}
+.nx-c-fld label{font-size:14px;line-height:20px;color:#2c5d6b}
+.nx-c-fld .nx-c-inp{width:100%;min-height:44px;box-sizing:border-box;padding:0 12px;border:1px solid rgba(30,36,32,.24);border-radius:12px;font:inherit;font-size:16px;color:#1e2420;background:#ffffff}
+.nx-c-ta{width:100%;min-height:96px;box-sizing:border-box;padding:12px;border:1px solid rgba(30,36,32,.24);border-radius:12px;font:inherit;font-size:16px;line-height:24px;color:#1e2420;background:#ffffff;resize:vertical}
+.nx-c-chk{display:flex;flex-direction:row;align-items:center;gap:8px;min-height:44px;font-size:16px;line-height:24px;color:#1e2420}
+.nx-c-chk input{width:24px;height:24px;margin:0;accent-color:#3d7a8a}
+.nx-c-fld.nx-c-chk label{color:#1e2420;font-size:16px;line-height:24px}
+.nx-c-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.nx-c-msg{margin:0;font-size:14px;line-height:20px;color:#387444}
+.nx-c-err{color:#a52a2a}
+.nx-c-wrap{flex-wrap:wrap;align-self:flex-start}
+.nx-c-row2{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.nx-c-fc{padding-top:12px;border-top:1px solid rgba(30,36,32,.08)}
+.nx-c-add{display:flex;flex-direction:column;gap:12px}
+.nx-c-add > summary{display:flex;align-items:center;min-height:44px;color:#2c5d6b;font-weight:600;cursor:pointer}
+.nx-c-add[open]{gap:16px}
+.nx-c-end{padding-top:16px;border-top:1px solid rgba(30,36,32,.08)}
+.nx-c-danger{background:#ffffff;color:#a52a2a;border:1px solid rgba(165,42,42,.5);align-self:flex-start}
+.nx-c-vers{display:flex;flex-direction:column;gap:12px}
+.nx-c-fld .nx-c-inp{flex:0 0 auto;height:44px}
+.nx-seg button[role="radio"][aria-checked="true"]{background:#ffffff;color:#1e2420;font-weight:600;box-shadow:0 1px 2px rgba(30,36,32,.16)}
 </style>
 </head>
 <body>
@@ -22535,6 +22559,13 @@ if ('serviceWorker' in navigator) {
    Display rules, flagged in the plan: the list keeps the server's order (newest first); discharged and deceased sit
    under Ended (HQ's "Active Clients" mixes them in, P82); a rate that is not set says so (HQ shows $22 and $19, P83);
    the sixteen fields HQ never receives are named, not shown blank (P79); hours one place, as Visits.
+   Section 2b: each part edits and saves in place and sends ONLY the fields that changed, to the route HQ's own sheet
+   uses for them: PATCH /hq/client/:id (health, people, money), PATCH /client/care-plan (the body of HQ's saveCarePlan),
+   POST /hq/client/availability with the status picked here (HQ's carries the last pick over, P78), PATCH
+   /hq/client/:slug/status with HQ's own confirm words, PATCH /hq/client/:slug/consent (as agSaveConsent), the
+   family contact routes, and the two note routes. Sending only what changed is what keeps the server from telling the
+   PSW care changed on every save (P75), from moving the client to another PSW (P76), and lets a field be cleared (P77);
+   one Allergies and one Medications (P74). The PSW box always holds the current PSW, live or not (P76).
    Text is set with textContent only. */
 (function () {
   var TZ = 'America/Toronto', MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -22552,10 +22583,14 @@ if ('serviceWorker' in navigator) {
   var money = function (n) { return '$' + Number(n).toFixed(2); };
   var STATUS = { active: 'Active', on_hold: 'On hold', away: 'Away', vacation: 'Vacation', hospital: 'Hospital', hospitalized: 'Hospital', inactive: 'Inactive', discharged: 'Discharged', deceased: 'Deceased', paused: 'Paused', on_leave: 'On leave' };
   var ENDED = { discharged: 1, deceased: 1 };
-  var state = { open: null, q: '', ended: false, per: {} };
+  var state = { open: null, q: '', ended: false, per: {}, edit: null, msg: {}, busy: false };
 
   function clients() { return (typeof D !== 'undefined' && D && D.clients) || []; }
-  function visitsOf(c) { var n = nameOf(c); return ((typeof D !== 'undefined' && D && D.visits) || []).filter(function (v) { return (v.client_name || '').trim() === n; })
+  // HQ's loadAll replaces D with the overview first and fills D.visits only when its visits read returns (hq.html 4801,
+  // 4836), so for a moment on every refresh, or until the next one if that read fails, D.visits is missing. The last
+  // visits HQ had are kept for that moment; with none yet, the page says the visits are loading, never "No visits".
+  function allVisits() { var v = typeof D !== 'undefined' && D && D.visits; if (v) state.lastVisits = v; return v || state.lastVisits || null; }
+  function visitsOf(c) { var n = nameOf(c); return (allVisits() || []).filter(function (v) { return (v.client_name || '').trim() === n; })
     .sort(function (a, b) { return (b.visit_date || '').localeCompare(a.visit_date || '') || (b.time_in || '').localeCompare(a.time_in || ''); }); }
   // HQ's own rule (renderClients): today's visit with the highest live state.
   function liveOf(c) {
@@ -22584,7 +22619,7 @@ if ('serviceWorker' in navigator) {
       b.appendChild(el('span', 'nx-s-av nx-c-av', initials(n))).setAttribute('aria-hidden', 'true');
       var w = el('span', 'nx-c-w'); w.appendChild(el('b', null, n));
       var psw = c.assigned_psw || 'No PSW';
-      w.appendChild(el('span', null, l && l.s === 'checkedin' ? 'With ' + (l.v.psw_name || psw) + ' now' : psw + '. ' + (last ? 'Last visit ' + shortDay(last.visit_date) + (last.client_mood ? ', mood ' + last.client_mood.toLowerCase() : '') : 'No visits yet')));
+      w.appendChild(el('span', null, l && l.s === 'checkedin' ? 'With ' + (l.v.psw_name || psw) + ' now' : psw + '. ' + (last ? 'Last visit ' + shortDay(last.visit_date) + (last.client_mood ? ', mood ' + last.client_mood.toLowerCase() : '') : allVisits() ? 'No visits yet' : 'Visits loading')));
       b.appendChild(w);
       var ps = el('span', 'nx-c-pills');
       ps.appendChild(l ? pill(l.label, l.s === 'checkedin' ? 'on' : l.s === 'nothome' ? 'alert' : 'next') : statusPill(c));
@@ -22620,9 +22655,11 @@ if ('serviceWorker' in navigator) {
   function part(c, key, title, tab, fill) {
     var s = el('section', 'nx-c-sec'); s.id = 'nx-c-s-' + key; s.setAttribute('aria-labelledby', 'nx-c-h-' + key);
     var hd = el('div', 'nx-c-hd'), h = el('h2', null, title); h.id = 'nx-c-h-' + key; hd.appendChild(h);
-    if (tab) { var e = el('button', 'nx-btn nx-btn-t', 'Edit'); e.type = 'button'; e.setAttribute('aria-label', 'Edit ' + title.toLowerCase());
-      e.addEventListener('click', function () { editIn(c, tab); }); hd.appendChild(e); }
-    s.appendChild(hd); fill(s); return s;
+    var editing = state.edit === key;
+    if (tab && !editing) { var e = el('button', 'nx-btn nx-btn-t', 'Edit'); e.type = 'button'; e.setAttribute('aria-label', 'Edit ' + title.toLowerCase());
+      e.addEventListener('click', function () { state.edit = key; state.msg = {}; renderPage(); var f = document.querySelector('#nx-c-s-' + key + ' input, #nx-c-s-' + key + ' textarea, #nx-c-s-' + key + ' select, #nx-c-s-' + key + ' .nx-seg button'); if (f) f.focus(); }); hd.appendChild(e); }
+    if (editing) s.classList.add('nx-c-ed');
+    s.appendChild(hd); fill(s, editing); if (state.msg[key]) { var m = el('p', 'nx-c-msg' + (state.msg[key].err ? ' nx-c-err' : ''), state.msg[key].t); m.setAttribute('role', state.msg[key].err ? 'alert' : 'status'); s.appendChild(m); } return s;
   }
   // HQ's own sheet, on the tab that edits this part.
   function editIn(c, tab) {
@@ -22630,13 +22667,66 @@ if ('serviceWorker' in navigator) {
     var t = [].slice.call(document.querySelectorAll('#client-sheet-body .prof-tab')).filter(function (x) { return (x.getAttribute('onclick') || '').indexOf("'" + tab + "'") >= 0; })[0];
     if (t) t.click();
   }
+  // ── Editing in place ──
+  var v0 = function (x) { return x == null ? '' : String(x); };
+  function field(s, label, key, val, kind, opts) {
+    var w = el('div', 'nx-c-fld'), id = 'nx-c-f-' + key, l = el('label', null, label); l.setAttribute('for', id); w.appendChild(l);
+    var i;
+    if (kind === 'area') { i = el('textarea', 'nx-c-ta'); i.value = v0(val); i.rows = opts && opts.rows || 3; }
+    else if (kind === 'select') { i = el('select', 'nx-c-inp'); (opts || []).forEach(function (o) { var op = el('option', null, o[1]); op.value = o[0]; i.appendChild(op); }); i.value = v0(val); }
+    else if (kind === 'check') { w.className = 'nx-c-fld nx-c-chk'; i = el('input'); i.type = 'checkbox'; i.checked = !!val; w.insertBefore(i, l); i.id = id; s.appendChild(w); return i; }
+    else { i = el('input', 'nx-c-inp'); i.type = kind || 'text'; i.value = v0(val); if (kind === 'number') { i.step = '0.01'; i.min = '0'; } }
+    i.id = id; w.appendChild(i); s.appendChild(w); return i;
+  }
+  function grid(s) { var g = el('div', 'nx-c-grid'); s.appendChild(g); return g; }
+  function bar(s, save, label, extra) {
+    var b = el('div', 'nx-c-bar'), sv = el('button', 'nx-btn nx-btn-p', label || 'Save'); sv.type = 'button'; sv.disabled = state.busy;
+    sv.addEventListener('click', save); b.appendChild(sv);
+    var cn = el('button', 'nx-btn nx-btn-t', 'Cancel'); cn.type = 'button'; cn.addEventListener('click', function () { var k = state.edit; state.edit = null; state.msg = {}; renderPage(); focusEdit(k); }); b.appendChild(cn);
+    if (extra) extra(b); s.appendChild(b);
+  }
+  function focusEdit(k) { var e = k && document.querySelector('#nx-c-s-' + k + ' .nx-c-hd button'); if (e) e.focus(); }
+  // The fields that differ from what HQ has; a box emptied sends null where the server stores null for it.
+  function changed(c, ids) { var out = {}; ids.forEach(function (k) { var i = $('nx-c-f-' + k); if (!i) return;
+    var nv = i.type === 'checkbox' ? i.checked : i.value.trim(), ov = i.type === 'checkbox' ? !!c[k] : v0(c[k]);
+    if (i.type === 'number') { if (nv === '' ? c[k] != null : +nv !== +c[k]) out[k] = nv === '' ? null : +nv; } else if (nv !== ov) out[k] = nv; }); return out; }
+  function send(key, url, method, body, ok, after) {
+    state.busy = true; state.msg[key] = { t: 'Saving\u2026' }; renderPage();
+    return hqFetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) throw new Error(j.error || 'The save did not go through (' + r.status + ').'); return j; }); })
+      .then(function (j) { state.busy = false; state.edit = null; state.msg = {}; state.msg[key] = { t: ok }; if (after) after(j); renderPage(); focusEdit(key); return loadAll(false); })
+      .catch(function (e) { state.busy = false; state.msg[key] = { t: e.message || 'The save did not go through.', err: true }; renderPage(); });
+  }
+  function patchClient(c, key, ids) {
+    var u = changed(c, ids); if (!Object.keys(u).length) { state.edit = null; state.msg = {}; state.msg[key] = { t: 'Nothing changed.' }; renderPage(); focusEdit(key); return; }
+    u.operator_id = currentOp; send(key, API + '/hq/client/' + encodeURIComponent(c.id), 'PATCH', u, 'Saved.');
+  }
+  var AVAIL = [['active', 'Active'], ['on_hold', 'On hold'], ['away', 'Away'], ['vacation', 'Vacation'], ['hospital', 'Hospital']];
+  // The care plan's versions, read only (HQ's Restore never restores, P84).
+  function versions(c, s, btn) {
+    btn.disabled = true;
+    hqLoad(API + '/hq/care-plan-versions/' + encodeURIComponent(c.portal_slug) + '?operator_id=' + encodeURIComponent(currentOp)).then(function (r) {
+      var old = s.querySelector('.nx-c-vers'); if (old) old.remove(); var box = el('div', 'nx-c-vers');
+      if (!r.ok) box.appendChild(el('p', 'nx-c-err', 'Could not load the versions.'));
+      else if (!(r.d.versions || []).length) box.appendChild(el('p', 'nx-muted', 'No versions yet. Each save keeps the plan before it.'));
+      else { box.appendChild(el('h3', null, 'Versions')); var ul = el('ul', 'nx-c-ul');
+        r.d.versions.forEach(function (v) { var li = el('li'); li.appendChild(el('span', 'nx-c-nk', 'Version ' + v.version_number + ', ' + longDate(String(v.updated_at || '').slice(0, 10)) + (v.updated_by ? ', ' + v.updated_by : '') + ': ' + (v.reason_for_change || '')));
+          var sum = ''; try { sum = (JSON.parse(v.content) || {}).summary || ''; } catch (e) { } li.appendChild(el('span', null, 'The plan before that save: ' + (sum || 'no summary'))); ul.appendChild(li); });
+        box.appendChild(ul); }
+      s.appendChild(box); btn.disabled = false; });
+  }
+  var DNR = [['', 'Not set'], ['DNR', 'DNR, do not resuscitate'], ['Full Code', 'Full code'], ['DNI', 'DNI, do not intubate']];
+  var TWO = ['Hoyer Lift', 'Transfer Assist', 'Bariatric Care', 'Fall Risk', 'Wound Care', 'Behavioural, Cognitive', 'Shower Assist', 'Other'];
+  var withCur = function (list, cur) { return cur && !list.some(function (o) { return o[0] === cur; }) ? list.concat([[cur, cur]]) : list; };
+
   function renderPage() {
+    state.keep = {}; ['lc_status', 'lc_reason', 'fc_name', 'fc_email', 'fc_phone', 'fc_rel'].forEach(function (k) { var i = $('nx-c-f-' + k); if (i) state.keep[k] = i.value; });
     var c = clients().filter(function (x) { return x.id === state.open; })[0];
     if (!c) { state.open = null; render(); return; }
     var n = nameOf(c), p = state.per[c.id] || {}, vs = visitsOf(c), l = liveOf(c), wk = tzWeekStartStr(tzTodayStr(), true);
     var week = vs.filter(function (v) { return v.visit_date >= wk; });
     $('nx-c-ini').textContent = initials(n); $('nx-c-name').textContent = n;
-    $('nx-c-sub').textContent = (c.assigned_psw ? 'PSW: ' + c.assigned_psw : 'No PSW assigned') + '. This week: ' + week.length + (week.length === 1 ? ' visit' : ' visits') + ', ' + hrs(week.reduce(function (s, v) { return s + hoursOf(v); }, 0)) + '.';
+    $('nx-c-sub').textContent = (c.assigned_psw ? 'PSW: ' + c.assigned_psw : 'No PSW assigned') + '. ' + (!allVisits() ? 'Visits loading.' : 'This week: ' + week.length + (week.length === 1 ? ' visit' : ' visits') + ', ' + hrs(week.reduce(function (s, v) { return s + hoursOf(v); }, 0)) + '.');
     var ps = $('nx-c-pills'); ps.textContent = '';
     ps.appendChild(l ? pill(l.label, l.s === 'checkedin' ? 'on' : l.s === 'nothome' ? 'alert' : 'next') : statusPill(c));
     if (c.allergies) ps.appendChild(pill('Allergy: ' + c.allergies, 'warn'));
@@ -22648,46 +22738,149 @@ if ('serviceWorker' in navigator) {
       idx.appendChild(a); });
     var body = $('nx-c-body'); body.textContent = '';
     var wait = function (x, what) { return x === undefined ? 'Loading ' + what + '…' : x === 'failed' ? 'Could not load ' + what + '. Open the client again to retry.' : null; };
-    body.appendChild(part(c, 'care', 'Care plan', 'cpt-care', function (s) {
+    body.appendChild(part(c, 'care', 'Care plan', p.plan === 'failed' || p.plan === undefined ? null : 'cpt-care', function (s, ed) {
       var w = wait(p.plan, 'the care plan'); if (w) { s.appendChild(el('p', 'nx-muted', w)); return; }
+      if (ed) { var pl = p.plan || {};
+        field(s, 'Summary', 'summary', pl.summary, 'area'); field(s, 'Goals', 'goals', pl.goals, 'area'); field(s, 'Daily routine', 'daily_routine', pl.daily_routine, 'area', { rows: 5 });
+        field(s, 'Preferences', 'preferences', pl.preferences, 'area'); field(s, 'Why it changed', 'reason', '', 'text');
+        bar(s, function () { var f = function (k) { return $('nx-c-f-' + k).value; };
+          // The body of HQ's own saveCarePlan (hq.html 5433): the four fields, the reason, updated_by lance.
+          send('care', API + '/client/care-plan', 'PATCH', { operator_id: currentOp, client_slug: c.portal_slug, client_name: n, summary: f('summary'), goals: f('goals'), daily_routine: f('daily_routine'),
+            preferences: f('preferences'), reason_for_change: f('reason').trim() || 'Care plan updated', updated_by: 'lance' }, 'Care plan saved. The plan before it is kept as a version.', function () { loadPer(c.id); });
+        }, 'Save care plan', function (b) { var v = el('button', 'nx-btn nx-btn-t', 'Versions'); v.type = 'button'; v.addEventListener('click', function () { versions(c, s, v); }); b.appendChild(v); });
+        return; }
       if (!p.plan) { s.appendChild(el('p', 'nx-muted', 'No care plan yet.')); return; }
       s.appendChild(dl([['Summary', p.plan.summary], ['Goals', p.plan.goals], ['Daily routine', p.plan.daily_routine, 'nx-c-pre'], ['Preferences', p.plan.preferences],
         ['Hours a week', p.plan.hours_per_week != null ? String(p.plan.hours_per_week) : '']]));
     }));
-    body.appendChild(part(c, 'health', 'Health', 'cpt-info', function (s) {
+    body.appendChild(part(c, 'health', 'Health', 'cpt-info', function (s, ed) {
+      if (ed) { var g = grid(s);
+        field(g, 'Allergies', 'allergies', c.allergies); field(g, 'Resuscitation', 'dnr_status', c.dnr_status, 'select', withCur(DNR, c.dnr_status));
+        field(s, 'Medications', 'medications', c.medications, 'area'); g = grid(s);
+        field(g, 'Mobility', 'mobility_level', c.mobility_level); field(g, 'Thinking', 'cognitive_status', c.cognitive_status);
+        field(g, 'Doctor', 'physician_name', c.physician_name); field(g, 'Doctor\u2019s phone', 'physician_phone', c.physician_phone, 'tel');
+        field(s, 'Needs two PSWs', 'requires_two_psw', c.requires_two_psw, 'check');
+        field(s, 'Why two PSWs', 'two_psw_reason', c.two_psw_reason, 'select', withCur([['', 'Choose a reason']].concat(TWO.map(function (x) { return [x, x]; })), c.two_psw_reason));
+        bar(s, function () { patchClient(c, 'health', ['allergies', 'dnr_status', 'medications', 'mobility_level', 'cognitive_status', 'physician_name', 'physician_phone', 'requires_two_psw', 'two_psw_reason']); });
+        return; }
       s.appendChild(dl([['Allergies', c.allergies], ['Medications', c.medications], ['Resuscitation', c.dnr_status], ['Mobility', c.mobility_level], ['Thinking', c.cognitive_status],
         ['Doctor', [c.physician_name, c.physician_phone].filter(Boolean).join(', ')], ['Born', c.date_of_birth ? longDate(c.date_of_birth) : ''],
         ['Two PSWs', c.requires_two_psw ? 'Needed' + (c.two_psw_reason ? ': ' + c.two_psw_reason : '') : 'Not needed']]));
       s.appendChild(el('p', 'nx-c-gap', 'Fall risk, diagnosis, care directives and 13 other fields are not sent to HQ yet, so they cannot show here (P79).'));
     }));
-    body.appendChild(part(c, 'people', 'People', 'cpt-info', function (s) {
+    body.appendChild(part(c, 'people', 'People', 'cpt-info', function (s, ed) {
+      if (ed) { var g = grid(s), live = (typeof getMergedPSWList === 'function' ? getMergedPSWList() : []).filter(function (x) { return x.source === 'live'; }).map(function (x) { return [x.name, x.name]; });
+        field(g, 'First name', 'first_name', c.first_name); field(g, 'Last name', 'last_name', c.last_name);
+        field(g, 'PSW', 'assigned_psw', c.assigned_psw, 'select', withCur([['', 'No PSW']].concat(live), c.assigned_psw));
+        field(g, 'Phone', 'phone', c.phone, 'tel'); field(s, 'Address', 'address', c.address); g = grid(s);
+        field(g, 'Family contact', 'family_contact_name', c.family_contact_name); field(g, 'Family email', 'family_email', c.family_email, 'email');
+        [1, 2].forEach(function (k) { var g2 = grid(s); field(g2, 'Emergency ' + k + ', name', 'emergency_contact_' + k + '_name', c['emergency_contact_' + k + '_name']);
+          field(g2, 'Relation', 'emergency_contact_' + k + '_relation', c['emergency_contact_' + k + '_relation']); field(g2, 'Phone', 'emergency_contact_' + k + '_phone', c['emergency_contact_' + k + '_phone'], 'tel'); });
+        field(s, 'Home access', 'home_access_instructions', c.home_access_instructions, 'area');
+        bar(s, function () { patchClient(c, 'people', ['first_name', 'last_name', 'assigned_psw', 'phone', 'address', 'family_contact_name', 'family_email', 'emergency_contact_1_name', 'emergency_contact_1_relation',
+          'emergency_contact_1_phone', 'emergency_contact_2_name', 'emergency_contact_2_relation', 'emergency_contact_2_phone', 'home_access_instructions']); });
+        return; }
       var ec = function (k) { return [c['emergency_contact_' + k + '_name'], c['emergency_contact_' + k + '_relation'], c['emergency_contact_' + k + '_phone']].filter(Boolean).join(', '); };
       s.appendChild(dl([['Family', [c.family_contact_name, c.family_email].filter(Boolean).join(', ')], ['Phone', c.phone], ['Address', c.address], ['Emergency 1', ec(1)], ['Emergency 2', ec(2)],
         ['Home access', c.home_access_instructions]]));
       s.appendChild(el('h3', null, 'More contacts'));
       var w = wait(p.contacts, 'the contacts'); if (w) { s.appendChild(el('p', 'nx-muted', w)); return; }
-      if (!p.contacts.length) { s.appendChild(el('p', 'nx-muted', 'None yet. Visit notices go to the family email.')); return; }
-      var ul = el('ul', 'nx-c-ul');
-      p.contacts.forEach(function (f) { var on = [['checkin', 'check ins'], ['summary', 'summaries'], ['missed_visit', 'missed visits']].filter(function (k) { return f['receives_' + k[0]] !== false; }).map(function (k) { return k[1]; });
-        ul.appendChild(el('li', null, [f.name, f.relationship, f.email, f.phone].filter(Boolean).join(', ') + '. Gets ' + (on.length ? on.join(', ') : 'no notices') + '.')); });
-      s.appendChild(ul);
+      if (p.contacts.length) { var ul = el('ul', 'nx-c-ul');
+        p.contacts.forEach(function (f) { var li = el('li', 'nx-c-fc');
+          li.appendChild(el('span', null, [f.name, f.relationship, f.email, f.phone].filter(Boolean).join(', ')));
+          var row = el('div', 'nx-c-row2');
+          [['checkin', 'Check ins'], ['summary', 'Summaries'], ['missed_visit', 'Missed visits']].forEach(function (k) {
+            var lb = el('label', 'nx-c-chk'), cb = el('input'); cb.type = 'checkbox'; cb.checked = f['receives_' + k[0]] !== false; lb.appendChild(cb); lb.appendChild(document.createTextNode(k[1]));
+            cb.addEventListener('change', function () { var body = { operator_id: currentOp }; body['receives_' + k[0]] = cb.checked;
+              hqFetch(API + '/hq/family-contacts/' + encodeURIComponent(f.id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+                .then(function (r) { if (!r.ok) throw 0; f['receives_' + k[0]] = cb.checked; }).catch(function () { cb.checked = !cb.checked; state.msg.people = { t: 'That change did not go through.', err: true }; renderPage(); }); });
+            row.appendChild(lb); });
+          var rm = el('button', 'nx-btn nx-btn-t', 'Remove'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + f.name);
+          rm.addEventListener('click', function () { if (!window.confirm('Remove ' + f.name + '?')) return;
+            hqFetch(API + '/hq/family-contacts/' + encodeURIComponent(f.id) + '?operator_id=' + encodeURIComponent(currentOp), { method: 'DELETE' })
+              .then(function (r) { if (!r.ok) throw 0; state.msg.people = { t: f.name + ' removed.' }; loadPer(c.id); }).catch(function () { state.msg.people = { t: 'Could not remove ' + f.name + '.', err: true }; renderPage(); }); });
+          row.appendChild(rm); li.appendChild(row); ul.appendChild(li); });
+        s.appendChild(ul); }
+      else s.appendChild(el('p', 'nx-muted', 'None yet. Visit notices go to the family email.'));
+      var add = el('details', 'nx-c-add'), sm = el('summary', null, 'Add a contact'); add.appendChild(sm); add.open = !!state.addOpen; add.addEventListener('toggle', function () { state.addOpen = add.open; }); var g3 = grid(add);
+      var kp = state.keep || {}; field(g3, 'Name', 'fc_name', kp.fc_name || ''); field(g3, 'Email', 'fc_email', kp.fc_email || '', 'email'); field(g3, 'Phone', 'fc_phone', kp.fc_phone || '', 'tel'); field(g3, 'Relation', 'fc_rel', kp.fc_rel || '');
+      var ab = el('button', 'nx-btn nx-btn-s', 'Add contact'); ab.type = 'button'; add.appendChild(ab);
+      ab.addEventListener('click', function () { var f = function (k) { return $('nx-c-f-' + k).value.trim(); };
+        if (!f('fc_name') || !f('fc_email')) { state.msg.people = { t: 'A contact needs a name and an email.', err: true }; renderPage(); return; }
+        hqFetch(API + '/hq/family-contacts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_slug: c.portal_slug, operator_id: currentOp, name: f('fc_name'), email: f('fc_email'), phone: f('fc_phone') || null, relationship: f('fc_rel') || null }) })
+          .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Failed'); }); })
+          .then(function () { state.msg.people = { t: f('fc_name') + ' added.' }; loadPer(c.id); }).catch(function (e) { state.msg.people = { t: e.message, err: true }; renderPage(); }); });
+      s.appendChild(add);
     }));
-    body.appendChild(part(c, 'status', 'Status', 'cpt-status', function (s) {
+    body.appendChild(part(c, 'status', 'Status', 'cpt-status', function (s, ed) {
+      var ended = !!ENDED[c.status];
+      if (ed && !ended) {
+        var cur = AVAIL.some(function (a) { return a[0] === c.status; }) ? c.status : 'active', seg = el('div', 'nx-seg nx-c-wrap'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', 'Availability');
+        AVAIL.forEach(function (a) { var b = el('button', null, a[1]); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(a[0] === cur)); b.setAttribute('data-s', a[0]);
+          b.addEventListener('click', function () { [].forEach.call(seg.children, function (x) { x.setAttribute('aria-checked', String(x === b)); }); }); seg.appendChild(b); });
+        s.appendChild(seg); var g = grid(s); field(g, 'From', 'av_from', '', 'date'); field(g, 'Until', 'av_until', '', 'date'); field(s, 'Note', 'av_note', '');
+        s.appendChild(el('p', 'nx-muted', 'This does not move the client\u2019s shifts or stop check in or billing (BUILD_PLAN C1 to C3).'));
+        bar(s, function () { var pick = seg.querySelector('[aria-checked="true"]').getAttribute('data-s');
+          // The status picked here, never one carried from another client (HQ's own carries it over, P78).
+          send('status', API + '/hq/client/availability', 'POST', { operator_id: currentOp, client_id: c.id, client_name: n, status: pick, from_date: $('nx-c-f-av_from').value, until_date: $('nx-c-f-av_until').value,
+            note: $('nx-c-f-av_note').value.trim() }, 'Status saved: ' + (STATUS[pick] || pick) + '.');
+        }, 'Save status');
+        var end = el('details', 'nx-c-add nx-c-end'), sm = el('summary', null, 'End care'); end.appendChild(sm); end.open = !!state.endOpen;
+        end.addEventListener('toggle', function () { state.endOpen = end.open; });
+        end.appendChild(el('p', 'nx-muted', 'Ending care cancels every scheduled shift from today on (after 7 p.m., from tomorrow, P81) and tells the PSW.'));
+        var g2 = grid(end), keep = state.keep || {}; field(g2, 'Why care ended', 'lc_status', keep.lc_status || 'discharged', 'select', [['discharged', 'Discharged'], ['deceased', 'Deceased']]); field(g2, 'Reason', 'lc_reason', keep.lc_reason || '');
+        var eb = el('button', 'nx-btn nx-c-danger', 'End care'); eb.type = 'button'; end.appendChild(eb);
+        eb.addEventListener('click', function () { var st = $('nx-c-f-lc_status').value, why = $('nx-c-f-lc_reason').value.trim();
+          if (!why) { state.msg.status = { t: 'A reason is needed to end care.', err: true }; renderPage(); return; }
+          // HQ's own confirm words (saveClientLifecycle, hq.html 12667).
+          if (!window.confirm('Confirm: ' + (st === 'deceased' ? 'mark deceased' : 'discharge (offboard)') + ' ' + n + '? This cancels all upcoming visits and notifies the assigned PSW.')) return;
+          send('status', API + '/hq/client/' + encodeURIComponent(c.portal_slug) + '/status', 'PATCH', { operator_id: currentOp, status: st, status_reason: why, changed_by: 'lance' }, n + ' ' + st + '.'); });
+        s.appendChild(end); return; }
+      if (ed && ended) {
+        s.appendChild(el('p', null, n + ' is ' + (STATUS[c.status] || c.status).toLowerCase() + '. Reactivating makes the client active again; cancelled shifts stay cancelled.'));
+        bar(s, function () { if (!window.confirm('Confirm: reactivate ' + n + '?')) return;
+          send('status', API + '/hq/client/' + encodeURIComponent(c.portal_slug) + '/status', 'PATCH', { operator_id: currentOp, status: 'active', status_reason: '', changed_by: 'lance' }, n + ' reactivated.'); }, 'Reactivate');
+        return; }
       s.appendChild(dl([['Now', STATUS[c.status || 'active'] || c.status], ['Care started', c.start_date ? longDate(c.start_date) : '']]));
       s.appendChild(el('p', 'nx-muted', 'On hold, Away, Vacation and Hospital do not move shifts. Discharge and Deceased cancel the shifts ahead.'));
     }));
-    body.appendChild(part(c, 'papers', 'Papers', 'cpt-docs', function (s) {
+    body.appendChild(part(c, 'papers', 'Papers', 'cpt-docs', function (s, ed) {
+      if (ed) { field(s, 'Consent on file', 'consent_given', c.consent_given, 'check'); field(s, 'Date of birth', 'date_of_birth', c.date_of_birth, 'date');
+        bar(s, function () { var body = { operator_id: currentOp }, cg = $('nx-c-f-consent_given').checked, dob = $('nx-c-f-date_of_birth').value;
+          if (cg !== !!c.consent_given) body.consent_given = cg; if (dob !== v0(c.date_of_birth)) body.date_of_birth = dob || null;
+          if (Object.keys(body).length === 1) { state.edit = null; state.msg = { papers: { t: 'Nothing changed.' } }; renderPage(); focusEdit('papers'); return; }
+          // The route and checks of HQ's own agSaveConsent; only what changed, so an unchanged tick does not stamp a new consent date.
+          send('papers', API + '/hq/client/' + encodeURIComponent(c.portal_slug) + '/consent', 'PATCH', body, 'Saved.'); }, 'Save', function (b) {
+          var g = el('button', 'nx-btn nx-btn-t', 'Make a service agreement'); g.type = 'button'; g.addEventListener('click', function () { generateServiceAgreement(c.portal_slug); }); b.appendChild(g);
+          var u = el('button', 'nx-btn nx-btn-t', 'Documents in HQ\u2019s sheet'); u.type = 'button'; u.addEventListener('click', function () { editIn(c, 'cpt-docs'); }); b.appendChild(u); });
+        return; }
       s.appendChild(dl([['Consent', c.consent_given ? 'On file' + (c.consent_date ? ' since ' + longDate(c.consent_date) : '') + (c.consent_version ? ', version ' + c.consent_version : '') : 'Not on file'],
         ['Service agreement', c.service_agreement_url ? 'On file' : 'Missing'], ['Photo ID', c.client_photo_url ? 'On file' : 'Missing'], ['Family portal', c.portal_slug], ['Came from', c.referral_source]]));
     }));
-    body.appendChild(part(c, 'money', 'Money', 'cpt-billing', function (s) {
+    body.appendChild(part(c, 'money', 'Money', 'cpt-billing', function (s, ed) {
+      if (ed) { var g = grid(s); field(g, 'Client pays an hour ($)', 'client_rate', c.client_rate, 'number'); field(g, 'PSW earns an hour ($)', 'psw_rate', c.psw_rate, 'number');
+        g = grid(s); field(g, 'Insurance', 'insurance_provider', c.insurance_provider); field(g, 'Policy number', 'insurance_policy', c.insurance_policy);
+        g = grid(s); field(g, 'Assessed', 'assessment_date', c.assessment_date, 'date'); field(g, 'Reassess by', 'reassessment_due', c.reassessment_due, 'date');
+        bar(s, function () { patchClient(c, 'money', ['client_rate', 'psw_rate', 'insurance_provider', 'insurance_policy', 'assessment_date', 'reassessment_due']); });
+        return; }
       var cr = c.client_rate != null ? +c.client_rate : null, pr = c.psw_rate != null ? +c.psw_rate : null;
       s.appendChild(dl([['Client pays', cr != null ? money(cr) + ' an hour' : 'Not set. HQ bills $22.00 an hour (P83).'], ['PSW earns', pr != null ? money(pr) + ' an hour' : 'Not set. HQ uses $19.00 an hour (P83).'],
         ['Margin', cr != null && pr != null ? money(cr - pr) + ' an hour' : ''], ['Insurance', [c.insurance_provider, c.insurance_policy].filter(Boolean).join(', ')],
         ['Assessed', c.assessment_date ? longDate(c.assessment_date) : ''], ['Reassess by', c.reassessment_due ? longDate(c.reassessment_due) : '']]));
       var od = overdueOf(c); s.appendChild(el('p', od ? 'nx-c-gap' : 'nx-muted', od ? 'Overdue: ' + money(_arOwed(od)) + '.' : window._arFailed ? 'Overdue amounts did not load.' : 'Nothing overdue.'));
     }));
-    body.appendChild(part(c, 'notes', 'Notes', 'cpt-cnotes', function (s) {
+    body.appendChild(part(c, 'notes', 'Notes', null, function (s) {
+      var g = grid(s); field(g, 'Kind', 'nt_kind', 'office', 'select', [['office', 'Office note']].concat(Object.keys(FN).filter(function (k) { return k !== 'performance'; }).map(function (k) { return [k, FN[k]]; })));
+      field(s, 'Note', 'nt_text', '', 'area'); var tell = field(s, 'Tell the PSW', 'nt_psw', false, 'check');
+      var nb = el('button', 'nx-btn nx-btn-s', 'Add note'); nb.type = 'button'; s.appendChild(nb);
+      nb.addEventListener('click', function () { var k = $('nx-c-f-nt_kind').value, t = $('nx-c-f-nt_text').value.trim();
+        if (!t) { state.msg.notes = { t: 'Write the note first.', err: true }; renderPage(); return; }
+        // Office notes as HQ's addClientNote (family_notes, hq_internal), the rest as HQ's addFileNote (system_logs).
+        var req = k === 'office' ? [API + '/hq/client/' + encodeURIComponent(c.portal_slug) + '/note', { operator_id: currentOp, note: t, created_by: 'lance', notify_psw: tell.checked }]
+          : [API + '/hq/file-notes', { operator_id: currentOp, entity_type: 'client', entity_name: n, note_type: k, note_text: t, added_by: 'lance' }];
+        hqFetch(req[0], { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req[1]) })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) throw new Error(j.error || 'The note did not save.'); }); })
+          .then(function () { state.msg.notes = { t: 'Note added.' }; loadPer(c.id); }).catch(function (e) { state.msg.notes = { t: e.message, err: true }; renderPage(); }); });
       var w = wait(p.notes, 'the notes'); if (w) { s.appendChild(el('p', 'nx-muted', w)); return; }
       if (!p.notes.length) { s.appendChild(el('p', 'nx-muted', 'No notes yet.')); return; }
       var ul = el('ul', 'nx-c-ul');
@@ -22695,6 +22888,7 @@ if ('serviceWorker' in navigator) {
       s.appendChild(ul);
     }));
     body.appendChild(part(c, 'visits', 'Visits', null, function (s) {
+      if (!allVisits()) { s.appendChild(el('p', 'nx-muted', 'Visits loading\u2026')); return; }
       if (!vs.length) { s.appendChild(el('p', 'nx-muted', 'No visits in the last 90 days.')); return; }
       vs.slice(0, 5).forEach(function (v) {
         var r = el('div', 'nx-c-vis'), w = el('span', 'nx-c-w'); w.appendChild(el('b', null, dayName(v.visit_date)));
