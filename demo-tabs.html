@@ -571,7 +571,10 @@
     var lab = function (p) { return PX.payLabel(p, false); };
     var bookings = db.bookings.filter(function (b) { return b.scheduled_date >= from30 && !b.deleted_at; }).map(function (b) { return pick(b, BOOKING_KEYS); });
     var logs = db.logs.slice().sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
-    var clients = db.clients.map(function (c) { return pick(c, CLIENT_KEYS); });
+    // As server.js 0505b4f4 selects them (9971 + 70): .neq('status','inactive') (which also leaves out a client with no status,
+    // as neq never matches NULL) and .order('created_at', { ascending: false }) (found in the Clients audit).
+    var clients = db.clients.filter(function (c) { return c.status != null && c.status !== 'inactive'; })
+      .sort(function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0; }).map(function (c) { return pick(c, CLIENT_KEYS); });
     return { success: true, operator_id: OP, payments: [], leads: [], clients: clients, bookings: bookings, purchases: [],
       messages: logs.filter(function (l) { return l.event_type === 'family_message'; }).slice(0, 10), recent_activity: logs.slice(0, 20),
       psws: db.psws.map(function (p) { return pick(p, PSW_KEYS); }), onboarding_step: 10, onboarding_completed_at: '2025-04-01T12:00:00.000+00:00',
@@ -1356,6 +1359,44 @@
       if (v.incident_reported && !v.incident_resolved) f('open_incident', v.incident_notes || 'Incident not resolved');
       if (v.satisfaction_rating && v.satisfaction_rating <= 2) f('low_rating', 'Family rated ' + v.satisfaction_rating + '/5'); });
     return { success: true, flags: flags, visits_scanned: vs.length };
+  });
+  // SECTION 8, CLIENT STATUS (Clients section 1a). The two routes HQ's Status tab calls, as server.js 0505b4f4 answers
+  // them, faults included (FINDINGS P78, P81; BUILD_PLAN C1 to C3). Nothing is emailed: the demo has no mail.
+  //  POST /hq/client/availability (22276): logs client_status_updated; sets clients.status for the five it knows and
+  //  'inactive' (by id, else by first and last name); changes no shift. The server swallows a failed update (C4); here
+  //  the update always lands.
+  //  PATCH /hq/client/:slug/status (23299): its own list of words (not 'hospital'); for hospitalized, on_hold, paused,
+  //  discharged and deceased it cancels the client's scheduled shifts from the UTC date on, matched by name.
+  var AVAIL_LABEL = { active: 'Active', on_hold: 'On Hold', away: 'Away', vacation: 'Vacation', hospital: 'Hospital/Medical' };
+  function sysLog(type, source, name, payload) { db.logs.push({ operator_id: OP, event_type: type, event_source: source, contact_name: name || null, contact_email: null,
+    payload: payload, status: 'success', created_at: new Date().toISOString() }); }
+  R('POST', '/hq/client/availability', function (q) {
+    var b = q.body, status = b.status === undefined ? 'active' : b.status;
+    if (!b.client_name && !b.client_id) return err(400, { error: 'client_name or client_id required' });
+    var label = AVAIL_LABEL[status] || status;
+    sysLog('client_status_updated', '/hq/client/availability', b.client_name, { status: status, status_label: label, from_date: b.from_date || null, until_date: b.until_date || null, note: b.note || null });
+    if (['active', 'on_hold', 'away', 'vacation', 'hospital', 'inactive'].indexOf(status) >= 0) {
+      var parts = String(b.client_name || '').trim().split(/\s+/);
+      db.clients.filter(function (c) { return b.client_id ? c.id === b.client_id : (c.first_name === (parts[0] || '') && c.last_name === (parts.slice(1).join(' ') || '')); })
+        .forEach(function (c) { c.status = status; });
+    }
+    return { success: true, client_name: b.client_name, status: status, status_label: label };
+  });
+  R('PATCH', '/hq/client/:slug/status', function (q) {
+    var b = q.body, status = b.status, by = b.changed_by === undefined ? 'lance' : b.changed_by;
+    var valid = ['active', 'hospitalized', 'on_leave', 'on_hold', 'paused', 'discharged', 'deceased'];
+    if (!status || valid.indexOf(status) < 0) return err(400, { error: 'status must be one of: ' + valid.join(', ') });
+    var c = bySlug(q.params.slug); if (!c) return err(404, { error: 'Client not found' });
+    var now = new Date().toISOString();
+    db.clients.filter(function (x) { return x.portal_slug === q.params.slug; }).forEach(function (x) { x.status = status; x.status_changed_at = now; x.status_reason = b.status_reason || null; });
+    if (['hospitalized', 'on_hold', 'paused', 'discharged', 'deceased'].indexOf(status) >= 0) {
+      var name = c.first_name + ' ' + c.last_name, day = now.split('T')[0];   // the UTC date, as the server takes it (P81)
+      db.bookings.filter(function (k) { return k.client_name === name && k.status === 'scheduled' && k.scheduled_date >= day; }).forEach(function (k) {
+        var before = JSON.parse(JSON.stringify(k)); k.status = 'cancelled'; k.cancelled_at = now; k.cancelled_by = by; k.cancellation_reason = 'Client status changed to ' + status;
+        PX.notify('bookings', 'UPDATE', k, before); });
+    }
+    sysLog('client_status_change', '/hq/client/:slug/status', c.first_name + ' ' + c.last_name, { status: status, status_reason: b.status_reason, changed_by: by });
+    return { success: true, slug: q.params.slug, status: status };
   });
 }());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
