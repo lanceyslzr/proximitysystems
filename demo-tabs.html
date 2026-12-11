@@ -888,7 +888,6 @@
     var token = 'demo' + uuid().replace(/-/g, '');
     return { success: true, token: token, intake_url: 'https://proximitycares.ca/client-onboard.html?token=' + token, expires_at: new Date(Date.now() + 7 * 86400000).toISOString() };
   });
-  R('GET', '/hq/family-contacts/:slug', function (q) { var c = bySlug(q.params.slug); return { success: true, contacts: c && c.family_contact_name ? [{ id: uuid(), client_slug: c.portal_slug, name: c.family_contact_name, email: c.family_email, phone: c.family_phone, relation: null, can_view_portal: true, created_at: c.created_at }] : [] }; });
   // SECTION 3b-1a. AN ENGAGEMENT: the agreement and its bookings. server.js 0505b4f4 POST /hq/engagement (7397) and GET
   // /hq/agreements/:slug (14450), rule for rule. The session is the demo's own (validateHQToken answers this agency), so
   // _auth is OP. Not kept here: the audit_log row the server writes (the demo keeps no audit table).
@@ -1091,12 +1090,14 @@
     if (was === 'draft') { ag.status = 'sent'; ag.updated_at = new Date().toISOString(); }
     return { success: true, sent_to: client.family_email, status: was === 'draft' ? 'sent' : was };
   });
-  R('GET', '/hq/care-plan/:slug', function (q) {
-    var c = bySlug(q.params.slug); if (!c) return { success: true, care_plan: null };
-    return { success: true, care_plan: { id: c.id, operator_id: OP, client_slug: c.portal_slug, client_name: fullName(c), summary: c.summary, goals: c.goals, medical_notes: null, daily_routine: c.daily_routine,
+  R('GET', '/hq/care-plan/:slug', function (q) { return { success: true, care_plan: carePlanOf(q.params.slug) }; });
+  function carePlanOf(slug) {
+    if (db.carePlanRows && db.carePlanRows[slug]) return copy(db.carePlanRows[slug]);
+    var c = bySlug(slug); if (!c) return null;
+    return { id: c.id, operator_id: OP, client_slug: c.portal_slug, client_name: fullName(c), summary: c.summary, goals: c.goals, medical_notes: null, daily_routine: c.daily_routine,
       preferences: c.preferences, emergency_contact_name: c.emergency_contact_1_name, emergency_contact_phone: c.emergency_contact_1_phone, assigned_psw: c.assigned_psw, hours_per_week: c.hours_per_week, start_date: c.start_date,
-      last_updated_by: 'demo-op', created_at: c.created_at, updated_at: c.created_at } };
-  });
+      last_updated_by: 'demo-op', created_at: c.created_at, updated_at: c.created_at };
+  }
 
   // SECTION 5, VISITS: CHECK, VERIFY AND PAY. Lance 2026-12-10: "Yes, add them first". The rules of server.js 0505b4f4
   // PATCH /hq/visit/:id (11278), PATCH /hq/visit/:id/verify (11437), POST /hq/timesheet/preview (32435), POST
@@ -1397,6 +1398,96 @@
     }
     sysLog('client_status_change', '/hq/client/:slug/status', c.first_name + ' ' + c.last_name, { status: status, status_reason: b.status_reason, changed_by: by });
     return { success: true, slug: q.params.slug, status: status };
+  });
+  // SECTION 9, THE CLIENT PAGE'S OTHER SAVES (Clients section 1b). As server.js 0505b4f4 answers them, faults kept
+  // (FINDINGS P84 to P86). Nothing is emailed: the demo has no mail.
+  //  Care plan: PATCH /client/care-plan (12060) snapshots the current row as a new version (count + 1, the row as JSON),
+  //  then upserts the fields sent onto the row; GET /hq/care-plan-versions/:slug (12196), newest first. The four plan
+  //  fields are kept on the client too, where the family portal reads them (engine/family.js 38).
+  //  Family contacts (23515 to 23570): the family_contacts rows only, ordered by priority_order; only POST makes one
+  //  (onboarding makes none), so a client starts with none and HQ says notifications go to the primary family email.
+  //  Consent: PATCH /hq/client/:slug/consent (14303), its checks word for word; consent_date is stamped on every save
+  //  that sends consent_given true.
+  //  Assessment: POST /hq/client/assessment (28578) stores the notes and the time; its intake step posts to
+  //  /client/onboard/init without an HQ session and with "email" where that route reads family_email, so no link is
+  //  made (P86): the demo makes none.
+  //  POST /hq/audit-log (23654): one system log row; never fails the caller.
+  db.carePlanRows = db.carePlanRows || {}; db.carePlanVersions = db.carePlanVersions || []; db.familyContacts = db.familyContacts || [];
+  var PLAN_ON_CLIENT = ['summary', 'goals', 'daily_routine', 'preferences'];
+  R('PATCH', '/client/care-plan', function (q) {
+    var b = q.body, slug = b.client_slug, op = b.operator_id === undefined ? 'proximity-care' : b.operator_id, by = b.updated_by === undefined ? 'lance' : b.updated_by;
+    if (!slug) return err(400, { error: 'client_slug required' });
+    var cur = op === OP ? carePlanOf(slug) : null, now = new Date().toISOString();
+    if (cur) db.carePlanVersions.push({ id: uuid(), client_slug: slug, operator_id: op, version_number: db.carePlanVersions.filter(function (v) { return v.client_slug === slug && v.operator_id === op; }).length + 1,
+      content: JSON.stringify(cur), updated_by: by, updated_at: now, reason_for_change: b.reason_for_change || 'Care plan updated' });
+    var up = {}; Object.keys(b).forEach(function (k) { if (['client_slug', 'operator_id', 'reason_for_change', 'updated_by'].indexOf(k) < 0) up[k] = b[k]; });
+    var row = Object.assign(cur || { id: uuid(), created_at: now }, up, { client_slug: slug, operator_id: op, updated_at: now });
+    if (op === OP) { db.carePlanRows[slug] = row; var c = bySlug(slug); if (c) PLAN_ON_CLIENT.forEach(function (k) { if (up[k] !== undefined) c[k] = up[k]; }); }
+    return { success: true, care_plan: copy(row) };
+  });
+  R('GET', '/hq/care-plan-versions/:slug', function (q) {
+    var op = q.query.operator_id === undefined ? 'proximity-care' : q.query.operator_id;
+    return { success: true, versions: db.carePlanVersions.filter(function (v) { return v.client_slug === q.params.slug && v.operator_id === op; })
+      .sort(function (a, b) { return b.version_number - a.version_number; }).map(function (v) { return { id: v.id, version_number: v.version_number, updated_by: v.updated_by, updated_at: v.updated_at, reason_for_change: v.reason_for_change, content: v.content }; }) };
+  });
+  R('GET', '/hq/family-contacts/:slug', function (q) {
+    if (!q.params.slug || !q.query.operator_id) return err(400, { error: 'Missing slug or operator_id' });
+    return { success: true, contacts: db.familyContacts.filter(function (f) { return f.client_slug === q.params.slug && f.operator_id === q.query.operator_id; })
+      .map(function (f, i) { return [f, i]; }).sort(function (a, b) { return (a[0].priority_order - b[0].priority_order) || (a[1] - b[1]); }).map(function (x) { return copy(x[0]); }) };
+  });
+  R('POST', '/hq/family-contacts', function (q) {
+    var b = q.body;
+    if (!b.client_slug || !b.operator_id || !b.name || !b.email) return err(400, { error: 'client_slug, operator_id, name, email required' });
+    var row = { id: uuid(), operator_id: b.operator_id, client_id: null, client_slug: b.client_slug, name: b.name, email: b.email, phone: b.phone || null, relationship: b.relationship || null,
+      priority_order: b.priority_order || 1, receives_summary: b.receives_summary !== false, receives_checkin: b.receives_checkin !== false, receives_missed_visit: b.receives_missed_visit !== false, created_at: new Date().toISOString() };
+    db.familyContacts.push(row); return { success: true, contact: copy(row) };
+  });
+  R('PATCH', '/hq/family-contacts/:id', function (q) {
+    var b = q.body; if (!q.params.id || !b.operator_id) return err(400, { error: 'Missing id or operator_id' });
+    db.familyContacts.filter(function (f) { return f.id === q.params.id && f.operator_id === b.operator_id; }).forEach(function (f) {
+      ['receives_checkin', 'receives_summary', 'receives_missed_visit'].forEach(function (k) { if (b[k] !== undefined) f[k] = b[k]; }); });
+    return { success: true };
+  });
+  R('DELETE', '/hq/family-contacts/:id', function (q) {
+    if (!q.params.id || !q.query.operator_id) return err(400, { error: 'Missing id or operator_id' });
+    db.familyContacts = db.familyContacts.filter(function (f) { return !(f.id === q.params.id && f.operator_id === q.query.operator_id); });
+    return { success: true };
+  });
+  R('PATCH', '/hq/client/:slug/consent', function (q) {
+    var b = q.body, op = b.operator_id === undefined ? 'proximity-care' : b.operator_id, ver = b.consent_version === undefined ? '1.0' : b.consent_version, u = {};
+    if (b.consent_given !== undefined) {
+      if (typeof b.consent_given !== 'boolean') return err(400, { error: 'consent_given must be true or false' });
+      u.consent_given = b.consent_given; u.consent_date = b.consent_given ? new Date().toISOString() : null; if (b.consent_given) u.consent_version = ver;
+    }
+    if (b.date_of_birth !== undefined) {
+      if (b.date_of_birth === null || b.date_of_birth === '') u.date_of_birth = null;
+      else { var s = String(b.date_of_birth).trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return err(400, { error: 'Date of birth must be YYYY-MM-DD' });
+        var d = new Date(s + 'T12:00:00Z');
+        if (isNaN(d.getTime())) return err(400, { error: 'That is not a real date' });
+        if (d.toISOString().slice(0, 10) !== s) return err(400, { error: 'That date does not exist' });
+        var yrs = (Date.now() - d.getTime()) / (365.25 * 24 * 3600 * 1000);
+        if (yrs < 0) return err(400, { error: 'Date of birth cannot be in the future' });
+        if (yrs > 120) return err(400, { error: 'That date of birth is over 120 years ago, please check it' });
+        u.date_of_birth = s; }
+    }
+    if (!Object.keys(u).length) return err(400, { error: 'Nothing to update. Send consent_given or date_of_birth.' });
+    var c = op === OP ? bySlug(q.params.slug) : null; if (!c) return err(404, { error: 'Client not found' });
+    Object.keys(u).forEach(function (k) { c[k] = u[k]; });
+    return { success: true, client: { id: c.id, first_name: c.first_name, last_name: c.last_name, date_of_birth: c.date_of_birth, consent_given: c.consent_given, consent_date: c.consent_date }, updated: Object.keys(u) };
+  });
+  R('POST', '/hq/client/assessment', function (q) {
+    var b = q.body, op = b.operator_id === undefined ? 'proximity-care' : b.operator_id;
+    if (!b.client_id && !b.portal_slug) return err(400, { error: 'client_id or portal_slug required' });
+    if (op === OP) db.clients.filter(function (c) { return b.client_id ? c.id === b.client_id : c.portal_slug === b.portal_slug; })
+      .forEach(function (c) { c.assessment_notes = b.assessment_notes; c.assessment_completed_at = new Date().toISOString(); });
+    return { success: true };
+  });
+  R('POST', '/hq/audit-log', function (q) {
+    var b = q.body;
+    db.logs.push({ operator_id: b.operator_id === undefined ? 'proximity-care' : b.operator_id, event_type: b.action || 'hq_action', event_source: '/hq/audit-log', contact_name: b.entity || null,
+      contact_email: null, status: 'complete', payload: b.metadata ? JSON.stringify(b.metadata) : null, created_at: new Date().toISOString() });
+    return { success: true };
   });
 }());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
