@@ -635,7 +635,6 @@
     return { success: true, result: JSON.stringify(items.slice(0, 5)) };
   });
   R('GET', '/hq/cancellation-requests', function () { return { success: true, requests: [], pending_count: 0 }; });
-  R('GET', '/hq/client-time-off', function () { return { success: true, requests: [], pending_count: 0 }; });
   db.timeOff = db.timeOff || [];   // no leave is seeded; POST /hq/booking checks against this list as the server checks psw_time_off
   R('GET', '/hq/psw-time-off', function () { return { success: true, time_off: copy(db.timeOff) }; });
   R('GET', '/hq/psw-forms', function () { return { success: true, forms: [], total: 0, unacknowledged: 0 }; });
@@ -653,11 +652,6 @@
   R('GET', '/hq/overtime-flags', function () { var pc = PX.periodFor(today()); return { success: true, flags: [], checked: db.psws.length, overtime_threshold: 44, overtime_premium: 0.5, period_start: pc.start, period_end: pc.end }; });
   R('GET', '/hq/vitals', function () { return { success: true, vitals: [], total: 0, flagged_count: 0 }; });
   R('GET', '/hq/gps-exceptions', function (q) { return { success: true, out_of_range: [], missing_gps: [], by_psw: [], threshold_m: parseInt(q.query.threshold_m, 10) || 300, days: parseInt(q.query.days, 10) || 14, total_exceptions: 0 }; });
-  R('GET', '/hq/portal-access', function (q) {
-    var kind = q.query.kind || 'psw', people = (kind === 'psw' ? db.psws.map(function (p) { return { id: p.id, name: p.full_name, email: p.email }; }) : db.clients.map(function (c) { return { id: c.id, name: fullName(c), email: c.family_email }; }))
-      .map(function (x) { return { id: x.id, name: x.name, email: x.email, has_email: !!x.email, status: 'active', sendable: !!x.email, skip_reason: x.email ? null : 'no_email', waiting: false, sent_at: null }; });
-    return { success: true, kind: kind, people: people, counts: { total: people.length, waiting: 0, waiting_sendable: 0, no_email: people.filter(function (p) { return !p.email; }).length }, send_max: 100 };
-  });
   R('GET', '/hq/shift-offers', function () { return { success: true, offers: copy(db.offers), open_count: db.offers.length, total: db.offers.length }; });
   R('GET', '/hq/schedule-templates', function () { return { success: true, templates: [] }; });
   function bySlug(slug) { return db.clients.filter(function (c) { return c.portal_slug === slug; })[0]; }
@@ -1478,6 +1472,89 @@
     db.logs.push({ operator_id: b.operator_id === undefined ? 'proximity-care' : b.operator_id, event_type: b.action || 'hq_action', event_source: '/hq/audit-log', contact_name: b.entity || null,
       contact_email: null, status: 'complete', payload: b.metadata ? JSON.stringify(b.metadata) : null, created_at: new Date().toISOString() });
     return { success: true };
+  });
+  // SECTION 10, TIME OFF AND PORTAL ACCESS (Clients section 3a). As server.js 0505b4f4 answers them, faults kept
+  // (FINDINGS P88). Nothing is emailed: the demo has no mail.
+  //  GET /hq/client-time-off (26247): the agency's requests, newest first, 50 at most, by status (pending unless 'all').
+  //  The family portal's "Request a pause" (engine/family.js, POST /family/time-off) writes the same list, so in the linked
+  //  demo a family's request now reaches HQ; before this the demo answered an empty list always.
+  //  POST /hq/client-time-off/:id/respond (26263): approve cancels the client's scheduled shifts in the dates (HQ's button
+  //  and toast say "pause", P88) and tells each PSW; reject does not; either way the family gets a message in its thread.
+  //  GET /hq/portal-access (13142) and POST /hq/portal-access/send (13243): the server's skip rules (not active, care
+  //  ended, no portal address, no email), the first send clearing "waiting", the send time recorded. The PIN step is not
+  //  copied: no PIN is ever made, kept or sent here, and nothing is emailed; a send that passes the checks counts as sent.
+  db.clientTimeOff = db.clientTimeOff || [];
+  R('GET', '/hq/client-time-off', function (q) {
+    var op = q.query.operator_id === undefined ? 'proximity-care' : q.query.operator_id, st = q.query.status === undefined ? 'pending' : q.query.status;
+    var rows = db.clientTimeOff.filter(function (r) { return r.operator_id === op && (st === 'all' || r.status === st); })
+      .sort(function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0; }).slice(0, 50);
+    return { success: true, requests: copy(rows), pending_count: rows.filter(function (r) { return r.status === 'pending'; }).length };
+  });
+  R('POST', '/hq/client-time-off/:id/respond', function (q) {
+    var b = q.body, op = b.operator_id === undefined ? 'proximity-care' : b.operator_id, action = b.action, note = b.note, now = new Date().toISOString();
+    if (['approve', 'reject'].indexOf(action) < 0) return err(400, { error: 'action must be approve or reject' });
+    var row = db.clientTimeOff.filter(function (r) { return r.id === q.params.id && r.operator_id === op; })[0];
+    if (!row) return err(404, { error: 'Request not found' });
+    var before = copy(row); row.status = action === 'approve' ? 'approved' : 'rejected'; row.resolved_at = now; row.resolution_note = note || null; PX.notify('client_time_off', 'UPDATE', row, before);
+    var cancelled = 0;
+    if (action === 'approve') {
+      var bks = db.bookings.filter(function (k) { return (k.operator_id || OP) === op && k.client_name === row.client_name && k.status === 'scheduled' && k.scheduled_date >= row.from_date && k.scheduled_date <= row.until_date; });
+      bks.forEach(function (k) { var o = copy(k); k.status = 'cancelled'; k.cancelled_at = now; k.cancelled_by = 'hq'; k.cancellation_reason = 'Client time off approved'; PX.notify('bookings', 'UPDATE', k, o); });
+      cancelled = bks.length;
+      bks.map(function (k) { return k.assigned_to; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; }).forEach(function (psw) {
+        var n = { id: uuid(), operator_id: op, psw_name: psw, sender: 'system', message: 'Your upcoming shifts with ' + row.client_name + ' from ' + row.from_date + ' to ' + row.until_date + ' have been cancelled as the client requested time off. We will be in touch about reassignment.',
+          direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null, created_at: new Date().toISOString() };   // the table's defaults, as section 3's PSW notes
+        db.notes.push(n); PX.notify('psw_notes', 'INSERT', n); });
+    }
+    var fm = { id: uuid(), operator_id: op, client_slug: row.client_slug, sender: 'hq', read_at: null, created_at: new Date().toISOString(),
+      message: action === 'approve' ? 'Your time off request from ' + row.from_date + ' to ' + row.until_date + ' is confirmed. Visits for these dates have been paused.' + (note ? ' ' + note : '')
+        : 'Your time off request from ' + row.from_date + ' to ' + row.until_date + ' could not be confirmed.' + (note ? ' ' + note : ' Please contact the office.') };
+    db.famMessages.push(fm); PX.notify('family_messages', 'INSERT', fm);
+    return { success: true, action: action, cancelled: cancelled };
+  });
+  var FAMILY_ENDED = ['inactive', 'discharged', 'deceased'], PORTAL_MAX = 100, UUIDRE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  function portalSkip(kind, r) {
+    if (kind === 'psw' && String(r.status || '').toLowerCase() !== 'active') return 'not active';
+    if (kind === 'family' && FAMILY_ENDED.indexOf(String(r.status || '').trim().toLowerCase()) >= 0) return 'care ended';
+    if (kind === 'family' && !String(r.portal_slug || '').trim()) return 'no portal address';
+    if (!String((kind === 'psw' ? r.email : r.family_email) || '').trim()) return 'no email on file';
+    return null;
+  }
+  R('GET', '/hq/portal-access', function (q) {
+    var kind = q.query.kind === 'family' ? 'family' : q.query.kind === 'psw' ? 'psw' : null;
+    if (!kind) return err(400, { error: 'kind must be psw or family' });
+    var people = kind === 'psw'
+      ? db.psws.slice().sort(function (a, b) { return (a.full_name || '') < (b.full_name || '') ? -1 : (a.full_name || '') > (b.full_name || '') ? 1 : 0; }).map(function (r) { var why = portalSkip('psw', r);
+          return { id: r.id, name: r.full_name || '', email: r.email || '', has_email: !!(r.email && String(r.email).trim()), status: r.status || '', sendable: !why, skip_reason: why, waiting: !!r.pin_pending, sent_at: r.invited_at || null }; })
+      : db.clients.slice().sort(function (a, b) { return (a.first_name || '') < (b.first_name || '') ? -1 : (a.first_name || '') > (b.first_name || '') ? 1 : 0; }).map(function (r) { var why = portalSkip('family', r);
+          return { id: r.id, name: ((r.first_name || '') + ' ' + (r.last_name || '')).trim(), email: r.family_email || '', has_email: !!(r.family_email && String(r.family_email).trim()), status: r.status || '', sendable: !why, skip_reason: why, waiting: !!r.portal_pin_pending, sent_at: r.portal_invited_at || null }; });
+    var waiting = people.filter(function (p) { return p.waiting; }).length;
+    return { success: true, kind: kind, people: people, counts: { total: people.length, waiting: waiting, waiting_sendable: people.filter(function (p) { return p.waiting && p.sendable; }).length, no_email: people.filter(function (p) { return !p.has_email; }).length }, send_max: PORTAL_MAX };
+  });
+  R('POST', '/hq/portal-access/send', function (q) {
+    var b = q.body || {}, kind = b.kind === 'family' ? 'family' : b.kind === 'psw' ? 'psw' : null;
+    if (!kind) return err(400, { error: 'kind must be psw or family' });
+    var list = kind === 'psw' ? db.psws : db.clients, pend = kind === 'psw' ? 'pin_pending' : 'portal_pin_pending', sentCol = kind === 'psw' ? 'invited_at' : 'portal_invited_at', ids = [], nextAfter = null;
+    if (b.all_waiting === true) {
+      var after = typeof b.after === 'string' && UUIDRE.test(b.after.toLowerCase()) ? b.after.toLowerCase() : null;
+      ids = list.filter(function (r) { return r[pend] === true && (!after || String(r.id).toLowerCase() > after); }).map(function (r) { return Object.assign({}, r, { id: String(r.id).toLowerCase() }); })
+        .sort(function (x, y) { return x.id < y.id ? -1 : x.id > y.id ? 1 : 0; }).filter(function (r) { return !portalSkip(kind, r); }).slice(0, PORTAL_MAX).map(function (r) { return r.id; });
+      if (ids.length === PORTAL_MAX) nextAfter = ids[ids.length - 1];
+    } else if (Array.isArray(b.ids)) {
+      ids = b.ids.filter(function (x) { return typeof x === 'string'; }).map(function (x) { return x.toLowerCase(); }).filter(function (x, i, a) { return UUIDRE.test(x) && a.indexOf(x) === i; });
+      if (!ids.length) return err(400, { error: 'ids or all_waiting required' });
+      if (ids.length > PORTAL_MAX) return err(400, { error: 'At most ' + PORTAL_MAX + ' at a time' });
+    } else return err(400, { error: 'ids or all_waiting required' });
+    var out = { sent: 0, skipped: [], failed: [] };
+    ids.forEach(function (id) {
+      var r = list.filter(function (x) { return String(x.id).toLowerCase() === id && (x.operator_id || OP) === OP; })[0];
+      if (!r) { out.failed.push({ id: id, reason: 'not found' }); return; }
+      var name = kind === 'psw' ? (r.full_name || '') : ((r.first_name || '') + ' ' + (r.last_name || '')).trim(), why = portalSkip(kind, r);
+      if (why) { out.skipped.push({ id: id, name: name, reason: why }); return; }
+      if (r[pend]) r[pend] = false;   // the first send's claim
+      r[sentCol] = new Date().toISOString(); out.sent++;
+    });
+    return { success: true, kind: kind, asked: ids.length, sent: out.sent, skipped: out.skipped, failed: out.failed, waiting_left: list.filter(function (r) { return r[pend] === true; }).length, next_after: nextAfter };
   });
 }());
 /* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
