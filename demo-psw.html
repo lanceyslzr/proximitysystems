@@ -77,7 +77,9 @@
     // The page's own files go to the network as usual (in a srcdoc frame the address is about:srcdoc, so the base is the page around it).
     if (u.origin === location.origin || (location.protocol === 'about:' && u.origin === document.baseURI.replace(/^(https?:\/\/[^/]+).*$/, '$1'))) return realFetch(input, init);
     var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-    var body = init && init.body; var bodyText = typeof body === 'string' ? body : (body == null ? '' : '');
+    // Text goes as text; form data (a file upload, Clients section 3b) goes as the FormData itself, which PX.handle passes to the
+    // route as q.body (JSON.parse refuses it); any other body still goes as nothing.
+    var body = init && init.body; var bodyText = typeof body === 'string' ? body : (typeof FormData !== 'undefined' && body instanceof FormData) ? body : (body == null ? '' : '');
     // Request headers, names in lower case as a server reads them (the family portal sends its PIN in x-family-pin).
     var headers = {}; try { var hs = (init && init.headers) || (input && input.headers) || {};
       if (typeof Headers !== 'undefined' && hs instanceof Headers) hs.forEach(function (v, k) { headers[String(k).toLowerCase()] = v; });

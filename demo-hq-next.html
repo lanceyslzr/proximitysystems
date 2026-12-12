@@ -75,7 +75,9 @@
     // The page's own files go to the network as usual (in a srcdoc frame the address is about:srcdoc, so the base is the page around it).
     if (u.origin === location.origin || (location.protocol === 'about:' && u.origin === document.baseURI.replace(/^(https?:\/\/[^/]+).*$/, '$1'))) return realFetch(input, init);
     var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-    var body = init && init.body; var bodyText = typeof body === 'string' ? body : (body == null ? '' : '');
+    // Text goes as text; form data (a file upload, Clients section 3b) goes as the FormData itself, which PX.handle passes to the
+    // route as q.body (JSON.parse refuses it); any other body still goes as nothing.
+    var body = init && init.body; var bodyText = typeof body === 'string' ? body : (typeof FormData !== 'undefined' && body instanceof FormData) ? body : (body == null ? '' : '');
     // Request headers, names in lower case as a server reads them (the family portal sends its PIN in x-family-pin).
     var headers = {}; try { var hs = (init && init.headers) || (input && input.headers) || {};
       if (typeof Headers !== 'undefined' && hs instanceof Headers) hs.forEach(function (v, k) { headers[String(k).toLowerCase()] = v; });
@@ -1555,6 +1557,94 @@
       r[sentCol] = new Date().toISOString(); out.sent++;
     });
     return { success: true, kind: kind, asked: ids.length, sent: out.sent, skipped: out.skipped, failed: out.failed, waiting_left: list.filter(function (r) { return r[pend] === true; }).length, next_after: nextAfter };
+  });
+  // SECTION 11, THE CONSENT PDF AND DOCUMENT UPLOAD (Clients section 3b). As server.js 0505b4f4 answers them, faults kept
+  // (FINDINGS P89). Nothing is emailed: the demo has no mail.
+  //  POST /hq/generate-consent-pdf (14957): draws the PIPEDA consent record (the drawing below is the server's, line for
+  //  line), stores it under the client's folder, and RECORDS CONSENT (consent_given true, today, the version) whether or
+  //  not the family gave it (P89); no client column keeps the PDF's path.
+  //  POST /hq/client/:slug/docs (23018): the server's checks (fields, file type, document kind), the file stored under the
+  //  client's folder, service_agreement and photo_id paths kept on the client, a log row. Its "assessment" kind writes a
+  //  path into the assessment_date column, which a date column refuses and the server ignores; here nothing changes for
+  //  it either. The 15 MB limit (multer) is not copied: its refusal goes through Express's error handler, whose answer
+  //  is UNVERIFIED.
+  function drawConsent(doc, agencyName, agencyPhone, clientName, familyContact, generatedStr, docRef, consent_version) {
+// server.js lines 14982 to 15015 (the contact line's phone: the server prints one agency's number for every agency,
+// P89; the invented agency's own number here, CLAUDE)
+      const W = doc.page.width, L = 56, R = W - 56, CW = R - L; let y = 0;
+      doc.rect(0,0,W,90).fill('#07090c');
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(13).text(agencyName.toUpperCase(),L,22,{width:CW-100});
+      doc.fillColor('#6dbdd4').font('Helvetica').fontSize(8.5).text('PIPEDA Consent Record  ·  Personal Information Protection and Electronic Documents Act',L,40);
+      doc.fillColor('#c9a96e').font('Helvetica-Bold').fontSize(11).text('CONSENT TO COLLECT AND USE PERSONAL INFORMATION',L,60);
+      doc.fillColor('#a8bfc4').font('Helvetica').fontSize(8).text('REF:',R-110,24,{width:110,align:'right'});
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(9).text(docRef,R-110,36,{width:110,align:'right'});
+      doc.fillColor('#c9a96e').font('Helvetica').fontSize(8).text(`v${consent_version}`,R-110,50,{width:110,align:'right'});
+      y=106; doc.rect(L,y,CW,44).strokeColor('#dde1e7').lineWidth(0.5).stroke(); doc.rect(L,y,CW,16).fill('#f5f7fa');
+      doc.fillColor('#555').font('Helvetica-Bold').fontSize(7.5).text('CONSENT GIVEN BY',L+8,y+5,{characterSpacing:1});
+      doc.fillColor('#1a1a1a').font('Helvetica-Bold').fontSize(10).text(`${familyContact}  ·  Client: ${clientName}`,L+8,y+22);
+      doc.fillColor('#888').font('Helvetica').fontSize(8.5).text(`Date: ${generatedStr}  ·  Version: ${consent_version}  ·  Reference: ${docRef}`,L+8,y+36);
+      const section = (title, body, sy) => {
+        doc.moveTo(L,sy).lineTo(R,sy).strokeColor('#dde1e7').lineWidth(0.4).stroke();
+        doc.rect(L,sy+1,CW,15).fill('#f5f7fa');
+        doc.fillColor('#444').font('Helvetica-Bold').fontSize(8).text(title,L+8,sy+5,{characterSpacing:0.8});
+        doc.fillColor('#2c2c2c').font('Helvetica').fontSize(9.5).text(body,L+8,sy+20,{width:CW-16,lineGap:3});
+        return sy+20+doc.heightOfString(body,{width:CW-16})+14;
+      };
+      y=160;
+      y=section('1. WHAT INFORMATION WE COLLECT',`We collect the following personal information about ${clientName}: full name, date of birth, address, phone number, health conditions, medications, allergies, mobility status, physician contact, emergency contacts, and care preferences. We also collect information about family representatives.`,y);
+      y=section('2. WHY WE COLLECT IT',`This information is collected solely to provide safe, appropriate personal support care to ${clientName}. It enables us to match the right caregiver, create accurate care plans, respond to emergencies, and communicate with family.`,y);
+      y=section('3. WHO WE SHARE IT WITH',`Information is shared only with: (a) Personal Support Workers assigned to ${clientName}'s care on a need-to-know basis; (b) your designated family contacts; (c) the care coordinator; (d) emergency services if required. We do not sell or share information with third parties.`,y);
+      y=section('4. HOW WE STORE IT',`All personal information is stored securely in encrypted cloud databases (Supabase, operating on servers in Canada and the United States). Access is restricted to authorized staff only. Data is retained for a minimum of 7 years after discharge as required by applicable legislation.`,y);
+      y=section('5. YOUR RIGHTS',`You have the right to: access the personal information we hold; request corrections; withdraw consent at any time (understanding this may affect our ability to provide care); and request deletion subject to legal retention requirements.`,y);
+      y=section('6. CONTACT',`For any privacy questions: ${agencyName}  ·  proximitycares.ca  ·  ${agencyPhone}`,y);
+      if(y>doc.page.height-100){doc.addPage();y=40;} y+=4;
+      doc.rect(L,y,CW,52).fill('rgba(61,138,122,.05)'); doc.rect(L,y,CW,52).strokeColor('#3d8a7a').lineWidth(0.5).stroke();
+      doc.fillColor('#1a1a1a').font('Helvetica-Bold').fontSize(9.5).text('CONSENT CONFIRMATION',L+10,y+8);
+      doc.fillColor('#2c2c2c').font('Helvetica').fontSize(9).text(`By proceeding with care services, ${familyContact} confirms consent to the collection, use, and sharing of ${clientName}'s personal information as described above. This consent was recorded electronically on ${generatedStr}.`,L+10,y+22,{width:CW-20});
+      const footY=doc.page.height-32;
+      doc.moveTo(L,footY-8).lineTo(R,footY-8).strokeColor('#dde1e7').lineWidth(0.3).stroke();
+      doc.fillColor('#aaa').font('Helvetica').fontSize(7.5).text(`${docRef}  ·  PIPEDA Consent v${consent_version}  ·  Generated by Proximity Systems  ·  ${generatedStr}`,L,footY,{width:CW,align:'center'});
+// END server.js lines 14982 to 15015
+  }
+  R('POST', '/hq/generate-consent-pdf', function (q) {
+    var b = q.body || {}, _auth = OP, operator_id = b.operator_id, client_slug = b.client_slug, consent_version = b.consent_version === undefined ? '2.0' : b.consent_version;
+    if (!operator_id || !client_slug) return err(400, { error: 'operator_id and client_slug required' });
+    if (_auth !== operator_id) return err(403, { error: 'Token does not match operator' });
+    var cs = db.clients.filter(function (c) { return (c.operator_id || OP) === operator_id && c.portal_slug === client_slug; });
+    if (cs.length !== 1) return err(404, { error: 'Client not found' });   // .single()
+    var c = cs[0], op = db.agency || {};
+    var agencyName = op.agency_name || 'Proximity Care Services Inc.', agencyPhone = op.owner_phone || '';   // CLAUDE: the phone, see drawConsent
+    var clientName = (c.first_name + ' ' + c.last_name).trim(), familyContact = c.family_contact_name || clientName, now = new Date();
+    var generatedStr = now.toLocaleString('en-CA', { timeZone: 'America/Toronto', dateStyle: 'long', timeStyle: 'short' });
+    var docRef = 'CON-' + now.getUTCFullYear() + '-' + String(c.id).slice(-6).toUpperCase();   // the server's clock is UTC
+    return PX.loadPdfKit().then(function (PDFDocument) {
+      var doc = new PDFDocument({ margin: 0, size: 'A4' }); var bytes = PX.pdfBytes(doc);
+      drawConsent(doc, agencyName, agencyPhone, clientName, familyContact, generatedStr, docRef, consent_version); doc.end(); return bytes;
+    }).then(function (pdf) {
+      var filePath = client_slug + '/consent_' + consent_version + '_' + Date.now() + '.pdf';
+      PX.putFile('client-documents', filePath, pdf, 'application/pdf');
+      db.clients.forEach(function (x) { if (x.portal_slug === client_slug && (x.operator_id || OP) === operator_id) { x.consent_given = true; x.consent_date = now.toISOString(); x.consent_version = consent_version; } });
+      var mail = { sent: false, reason: c.family_email ? 'suppressed' : 'no_recipient' };
+      return { success: true, doc_ref: docRef, pdf_url: filePath, consent_version: consent_version, emailed: mail.sent === true, email_result: mail.sent ? 'sent' : mail.reason };
+    }, function (e) { return err(500, { error: e && e.message || String(e) }); });
+  });
+  var MIME_DOCS = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+  R('POST', '/hq/client/:slug/docs', function (q) {
+    var fd = q.body, get = function (k) { return fd && typeof fd.get === 'function' ? fd.get(k) : null; };
+    var slug = q.params.slug, operator_id = get('operator_id'), doc_type = get('doc_type'), file = get('file');
+    if (!(file && typeof file === 'object' && 'size' in file)) file = null;
+    if (!slug || !operator_id || !doc_type || !file) return err(400, { error: 'Missing slug, operator_id, doc_type, or file' });
+    if (MIME_DOCS.indexOf(file.type) < 0) return err(400, { error: 'File type not allowed: ' + file.type + '. Allowed: ' + MIME_DOCS.join(', ') });
+    if (['service_agreement', 'photo_id', 'assessment', 'poa_document', 'insurance_card', 'other'].indexOf(doc_type) < 0) return err(400, { error: 'Invalid doc_type' });
+    var folder = slug.replace(/[^a-z0-9-]/g, '_'), filePath = folder + '/' + doc_type + '_' + Date.now() + '_' + String(file.name || '').replace(/[^a-z0-9._-]/gi, '_');
+    return file.arrayBuffer().then(function (buf) {
+      PX.putFile('client-documents', filePath, new Uint8Array(buf), file.type);
+      var col = { service_agreement: 'service_agreement_url', photo_id: 'client_photo_url' }[doc_type];
+      if (col) db.clients.forEach(function (c) { if (c.portal_slug === slug && (c.operator_id || OP) === operator_id) { c[col] = filePath; c.updated_at = new Date().toISOString(); } });
+      db.logs.push({ operator_id: operator_id, event_type: 'client.document.uploaded', event_source: 'hq', contact_name: slug, contact_email: null, status: 'success',
+        payload: { doc_type: doc_type, file: file.name, url: filePath }, created_at: new Date().toISOString() });
+      return { success: true, doc_type: doc_type, url: filePath };
+    });
   });
 }());
 /* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
