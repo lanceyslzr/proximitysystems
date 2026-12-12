@@ -577,10 +577,10 @@
     // as neq never matches NULL) and .order('created_at', { ascending: false }) (found in the Clients audit).
     var clients = db.clients.filter(function (c) { return c.status != null && c.status !== 'inactive'; })
       .sort(function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0; }).map(function (c) { return pick(c, CLIENT_KEYS); });
-    return { success: true, operator_id: OP, payments: [], leads: [], clients: clients, bookings: bookings, purchases: [],
+    return { success: true, operator_id: OP, payments: [], leads: PX.leadsForOverview ? PX.leadsForOverview() : [], clients: clients, bookings: bookings, purchases: [],
       messages: logs.filter(function (l) { return l.event_type === 'family_message'; }).slice(0, 10), recent_activity: logs.slice(0, 20),
       psws: db.psws.map(function (p) { return pick(p, PSW_KEYS); }), onboarding_step: 10, onboarding_completed_at: '2025-04-01T12:00:00.000+00:00',
-      counts: { leads: 0, clients: clients.length, bookings_upcoming: bookings.length, purchases_total: 0,
+      counts: { leads: PX.leadsCount ? PX.leadsCount() : 0, clients: clients.length, bookings_upcoming: bookings.length, purchases_total: 0,
         open_incidents: db.visits.filter(function (v) { return v.incident_reported && v.incident_resolved !== true; }).length,
         revenue_month: billed, psw_cost_month: cost, margin_month: billed - cost, margin_period: billed - cost, period_label: lab(pc),
         period_start: pc.start, period_end: pc.end, period_hours: Math.round(cH * 100) / 100,
@@ -1655,6 +1655,88 @@
         payload: { doc_type: doc_type, file: file.name, url: filePath }, created_at: new Date().toISOString() });
       return { success: true, doc_type: doc_type, url: filePath };
     });
+  });
+}());
+
+/* HQ, SECTION 12, LEADS (Leads section 1). As server.js 0505b4f4 answers them, faults kept (FINDINGS P91 to P93).
+   The demo agency's leads are invented (example.com addresses, 555-01XX numbers) and kept whole in the engine, the
+   way the leads table keeps 31 columns; the overview sends HQ only the nine it really selects (10039), newest first,
+   50 at most, with counts.leads the exact count of all (10210). One lead belongs to another agency and is never sent:
+   it is there so a write to it answers 404 as T1 (BUILD_PLAN 4.97) does. The lead form sends the Day 1 email itself
+   (3898), so a lead with an email carries day1_sent; nothing ever sets day3_sent or day7_sent, and no lead sequence
+   exists (P91), so the demo has none either. Nothing is emailed: the demo has no mail.
+    POST /hq/lead-status (10432): status required (400 "Missing id or status"), one of the server's nine (400 "Invalid
+      status"), the lead found by its id AND the session's agency (400 "Missing id", 404 "Lead not found"); converted
+      also marks the lead's sequence converted (there is none).
+    PATCH /hq/lead-status (10453): the same without the sequence.
+    DELETE /hq/lead/:id (10470): the same lookup, then the row goes.
+    POST /onboarding/convert (9640): contact_email required (400 "Missing fields"); marks a sequence that does not
+      exist; success either way, as the server.
+    POST /followup/run (5340): HQ sends no agency, so the server takes every agency's due emails (P92); the demo has no
+      email queue, so it answers as the server does with nothing to do: ok, 0 processed, 0 sent. Its heartbeat row goes
+      to another agency's log on the server (proximity-care), so none shows here.
+   Close Deal (/operator/manual-close) stays unanswered (501): it makes a new agency (FINDINGS P94) and the demo makes
+   none. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function copy(o) { return JSON.parse(JSON.stringify(o)); }
+  function err(status, e) { return { status: status, json: e }; }
+  var LEAD_KEYS = ['id', 'first_name', 'last_name', 'email', 'phone', 'status', 'care_type_interest', 'source', 'created_at'];
+  var STATUSES = ['new', 'cold', 'contacted', 'demo', 'call', 'closed', 'converted', 'dead', 'booked'];
+  var ago = function (min) { return new Date(Date.now() - min * 60000).toISOString(); };
+  // [first, last, email, phone, city, care for, care type, urgency, source, status, minutes ago, preferred time, notes]
+  var SEED = [
+    ['Marguerite', 'Okafor', 'marguerite.o@example.com', '905-555-0141', 'Mississauga', 'Mother', 'Personal care', 'This week', 'website', 'new', 35, 'Weekday mornings', null],
+    ['Desmond', 'Laurier', null, '905-555-0142', 'Oakville', 'Father', 'Companionship', 'This month', 'google_ads', 'new', 16 * 60, null, null],
+    ['Priya', 'Halvorsen', 'priya.h@example.com', null, 'Brampton', 'Husband', 'Dementia care', 'Urgent', 'website', 'contacted', 45 * 60, 'Evenings', 'Asked about overnight visits.'],
+    ['Tomasz', 'Erikson', 'tomasz.e@example.com', '905-555-0144', 'Mississauga', 'Mother', 'Live in', 'This month', 'referral', 'booked', 5 * 1440, null, 'Assessment booked for Friday.'],
+    ['Henrietta', 'Abara', 'henrietta.a@example.com', '905-555-0145', 'Etobicoke', 'Self', 'Personal care', 'This week', 'website', 'converted', 7 * 1440, null, null],
+    ['Gideon', 'Marsh', 'gideon.m@example.com', '905-555-0147', 'Milton', 'Wife', 'Respite', 'Just looking', 'website', 'dead', 18 * 1440, null, 'Chose a family member instead.'],
+    ['Solveig', 'Nakamura', 'solveig.n@example.com', '905-555-0148', 'Mississauga', 'Father', 'Post hospital', 'Urgent', 'facebook', 'new', 25 * 1440, null, null]
+  ];
+  db.leads = db.leads || SEED.map(function (s, i) {
+    var at = ago(s[10]);
+    return { id: 'd3e0a5c1-7b2f-4c1e-9a0d-5e1f0000000' + i, operator_id: OP, lead_type: 'family', first_name: s[0], last_name: s[1], email: s[2], phone: s[3],
+      city: s[4], care_needed_for: s[5], care_type_interest: s[6], urgency: s[7], source: s[8], status: s[9], preferred_time: s[11], notes: s[12],
+      day1_sent: !!s[2], day3_sent: false, day7_sent: false, created_at: at, updated_at: at };
+  }).concat([{ id: 'd3e0a5c1-7b2f-4c1e-9a0d-5e1f00000099', operator_id: 'other-agency', lead_type: 'family', first_name: 'Not', last_name: 'Ours',
+    email: 'not.ours@example.com', phone: '905-555-0199', status: 'new', source: 'website', day1_sent: true, day3_sent: false, day7_sent: false, created_at: ago(90), updated_at: ago(90) }]);
+  var mine = function () { return db.leads.filter(function (l) { return l.operator_id === OP; }); };
+  PX.leadsForOverview = function () {
+    return mine().slice().sort(function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0; }).slice(0, 50)
+      .map(function (l) { var r = {}; LEAD_KEYS.forEach(function (k) { r[k] = l[k] === undefined ? null : l[k]; }); return r; });
+  };
+  PX.leadsCount = function () { return mine().length; };
+  // hqOwnLead (10418): the agency is the session's, the id from the path, else lead_id, else id in the body.
+  function own(q) {
+    var lid = (q.params && q.params.id) || (q.body && (q.body.lead_id || q.body.id));
+    if (!lid) return err(400, { error: 'Missing id' });
+    var lead = db.leads.filter(function (l) { return l.id === lid && l.operator_id === OP; })[0];
+    return lead ? { lead: lead } : err(404, { error: 'Lead not found' });
+  }
+  function setStatus(q) {
+    var status = q.body && q.body.status;
+    if (!status) return err(400, { error: 'Missing id or status' });
+    if (STATUSES.indexOf(status) < 0) return err(400, { error: 'Invalid status' });
+    var o = own(q); if (!o.lead) return o;
+    o.lead.status = status; o.lead.updated_at = new Date().toISOString();
+    return { success: true };
+  }
+  R('POST', '/hq/lead-status', setStatus);
+  R('PATCH', '/hq/lead-status', setStatus);
+  R('DELETE', '/hq/lead/:id', function (q) {
+    var o = own(q); if (!o.lead) return o;
+    db.leads.splice(db.leads.indexOf(o.lead), 1);
+    return { success: true };
+  });
+  R('POST', '/onboarding/convert', function (q) {
+    if (!(q.body && q.body.contact_email)) return err(400, { error: 'Missing fields' });
+    return { success: true };
+  });
+  R('POST', '/followup/run', function (q) {
+    var raw = q.body && q.body.operator_id, opId = (typeof raw === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(raw)) ? raw : null;
+    return { ok: true, started_at: new Date().toISOString(), operator_id: opId, processed: 0, sent: 0, unrenderable: 0, unknown_keys: {}, errors: [] };
   });
 }());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
