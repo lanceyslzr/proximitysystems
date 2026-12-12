@@ -3776,6 +3776,29 @@ html:has(#sect-clients.active),body:has(#sect-clients.active){background:#faf8f4
 .nx-c-vers{display:flex;flex-direction:column;gap:12px}
 .nx-c-fld .nx-c-inp{flex:0 0 auto;height:44px}
 .nx-seg button[role="radio"][aria-checked="true"]{background:#ffffff;color:#1e2420;font-weight:600;box-shadow:0 1px 2px rgba(30,36,32,.16)}
+/* Leads (Leads section 2, Lance's pick A) */
+#sect-leads.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding:0!important}
+#sect-leads > :not(#nx-leads){display:none!important}
+html:has(#sect-leads.active),body:has(#sect-leads.active){background:#faf8f4!important}
+.nx-leads{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px;color:#1e2420}
+.nx-leads h1{margin:0;font-size:28px;line-height:36px;font-weight:600;color:#1e2420}
+.nx-leads h2{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#1e2420}
+.nx-leads p{margin:0}
+.nx-l-q{max-width:880px;flex:0 0 auto}
+.nx-l-groups{display:flex;flex-direction:column;gap:24px;max-width:880px}
+.nx-l-grp{display:flex;flex-direction:column;gap:8px}
+.nx-l-n{font-weight:400}
+.nx-l-row{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 16px;border:1px solid rgba(30,36,32,.12);border-radius:16px;background:#ffffff}
+.nx-l-row:has(.nx-l-open[aria-expanded="true"]){border-color:#3d7a8a}
+.nx-l-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.nx-l-open{flex:1 1 240px;min-width:0;display:flex;align-items:center;gap:12px;min-height:48px;padding:0;border:0;background:transparent;font:inherit;color:#1e2420;text-align:left;cursor:pointer}
+.nx-l-open .nx-c-w span{font-size:14px;line-height:20px;color:#2c5d6b}
+.nx-l-av{flex:0 0 40px;height:40px;font-size:14px;line-height:20px}
+.nx-l-more{display:flex;flex-direction:column;gap:16px;margin-top:8px;padding:16px 0 8px;border-top:1px solid rgba(30,36,32,.12)}
+.nx-l-stepw{display:flex;flex-direction:column;gap:8px}
+.nx-l-seg{flex-wrap:wrap;align-self:flex-start}
+.nx-l-sp{flex:1 1 auto}
+@media (max-width:599px){.nx-leads{padding:16px 16px 16px}.nx-leads h1{font-size:22px;line-height:28px}.nx-l-open{flex-basis:200px}}
 </style>
 </head>
 <body>
@@ -4269,6 +4292,16 @@ html:has(#sect-clients.active),body:has(#sect-clients.active){background:#faf8f4
 
 <!-- LEADS -->
 <div class="section" id="sect-leads">
+
+<div class="nx nx-leads" id="nx-leads">
+<div class="nx-s-bar">
+<div class="nx-s-head"><h1>Leads</h1><p class="nx-muted" id="nx-l-sum"></p></div>
+</div>
+<input class="nx-c-inp nx-l-q" type="search" id="nx-l-q" placeholder="Search leads" aria-label="Search leads" autocomplete="off">
+<p class="nx-muted" id="nx-l-cap" hidden></p>
+<div class="nx-l-groups" id="nx-l-groups" aria-live="polite"></div>
+</div>
+
   <div class="section-header">
     <span class="section-title">Leads</span>
     <div class="sect-action" onclick="triggerFollowUp()">↻ Follow-up</div>
@@ -23188,6 +23221,138 @@ if ('serviceWorker' in navigator) {
     new MutationObserver(function () { if (sect.classList.contains('active')) soon(); }).observe(sect, { attributes: true, attributeFilter: ['class'] });
     // A sheet closing after a save reloads the open client's own reads.
     var sh = $('client-sheet'); if (sh) new MutationObserver(function () { if (!sh.classList.contains('open') && state.open) loadPer(state.open); }).observe(sh, { attributes: true, attributeFilter: ['class'] });
+    render();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>
+<script id="nx-leads">
+/* HQ next, Leads (PLAN-HQ-REBUILD.md, Lance's pick "A. Call list"). Leads section 2: one list in place of HQ's two
+   screens over the same leads (Leads and the CRM Pipeline, which use two sets of words, P93). Grouped by where each
+   lead is: Not contacted yet (oldest waiting first), Contacted, Assessment booked, then Closed folded (Became a client,
+   Lost). A lead opens in place.
+   It reads what HQ reads: D.leads and D.counts.leads (GET /hq/overview, the nine columns: id, first_name, last_name,
+   email, phone, status, care_type_interest, source, created_at). Nothing else exists in HQ, so nothing else is shown;
+   what is kept but never sent (who needs care, city, urgency, best time, notes, the follow up flags) is named in a note
+   (P91). Every action runs HQ's own function as HQ's own buttons do: setStatus with activeLead set (the status sheet),
+   convertLead (the card's Convert, which also stops the lead's emails), sendIntakeLinkFromLead (Intake Link),
+   deleteLeadFromSwipe (the swipe panel's Delete), here behind a confirm. Call, Text and Email are tel:, sms: and
+   mailto: links built from the digits and the address, never from markup.
+   The steps and the server's words (display rules, flagged in the plan): Not contacted yet = new (and the Pipeline's
+   cold); Contacted = contacted; Assessment booked = booked (and the Pipeline's demo, labelled Assessment there); Became
+   a client = converted (and the Pipeline's call, labelled Signed there); Lost = dead. The Pipeline's closed means
+   either, and 'paid' is a sales record filed under the agency (BUILD_PLAN 4.96 B): both sit under Closed as "Other",
+   with the word the server holds. A step picked here writes the Leads words only. "Waiting N days" shows on a lead not
+   contacted for two days or more (Claude's rule). Left out on purpose: Follow-up (runs every agency's queue, P92), the
+   Pipeline's Demo link (dead, P93) and Close Deal (P94).
+   Text is set with textContent only (P90 is HQ's old list, which still draws hidden beside this one). */
+(function () {
+  var TZ = 'America/Toronto', MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  var STEP = { new: 'new', cold: 'new', contacted: 'contacted', booked: 'booked', demo: 'booked', converted: 'converted', call: 'converted', dead: 'dead' };
+  var WORDS = [['new', 'New'], ['contacted', 'Contacted'], ['booked', 'Assessment booked'], ['converted', 'Became a client'], ['dead', 'Lost']];
+  var SOURCE = { website: 'Website form', lead_form: 'Website form', google_ads: 'Google ad', facebook: 'Facebook', referral: 'Referral', instagram: 'Instagram' };
+  var state = { open: null, q: '', closed: false };
+  function leads() { return (typeof D !== 'undefined' && D && D.leads) || []; }
+  function nameOf(l) { var n = ((l.first_name || '') + ' ' + (l.last_name || '')).trim(); return n || l.email || l.phone || 'No name given'; }
+  function initials(n) { return n.split(/\s+/).map(function (w) { return w[0] || ''; }).join('').toUpperCase().slice(0, 2); }
+  function stepOf(l) { return STEP[l.status || 'new'] || 'other'; }
+  function source(s) { return s ? (SOURCE[s] || String(s).replace(/[_-]+/g, ' ').replace(/^./, function (c) { return c.toUpperCase(); })) : 'Not recorded'; }
+  function torontoDay(iso) { return new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ }); }
+  function dayDiff(a, b) { return Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 86400000); }
+  function waited(l) { return l.created_at ? dayDiff(tzTodayStr(), torontoDay(l.created_at)) : 0; }
+  function received(iso) {
+    if (!iso) return 'Date not recorded';
+    var d = torontoDay(iso), n = dayDiff(tzTodayStr(), d), t = new Date(iso).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).replace('AM', 'a.m.').replace('PM', 'p.m.');
+    if (n === 0) return 'Today, ' + t; if (n === 1) return 'Yesterday, ' + t;
+    var x = new Date(d + 'T12:00:00Z'); return DAYS[x.getUTCDay()] + ', ' + MON[x.getUTCMonth()] + ' ' + x.getUTCDate() + (d.slice(0, 4) !== tzTodayStr().slice(0, 4) ? ', ' + d.slice(0, 4) : '');
+  }
+  var digits = function (p) { return String(p || '').replace(/[^0-9+]/g, ''); };
+  function link(text, href, cls) { var a = el('a', 'nx-btn ' + cls, text); a.href = href; return a; }
+  function reach(l) { return l.phone && digits(l.phone) ? link('Call', 'tel:' + digits(l.phone), 'nx-btn-s') : l.email ? link('Email', 'mailto:' + encodeURIComponent(l.email).replace(/%40/g, '@'), 'nx-btn-s') : null; }
+
+  function row(l) {
+    var n = nameOf(l), open = state.open === l.id, box = el('div', 'nx-l-row'); box.setAttribute('data-id', l.id);
+    var head = el('div', 'nx-l-head');
+    var b = el('button', 'nx-l-open'); b.type = 'button'; b.setAttribute('aria-expanded', String(open)); b.setAttribute('aria-controls', 'nx-l-d-' + l.id);
+    b.appendChild(el('span', 'nx-s-av nx-l-av', initials(n))).setAttribute('aria-hidden', 'true');
+    var w = el('span', 'nx-c-w'); w.appendChild(el('b', null, n));
+    w.appendChild(el('span', null, [l.care_type_interest || 'Care not given', source(l.source), received(l.created_at)].join('. ')));
+    b.appendChild(w); head.appendChild(b);
+    var d = waited(l); if (stepOf(l) === 'new' && d >= 2) head.appendChild(el('span', 'nx-pill nx-p-warn', 'Waiting ' + d + ' days'));
+    if (stepOf(l) === 'other') head.appendChild(el('span', 'nx-pill nx-p-done', 'Marked ' + l.status));
+    var r = reach(l); if (r) head.appendChild(r);
+    box.appendChild(head);
+    b.addEventListener('click', function (ev) { state.open = open ? null : l.id; render(); var x = document.querySelector('#nx-l-groups [data-id="' + l.id + '"] .nx-l-open'); if (x) x.focus({ focusVisible: ev.detail === 0 }); });
+    if (open) box.appendChild(details(l, n));
+    return box;
+  }
+  function details(l, n) {
+    var p = el('div', 'nx-l-more'); p.id = 'nx-l-d-' + l.id;
+    var dl = el('dl', 'nx-v-dl');
+    [['Phone', l.phone || 'None given'], ['Email', l.email || 'None given'], ['Care wanted', l.care_type_interest || 'Not given'], ['Came from', source(l.source)], ['Received', received(l.created_at)]]
+      .forEach(function (x) { dl.appendChild(el('dt', null, x[0])); dl.appendChild(el('dd', null, x[1])); });
+    p.appendChild(dl);
+    var sw = el('div', 'nx-l-stepw'), lab = el('span', 'nx-muted', 'Where this lead is'); lab.id = 'nx-l-sl-' + l.id; sw.appendChild(lab);
+    var seg = el('div', 'nx-seg nx-l-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-labelledby', lab.id);
+    var cur = stepOf(l);
+    WORDS.forEach(function (x) {
+      var s = el('button', null, x[1]); s.type = 'button'; s.setAttribute('aria-pressed', String(cur === x[0])); s.setAttribute('data-step', x[0]);
+      s.addEventListener('click', function () { if (cur === x[0]) return; activeLead = l.id; if (x[0] === 'converted') convertLead(l.id, l.email || ''); else setStatus(x[0]); });
+      seg.appendChild(s);
+    });
+    sw.appendChild(seg); p.appendChild(sw);
+    if (cur === 'other') p.appendChild(el('p', 'nx-muted', 'The server has this lead as "' + l.status + '", a word this list does not use. Pick a step to set it.'));
+    var bar = el('div', 'nx-s-bar');
+    if (l.phone && digits(l.phone)) { bar.appendChild(link('Call', 'tel:' + digits(l.phone), 'nx-btn-p')); bar.appendChild(link('Text', 'sms:' + digits(l.phone), 'nx-btn-s')); }
+    if (l.email) { var ib = el('button', 'nx-btn nx-btn-s', 'Send intake form'); ib.type = 'button'; ib.addEventListener('click', function () { sendIntakeLinkFromLead(l.email, ((l.first_name || '') + ' ' + (l.last_name || '')).trim(), ''); }); bar.appendChild(ib); }
+    bar.appendChild(el('span', 'nx-l-sp'));
+    var del = el('button', 'nx-btn nx-c-danger', 'Delete lead'); del.type = 'button';
+    del.addEventListener('click', function () { if (!window.confirm('Delete the lead for ' + n + '? This cannot be undone.')) return; state.open = null; deleteLeadFromSwipe(l.id); });
+    bar.appendChild(del); p.appendChild(bar);
+    p.appendChild(el('p', 'nx-c-gap', 'Who needs care, the city, how soon, the best time to call and any notes are kept for each lead but not sent to HQ yet, so they cannot show here. Fix pending in the portal chat (P91).'));
+    return p;
+  }
+  function group(title, rows) {
+    var s = el('section', 'nx-l-grp'), h = el('h2', null, title + ' '); h.appendChild(el('span', 'nx-muted nx-l-n', String(rows.length))); s.appendChild(h);
+    rows.forEach(function (l) { s.appendChild(row(l)); }); return s;
+  }
+  function render() {
+    var all = leads(), q = state.q.trim().toLowerCase();
+    var by = function (st) { return all.filter(function (l) { return stepOf(l) === st; }); };
+    var fresh = by('new'), oldest = fresh.reduce(function (m, l) { return Math.max(m, waited(l)); }, 0);
+    $('nx-l-sum').textContent = !all.length ? 'No leads yet. Leads from your website form show here.'
+      : all.length + (all.length === 1 ? ' lead. ' : ' leads. ') + (fresh.length ? fresh.length + ' not contacted yet; the oldest ' + (oldest ? 'has waited ' + oldest + (oldest === 1 ? ' day.' : ' days.') : 'came in today.') : 'All have been contacted.');
+    var total = typeof D !== 'undefined' && D && D.counts && D.counts.leads;
+    $('nx-l-cap').hidden = !(total > all.length); $('nx-l-cap').textContent = 'Showing the newest ' + all.length + ' of ' + total + '. HQ is sent no more than that.';
+    var match = function (l) { return !q || [nameOf(l), l.email, l.phone, l.care_type_interest].some(function (v) { return String(v || '').toLowerCase().indexOf(q) >= 0; }); };
+    var newest = function (a, b) { return (b.created_at || '').localeCompare(a.created_at || ''); };
+    var g = $('nx-l-groups'); g.textContent = '';
+    var shown = 0, add = function (title, rows) { rows = rows.filter(match); shown += rows.length; if (rows.length) g.appendChild(group(title, rows)); };
+    add('Not contacted yet', fresh.slice().sort(function (a, b) { return -newest(a, b); }));
+    add('Contacted', by('contacted').sort(newest));
+    add('Assessment booked', by('booked').sort(newest));
+    var closed = by('converted').concat(by('dead'), by('other')).filter(match).sort(newest);
+    if (closed.length) {
+      var cs = el('section', 'nx-l-grp'), bar = el('div', 'nx-s-bar'), h = el('h2', 'nx-l-sp', 'Closed');
+      var tb = el('button', 'nx-btn nx-btn-t', state.closed || q ? 'Hide' : 'Show ' + closed.length); tb.type = 'button'; tb.setAttribute('aria-expanded', String(state.closed || !!q));
+      tb.addEventListener('click', function () { state.closed = !state.closed; render(); });
+      bar.appendChild(h); if (!q) bar.appendChild(tb); cs.appendChild(bar);
+      var c = by('converted').filter(match).length, d = by('dead').filter(match).length, o = by('other').filter(match).length;
+      cs.appendChild(el('p', 'nx-muted', [c ? c + ' became ' + (c === 1 ? 'a client' : 'clients') : '', d ? d + ' lost' : '', o ? o + ' other' : ''].filter(Boolean).join(', ') + '.'));
+      if (state.closed || q) closed.forEach(function (l) { cs.appendChild(row(l)); });
+      g.appendChild(cs); shown += closed.length;
+    }
+    if (q && !shown) g.appendChild(el('p', 'nx-muted', 'No leads match.'));
+  }
+  function start() {
+    var root = $('nx-leads'); if (!root) return; var sect = $('sect-leads');
+    $('nx-l-q').addEventListener('input', function () { state.q = this.value; render(); });
+    // Draw again whenever HQ redraws its own list (after loadAll, a status write, a delete) and when Leads opens.
+    var t = null, soon = function () { clearTimeout(t); t = setTimeout(function () { if (sect.classList.contains('active')) render(); }, 150); };
+    new MutationObserver(soon).observe($('leads-list'), { childList: true, subtree: true });
+    new MutationObserver(function () { if (sect.classList.contains('active')) soon(); }).observe(sect, { attributes: true, attributeFilter: ['class'] });
     render();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
