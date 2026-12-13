@@ -2822,6 +2822,186 @@
       balance: _after && _after.ok ? Math.max(0, _after.balance) : null, invoice_paid: !!(_after && _after.ok && (_after.settled || _after.balance <= 0.004)) };
   });
 }());
+
+/* HQ, SECTION 16, PAYMENT REMINDERS (Revenue R3). As server.js 0505b4f4 answers them:
+    PATCH /hq/client/:id/reminders (32136): the client's own switch, on, off, or back to the agency's.
+    GET /hq/invoice/:id/reminder (32064): the preview, exactly what Remind would send, or why it cannot.
+    POST /hq/invoice/:id/remind (32085) and POST /hq/ar/send-reminder/:id (32025): manualPaymentReminder (32033), one
+      reminder now, a second within ten minutes asked first.
+   planPaymentReminder (5240) decides in the server's order: the invoice in the session's agency; replaced, then paid or
+   nothing owed, refused; the automatic switch for automatic kinds only; a client payment with no invoice that could
+   belong to this one refused until linked; no family email refused; no agency name refused. The email is the server's
+   own (renderReminderEmail and escapeHtml lifted unchanged, comments removed): the agency's name and details, signed
+   by its team, never one person. CLAUDE: the demo has no mail, so delivery records the reminder as sent (the
+   payment_reminders row, provider id empty) and no email leaves; HQ's own preview shows exactly what would have been
+   sent. The agency's details are the demo agency's own: it sets no payment address, so the email's How to pay part is
+   left out, as the server leaves it out for an agency with none. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  // escapeHtml (server.js 0505b4f4, comments removed)
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  // renderReminderEmail (server.js 0505b4f4, comments removed)
+  function renderReminderEmail(p) {
+    const e = escapeHtml;
+    const row = (l, v, strong) => `<tr><td style="padding:12px;border-bottom:1px solid #eef0f3;font-size:15px;color:#1d2229;${strong ? 'font-weight:700;font-size:18px;border-bottom:0;white-space:nowrap;' : ''}">${l}</td><td align="right" style="padding:12px;border-bottom:1px solid #eef0f3;font-size:15px;color:${strong ? '#8a6a2c' : '#1d2229'};${strong ? 'font-weight:700;font-size:18px;border-bottom:0;' : ''}">${v}</td></tr>`;
+    const head = t => `<tr><td colspan="2" style="background:#f5f7fa;border-top:1px solid #dde1e7;padding:8px 12px;font-size:11px;font-weight:700;letter-spacing:1px;color:#3d4652;font-family:Helvetica,Arial,sans-serif;">${t}</td></tr>`;
+    const bal = `<strong>${e(fmtMoney(p.balance))}</strong>`;
+    const who = `${e(p.client_name)}'s care${p.period ? ' from ' + e(p.period) : ''}`;
+    const lead = p.kind === 'auto_day14'
+      ? `This is a final reminder that a balance of ${bal} remains outstanding on the invoice for ${who}.`
+      : p.kind === 'auto_day7'
+        ? `A balance of ${bal} is still outstanding on the invoice for ${who}.`
+        : `This is a friendly note that a balance of ${bal} remains on the invoice for ${who}.`;
+    const thanks = p.received > 0 ? `Thank you for the ${e(fmtMoney(p.received))} received so far. ` : '';
+    const contact = [p.contact_email ? e(p.contact_email) : '', p.phone ? e(p.phone) : ''].filter(Boolean).join(' or ');
+    return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+  <body style="margin:0;padding:0;background:#e9ebee;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#e9ebee;padding:20px 12px;"><tr><td align="center">
+  <table width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #dde1e7;font-family:Helvetica,Arial,sans-serif;color:#1d2229;">
+  <tr><td style="background:#07090c;padding:26px 32px;">
+  <table width="100%" cellpadding="0" cellspacing="0"><tr>
+  <td style="vertical-align:middle;"><div style="font-size:18px;font-weight:700;color:#f0ede8;">${e(p.agency_name)}</div><div style="margin-top:6px;font-size:13px;font-weight:700;letter-spacing:1px;color:#c9a96e;">PAYMENT REMINDER</div></td>
+  ${p.period ? `<td align="right" style="vertical-align:middle;font-size:11px;color:#b9c2cc;">CARE PERIOD<div style="margin-top:4px;font-size:13px;color:#f0ede8;">${e(p.period)}</div></td>` : ''}
+  </tr></table></td></tr>
+  <tr><td style="padding:28px 32px 8px;font-size:15px;line-height:1.6;">
+  <p style="margin:0 0 14px;">Hello ${e(p.greeting)},</p>
+  <p style="margin:0;">${thanks}${lead}</p>
+  </td></tr>
+  <tr><td style="padding:16px 32px 0;"><table width="100%" cellpadding="0" cellspacing="0">
+  ${head('BALANCE')}
+  ${p.period ? row('Care period', e(p.period)) : ''}
+  ${row('Invoice total', e(fmtMoney(p.total)))}
+  ${row('Received', e(fmtMoney(p.received)))}
+  ${row('Balance due', e(fmtMoney(p.balance)), true)}
+  </table></td></tr>
+  ${p.payment_email ? `<tr><td style="padding:16px 32px 0;"><table width="100%" cellpadding="0" cellspacing="0">${head('HOW TO PAY')}<tr><td colspan="2" style="padding:12px;font-size:15px;line-height:1.6;">Send an Interac e-transfer to <strong>${e(p.payment_email)}</strong> and include "${e(p.client_name)}${p.period ? ', ' + e(p.period) : ''}" in the message.</td></tr></table></td></tr>` : ''}
+  ${contact ? `<tr><td style="padding:16px 32px 0;"><table width="100%" cellpadding="0" cellspacing="0">${head('QUESTIONS')}<tr><td colspan="2" style="padding:12px;font-size:15px;line-height:1.6;">Reach us at ${contact}.</td></tr></table></td></tr>` : ''}
+  <tr><td style="padding:16px 32px 24px;font-size:15px;line-height:1.6;">
+  ${p.note ? `<p style="margin:0 0 14px;white-space:pre-line;">${e(p.note)}</p>` : ''}
+  <p style="margin:0;">The ${e(p.agency_name)} Team</p>
+  </td></tr>
+  <tr><td style="padding:0 32px;"><div style="height:1px;background:#cfd4da;"></div></td></tr>
+  <tr><td style="padding:12px 32px 22px;font-size:11px;line-height:1.6;color:#69727d;text-align:center;">If you have already sent this payment, thank you, and please disregard this note.</td></tr>
+  </table></td></tr></table>
+  </body></html>`;
+  }
+
+  var money2 = function (n) { return Math.round((parseFloat(n) || 0) * 100) / 100; };   // server.js 5093
+  var fmtMoney = function (n) { return '$' + money2(n).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };   // 5094
+  function fmtPeriod(start, end) {   // 5095
+    if (!start || !end) return '';
+    var d = function (x) { return new Date(String(x).slice(0, 10) + 'T12:00:00Z'); }, a = d(start), b = d(end);
+    if (isNaN(a) || isNaN(b)) return '';
+    var md = function (x) { return x.toLocaleDateString('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' }); }, y = function (x) { return x.getUTCFullYear(); };
+    return y(a) === y(b) ? md(a) + ' to ' + md(b) + ', ' + y(b) : md(a) + ', ' + y(a) + ' to ' + md(b) + ', ' + y(b);
+  }
+  db.paymentReminders = db.paymentReminders || [];
+  function hqAuth(q) {   // requireHQAuth (2676), the session's agency into hqOperatorId
+    var b = (q.body && typeof q.body === 'object' && !Array.isArray(q.body)) ? q.body : null;
+    var named = [q.query && q.query.operator_id, b && b.operator_id].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (named.some(function (v) { return v !== OP; })) return err(403, { error: 'Token does not match operator.' });
+    if (b) b.operator_id = OP; if (q.query) q.query.operator_id = OP; return null;
+  }
+  function invoiceBalance(operator_id, invoice_id) {   // 5106
+    if (!operator_id || !invoice_id) return { ok: false, code: 400, error: 'An agency and an invoice are required.' };
+    var inv = db.invoices.filter(function (i) { return i.operator_id === operator_id && i.id === invoice_id; })[0];
+    if (!inv) return { ok: false, code: 404, error: 'Invoice not found.' };
+    var pays = db.payments.filter(function (p) { return p.operator_id === operator_id && p.invoice_id === invoice_id; });
+    var total = money2(inv.client_total), received = money2(pays.reduce(function (s, p) { return s + (parseFloat(p.amount) || 0); }, 0));
+    return { ok: true, invoice: inv, total: total, received: received, balance: money2(total - received), settled: inv.paid === true || inv.status === 'paid', payment_count: pays.length };
+  }
+  function invoiceClient(inv) {   // 5126: by client_id, else first word and the rest, exactly one
+    var mine = db.clients.filter(function (c) { return (c.operator_id || OP) === inv.operator_id; });
+    if (inv.client_id) { var byId = mine.filter(function (c) { return c.id === inv.client_id; })[0]; if (byId) return byId; }
+    var parts = String(inv.client_name || '').trim().split(/\s+/); if (!parts[0]) return null;
+    var rows = mine.filter(function (c) { return c.first_name === parts[0] && c.last_name === parts.slice(1).join(' '); });
+    return rows.length === 1 ? rows[0] : null;
+  }
+  function unlinkedPaymentsFor(inv) {   // 5141
+    return db.payments.filter(function (p) { return p.operator_id === inv.operator_id && p.party_type === 'client' && p.party_name === inv.client_name && p.invoice_id == null; })
+      .filter(function (p) { return !p.period_from || !p.period_to || !inv.start_date || !inv.end_date || (p.period_from <= inv.end_date && p.period_to >= inv.start_date); });
+  }
+  function remindersEnabled(operator_id, client) {   // 5153
+    if (client && (client.auto_invoice_reminders === 'on' || client.auto_invoice_reminders === 'off')) return { on: client.auto_invoice_reminders === 'on', source: 'client' };
+    return { on: !(db.agency && db.agency.auto_invoice_reminders === false), source: 'agency' };
+  }
+  function agencyBrand() {   // 5163, the demo agency's own settings
+    var a = db.agency || {};
+    return { agency_name: a.agency_name || '', owner_name: a.owner_name || '', phone: a.owner_phone || '', contact_email: a.contact_email || '', payment_email: a.payment_email || '' };
+  }
+  function planPaymentReminder(o) {   // 5240
+    var b = invoiceBalance(o.operator_id, o.invoice_id);
+    if (!b.ok) return Object.assign({ cancel_reason: 'invoice_missing' }, b);
+    var inv = b.invoice, base = { bal: b, invoice: inv, kind: o.kind };
+    if (inv.status === 'superseded') return Object.assign(base, { ok: false, code: 409, skip: 'skipped_superseded', cancel_reason: 'invoice_superseded', error: 'This invoice was replaced by a newer one. Remind from the current invoice.' });
+    if (b.settled || b.balance <= 0.004) return Object.assign(base, { ok: false, code: 409, skip: 'skipped_paid', cancel_reason: 'paid', error: 'This invoice is paid. Nothing is owed on it.' });
+    var client = invoiceClient(inv); base.client = client;
+    if (o.kind !== 'manual') { var sw = remindersEnabled(o.operator_id, client); if (!sw.on) return Object.assign(base, { ok: false, code: 409, skip: 'skipped_off', cancel_reason: 'reminders_off', error: 'Automatic reminders are off for this client (' + sw.source + ').' }); }
+    var unlinked = unlinkedPaymentsFor(inv);
+    if (unlinked.length) return Object.assign(base, { ok: false, code: 409, cancel_reason: 'unlinked_payment', error: unlinked.length + ' payment' + (unlinked.length === 1 ? ' is' : 's are') + ' recorded for this client with no invoice attached, and could belong to this one. Link ' + (unlinked.length === 1 ? 'it' : 'them') + ' first, so the balance stated is true.' });
+    var to = (client && (client.family_email || client.email)) || inv.family_email || inv.client_email || '';
+    if (!to) return Object.assign(base, { ok: false, code: 400, skip: 'skipped_no_email', cancel_reason: 'no_email', error: 'No family email on file for this client.' });
+    var brand = agencyBrand();
+    if (!brand.agency_name) return Object.assign(base, { ok: false, code: 400, cancel_reason: 'no_agency_name', error: 'Set the agency name in Settings before sending reminders.' });
+    var period = fmtPeriod(inv.start_date, inv.end_date);
+    var greeting = (client && client.family_contact_name && client.family_contact_name.trim().split(/\s+/)[0]) || 'there';
+    var cleanNote = o.note ? String(o.note).trim().slice(0, 1000) : '';
+    var html = renderReminderEmail({ kind: o.kind, agency_name: brand.agency_name, owner_name: brand.owner_name, phone: brand.phone, contact_email: brand.contact_email, payment_email: brand.payment_email,
+      client_name: inv.client_name || '', period: period, greeting: greeting, total: b.total, received: b.received, balance: b.balance, note: cleanNote });
+    var subject = (o.kind === 'auto_day14' ? 'Final payment reminder, ' : 'Payment reminder, ') + (inv.client_name || 'your invoice') + (period ? ', ' + period : '');
+    return Object.assign(base, { ok: true, to: to, subject: subject, html: html, period: period, note: cleanNote });
+  }
+  function logPaymentReminder(plan, extra) {   // 5275
+    var inv = plan.invoice || {}, b = plan.bal || {}, now = new Date().toISOString();
+    var row = { id: PX.uuid(), operator_id: inv.operator_id, invoice_id: inv.id || null, client_id: (plan.client && plan.client.id) || inv.client_id || null, invoice_number: inv.invoice_number || null,
+      kind: plan.kind, status: extra.status, invoice_total: b.ok ? b.total : null, received: b.ok ? Math.max(0, b.received) : null,
+      amount_stated: extra.status === 'sent' || extra.status === 'failed' ? Math.max(0, b.balance) : null, recipient_email: plan.to || null, note: plan.note || null,
+      scheduled_email_id: extra.scheduled_email_id || null, provider_message_id: extra.provider_message_id || null, error: extra.error || null, sent_by: extra.sent_by || null, created_at: now };
+    db.paymentReminders.push(row); return row.id;
+  }
+  R('PATCH', '/hq/client/:id/reminders', function (q) {
+    var a = hqAuth(q); if (a) return a;
+    var mode = q.body && q.body.mode;
+    if (['agency', 'on', 'off'].indexOf(mode) < 0) return err(400, { error: 'mode must be one of agency, on, off' });
+    var c = db.clients.filter(function (x) { return (x.operator_id || OP) === OP && x.id === q.params.id; })[0];
+    if (!c) return err(404, { error: 'Client not found.' });
+    c.auto_invoice_reminders = mode === 'agency' ? null : mode;
+    db.logs.push({ operator_id: OP, event_type: 'client_reminders_updated', event_source: 'PATCH /hq/client/:id/reminders', payload: { client_id: q.params.id, mode: mode }, status: 'success', created_at: new Date().toISOString() });
+    return { success: true, client_id: q.params.id, mode: mode };
+  });
+  R('GET', '/hq/invoice/:id/reminder', function (q) {
+    var a = hqAuth(q); if (a) return a;
+    var plan = planPaymentReminder({ operator_id: OP, invoice_id: q.params.id, kind: 'manual', note: q.query.note });
+    if (!plan.ok && !plan.bal) return err(plan.code || 400, { error: plan.error });
+    var b = plan.bal;
+    return { success: true, can_send: !!plan.ok, reason: plan.ok ? null : plan.error, invoice_id: b.invoice.id, client_name: b.invoice.client_name, period: fmtPeriod(b.invoice.start_date, b.invoice.end_date),
+      invoice_total: b.total, received: b.received, balance: b.balance, settled: b.settled, to: plan.ok ? plan.to : null, subject: plan.ok ? plan.subject : null, html: plan.ok ? plan.html : null };
+  });
+  function manualPaymentReminder(q, invoice_id) {   // 32033
+    var a = hqAuth(q); if (a) return a;
+    if (!invoice_id) return err(400, { error: 'Invoice id required.' });
+    var plan = planPaymentReminder({ operator_id: OP, invoice_id: invoice_id, kind: 'manual', note: q.body && q.body.note });
+    if (!plan.ok) return err(plan.code || 400, { error: plan.error, reason: plan.skip || plan.cancel_reason || null });
+    if (!(q.body && q.body.confirm === true)) {
+      var since = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+      if (db.paymentReminders.some(function (r) { return r.operator_id === OP && r.invoice_id === invoice_id && r.status === 'sent' && r.created_at >= since; }))
+        return err(409, { error: 'A reminder for this invoice was sent in the last ten minutes. Send another anyway?', recent: true });
+    }
+    var id = logPaymentReminder(plan, { sent_by: 'hq', status: 'sent', provider_message_id: null, error: null });   // CLAUDE: no mail leaves the demo
+    return { success: true, reminder_id: id, sent_to: plan.to, invoice_total: plan.bal.total, received: plan.bal.received, balance: plan.bal.balance };
+  }
+  R('POST', '/hq/invoice/:id/remind', function (q) { return manualPaymentReminder(q, q.params.id); });
+  R('POST', '/hq/ar/send-reminder/:id', function (q) { return manualPaymentReminder(q, q.params.id); });
+}());
 /* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
    for it, so the demo adds it to every map through Leaflet's own hooks (the app's code is untouched). The credit
    names whichever tiles the map loads. */
