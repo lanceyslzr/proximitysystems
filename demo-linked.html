@@ -652,7 +652,7 @@
   db.timeOff = db.timeOff || [];   // no leave is seeded; POST /hq/booking checks against this list as the server checks psw_time_off
   R('GET', '/hq/psw-time-off', function () { return { success: true, time_off: copy(db.timeOff) }; });
   R('GET', '/hq/psw-forms', function () { return { success: true, forms: [], total: 0, unacknowledged: 0 }; });
-  R('GET', '/hq/ar', function () { return { success: true, invoices: [], total_outstanding: 0, overdue_count: 0, aging_summary: { current: 0, '31-60': 0, '61-90': 0, '90+': 0 } }; });
+  // GET /hq/ar is answered from the invoices in section 14 (Revenue R1b); it was an empty list here.
   R('GET', '/hq/messages/inbox', function (q) {
     var m = db.notes.filter(function (n) { return n.direction === 'psw_to_hq' && (q.query.unread_only !== 'true' || !n.read); }).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; })
       .map(function (n) { return pick(n, ['id', 'psw_name', 'sender', 'message', 'direction', 'read', 'created_at']); });
@@ -2626,6 +2626,69 @@
     });
   }());
   PX.invoicesSeeded = db.invoices.length;
+}());
+
+/* HQ, SECTION 14, RECEIVABLES (Revenue R1b). GET /hq/ar (server.js 21515) and POST /hq/ar/mark-paid/:id (21562) as
+   server.js 0505b4f4 answers them, faults kept (FINDINGS P96, P97). Both sit under app.use('/hq') with requireHQAuth
+   (2676): an agency named in the query or body that is not the session's is a 403, and the session's is put in.
+    GET /hq/ar: the agency's invoices that are not superseded, newest sent first (Postgres puts a draft's empty sent_at
+      first when sorting descending), unpaid only unless include_paid=true; each with days since sent (or made), its
+      aging bucket, profit, what payments have come in against it (the payments table, empty until Revenue R2), and
+      its balance (zero once marked paid); the total outstanding, the overdue count (30 days and still owed) and the
+      buckets.
+    POST /hq/ar/mark-paid/:id: the receipt number RCP-<Toronto date>-<last four of the id>, the invoice set paid, the
+      zero row case a 404, the paid log row. The server then draws a receipt PDF and emails it to the family; it never
+      stores it, so with no mail the demo draws none (the receipt says "PAYMENT RECEIVED IN FULL" and the invoice's
+      full total even after a part payment, and one agency's name and phone: P97). */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  var money2 = function (n) { return Math.round((parseFloat(n) || 0) * 100) / 100; };   // server.js 5093
+  db.payments = db.payments || [];
+  // requireHQAuth (2676): both places a request can name an agency are checked, then the session's is put in.
+  function hqAuth(q) {
+    var b = (q.body && typeof q.body === 'object' && !Array.isArray(q.body)) ? q.body : null;
+    var named = [q.query && q.query.operator_id, b && b.operator_id].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (named.some(function (v) { return v !== OP; })) return err(403, { error: 'Token does not match operator.' });
+    if (b) b.operator_id = OP; if (q.query) q.query.operator_id = OP; return null;
+  }
+  var COLS = ['id', 'operator_id', 'client_name', 'client_email', 'family_email', 'month', 'year', 'start_date', 'end_date', 'client_total', 'psw_total', 'paid', 'paid_at', 'overdue', 'sent_at', 'created_at', 'status', 'receipt_number'];
+  R('GET', '/hq/ar', function (q) {
+    var a = hqAuth(q); if (a) return a;
+    var operator_id = q.query.operator_id, include_paid = q.query.include_paid;
+    if (!operator_id) return err(400, { error: 'operator_id required' });
+    var rows = db.invoices.filter(function (i) { return i.operator_id === operator_id && i.status != null && i.status !== 'superseded' && (include_paid === 'true' || i.paid === false); })
+      .sort(function (x, y) { if (x.sent_at == null || y.sent_at == null) return (x.sent_at == null ? 0 : 1) - (y.sent_at == null ? 0 : 1); return x.sent_at < y.sent_at ? 1 : x.sent_at > y.sent_at ? -1 : 0; })
+      .map(function (i) { var r = {}; COLS.forEach(function (k) { r[k] = i[k] === undefined ? null : i[k]; }); return r; });
+    var ids = rows.map(function (i) { return i.id; }), recv = {};
+    db.payments.filter(function (p) { return p.operator_id === operator_id && ids.indexOf(p.invoice_id) >= 0; }).forEach(function (p) { recv[p.invoice_id] = money2((recv[p.invoice_id] || 0) + (parseFloat(p.amount) || 0)); });
+    var now = new Date();
+    var enriched = rows.map(function (inv) {
+      var base = new Date(inv.sent_at || inv.created_at), days = Math.floor((now - base) / 86400000);
+      var aging_bucket = days <= 30 ? 'current' : days <= 60 ? '31-60' : days <= 90 ? '61-90' : '90+';
+      var profit = Math.round((parseFloat(inv.client_total || 0) - parseFloat(inv.psw_total || 0)) * 100) / 100;
+      var received = recv[inv.id] || 0, settled = inv.paid === true || inv.status === 'paid';
+      var balance = settled ? 0 : Math.max(0, money2(parseFloat(inv.client_total || 0) - received));
+      return Object.assign({}, inv, { days_outstanding: days, aging_bucket: aging_bucket, overdue: days >= 30 && balance > 0, profit: profit, received: received, balance: balance });
+    });
+    var byBucket = { current: 0, '31-60': 0, '61-90': 0, '90+': 0 };
+    enriched.forEach(function (i) { byBucket[i.aging_bucket] = money2((byBucket[i.aging_bucket] || 0) + i.balance); });
+    return { success: true, invoices: enriched, total_outstanding: money2(enriched.reduce(function (s, i) { return s + i.balance; }, 0)),
+      overdue_count: enriched.filter(function (i) { return i.overdue; }).length, aging_summary: byBucket };
+  });
+  R('POST', '/hq/ar/mark-paid/:id', function (q) {
+    var a = hqAuth(q); if (a) return a;
+    var id = q.params.id, operator_id = q.body.operator_id;
+    if (!id || !operator_id) return err(400, { error: 'Missing id or operator_id' });
+    var now = new Date().toISOString(), rcpDate = PX.torontoDate().replace(/-/g, ''), receiptNum = 'RCP-' + rcpDate + '-' + id.slice(-4).toUpperCase();
+    var inv = db.invoices.filter(function (i) { return i.id === id && i.operator_id === operator_id; })[0];
+    if (!inv) return err(404, { error: 'Invoice not found.' });
+    inv.paid = true; inv.paid_at = now; inv.overdue = false; inv.status = 'paid'; inv.receipt_number = receiptNum;
+    db.logs.push({ operator_id: operator_id, event_type: 'invoice.paid', event_source: 'hq', contact_name: inv.client_name || id, contact_email: null, status: 'success',   // logSystem (4544) maps 'complete' to 'success' and keeps the word in payload.status_detail
+      payload: { invoice_id: id, receipt_number: receiptNum, month: inv.month, year: inv.year, total: inv.client_total, status_detail: 'complete' }, created_at: now });
+    return { success: true, invoice_id: id, client_name: inv.client_name, receipt_number: receiptNum };
+  });
 }());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
    out, the note), each ported from server.js 0505b4f4. */
