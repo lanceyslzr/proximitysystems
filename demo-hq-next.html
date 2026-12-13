@@ -567,7 +567,7 @@
     // as neq never matches NULL) and .order('created_at', { ascending: false }) (found in the Clients audit).
     var clients = db.clients.filter(function (c) { return c.status != null && c.status !== 'inactive'; })
       .sort(function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0; }).map(function (c) { return pick(c, CLIENT_KEYS); });
-    return { success: true, operator_id: OP, payments: [], leads: PX.leadsForOverview ? PX.leadsForOverview() : [], clients: clients, bookings: bookings, purchases: [],
+    return { success: true, operator_id: OP, payments: PX.paymentsForOverview ? PX.paymentsForOverview() : [], leads: PX.leadsForOverview ? PX.leadsForOverview() : [], clients: clients, bookings: bookings, purchases: [],
       messages: logs.filter(function (l) { return l.event_type === 'family_message'; }).slice(0, 10), recent_activity: logs.slice(0, 20),
       psws: db.psws.map(function (p) { return pick(p, PSW_KEYS); }), onboarding_step: 10, onboarding_completed_at: '2025-04-01T12:00:00.000+00:00',
       counts: { leads: PX.leadsCount ? PX.leadsCount() : 0, clients: clients.length, bookings_upcoming: bookings.length, purchases_total: 0,
@@ -2614,6 +2614,7 @@
     });
   }());
   PX.invoicesSeeded = db.invoices.length;
+  PX.srvPayPeriodFor = payPeriodFor;   // the server's own, for section 15
 }());
 
 /* HQ, SECTION 14, RECEIVABLES (Revenue R1b). GET /hq/ar (server.js 21515) and POST /hq/ar/mark-paid/:id (21562) as
@@ -2676,6 +2677,149 @@
     db.logs.push({ operator_id: operator_id, event_type: 'invoice.paid', event_source: 'hq', contact_name: inv.client_name || id, contact_email: null, status: 'success',   // logSystem (4544) maps 'complete' to 'success' and keeps the word in payload.status_detail
       payload: { invoice_id: id, receipt_number: receiptNum, month: inv.month, year: inv.year, total: inv.client_total, status_detail: 'complete' }, created_at: now });
     return { success: true, invoice_id: id, client_name: inv.client_name, receipt_number: receiptNum };
+  });
+}());
+
+/* HQ, SECTION 15, RECORD A PAYMENT (Revenue R2). As server.js 0505b4f4 answers them, faults kept (FINDINGS P97):
+    GET /hq/overview's payments (10175): id, party_type, party_name, period_from, period_to, amount, paid_at, method,
+      note, at most 1000. paid_at is the database's default on insert (now), as the server's own comment says.
+    GET /hq/pay-period (22332): the current or previous pay period for a date (Toronto today by default), from the
+      recorded pay periods (the demo agency has none) or the schedule; schedule last_friday (the server's default, the
+      demo agency sets none); source.
+    GET /hq/client/:id/reminders (32091), which HQ's payment sheet reads to list the client's open invoices: the
+      client by id in the session's agency (404 "Client not found."), the override and the agency default (on: the
+      demo agency sets no switch, and BUILD_PLAN 4.93 records it on for every agency), each unpaid invoice that is not
+      superseded with what is still owed on it, and the reminder history (none until Revenue R3).
+    POST /hq/client/confirm-payment (22364): the client by id, or by its exact name; the payment method checked against
+      the server's list; against an invoice, another client's or a replaced invoice refused, and a second payment of
+      the same amount within a day or more than is owed refused until confirmed; the payment written before anything
+      else; at zero owed the invoice marked paid; the log row. The confirmation email is not sent (the demo has no
+      mail; the server's prints one agency's name and phone for every agency, P97), and no follow ups are cancelled
+      (the demo has no queue). prevPayPeriodFor, money2, fmtMoney and fmtPeriod are lifted from server.js unchanged
+      (comments removed); invoiceBalance (5106) is the demo's read of its own tables. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  var payPeriodFor = PX.srvPayPeriodFor;
+  // prevPayPeriodFor (server.js 0505b4f4, comments removed)
+  function prevPayPeriodFor(dateStr, overrides) {
+    const cur = payPeriodFor(dateStr, overrides);
+    const d = new Date(cur.periodStart + 'T12:00:00');
+    d.setDate(d.getDate() - 1);
+    return payPeriodFor(d.toISOString().slice(0, 10), overrides);
+  }
+  // money2 (server.js 0505b4f4, comments removed)
+  const money2 = n => Math.round((parseFloat(n) || 0) * 100) / 100;
+  // fmtMoney (server.js 0505b4f4, comments removed)
+  const fmtMoney = n => '$' + money2(n).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // fmtPeriod (server.js 0505b4f4, comments removed)
+  function fmtPeriod(start, end) {
+    if (!start || !end) return '';
+    const d = s => new Date(String(s).slice(0, 10) + 'T12:00:00Z');
+    const a = d(start), b = d(end);
+    if (isNaN(a) || isNaN(b)) return '';
+    const md = x => x.toLocaleDateString('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const y = x => x.getUTCFullYear();
+    return y(a) === y(b) ? md(a) + ' to ' + md(b) + ', ' + y(b) : md(a) + ', ' + y(a) + ' to ' + md(b) + ', ' + y(b);
+  }
+
+  db.payments = db.payments || []; db.paymentReminders = db.paymentReminders || [];
+  var PAY_COLS = ['id', 'party_type', 'party_name', 'period_from', 'period_to', 'amount', 'paid_at', 'method', 'note'];
+  PX.paymentsForOverview = function () {
+    return db.payments.filter(function (p) { return p.operator_id === OP; }).slice(0, 1000)
+      .map(function (p) { var r = {}; PAY_COLS.forEach(function (k) { r[k] = p[k] === undefined ? null : p[k]; }); return r; });
+  };
+  // requireHQAuth (2676): an agency named in the query or body that is not the session's is a 403, then the session's.
+  function hqAuth(q) {
+    var b = (q.body && typeof q.body === 'object' && !Array.isArray(q.body)) ? q.body : null;
+    var named = [q.query && q.query.operator_id, b && b.operator_id].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (named.some(function (v) { return v !== OP; })) return err(403, { error: 'Token does not match operator.' });
+    if (b) b.operator_id = OP; if (q.query) q.query.operator_id = OP; return null;
+  }
+  // invoiceBalance (5106): the invoice in its agency, and what has been received against it.
+  function invoiceBalance(operator_id, invoice_id) {
+    if (!operator_id || !invoice_id) return { ok: false, code: 400, error: 'An agency and an invoice are required.' };
+    var inv = db.invoices.filter(function (i) { return i.operator_id === operator_id && i.id === invoice_id; })[0];
+    if (!inv) return { ok: false, code: 404, error: 'Invoice not found.' };
+    var pays = db.payments.filter(function (p) { return p.operator_id === operator_id && p.invoice_id === invoice_id; });
+    var total = money2(inv.client_total), received = money2(pays.reduce(function (s, p) { return s + (parseFloat(p.amount) || 0); }, 0));
+    return { ok: true, invoice: inv, total: total, received: received, balance: money2(total - received), settled: inv.paid === true || inv.status === 'paid', payment_count: pays.length };
+  }
+  R('GET', '/hq/pay-period', function (q) {
+    var a = hqAuth(q); if (a) return a;
+    var dateStr = /^\d{4}-\d{2}-\d{2}$/.test(String(q.query.date || '')) ? String(q.query.date) : PX.torontoDate();
+    var which = q.query.which === 'previous' ? 'previous' : 'current', rows = [];   // loadPayPeriods: none recorded
+    var p = which === 'previous' ? prevPayPeriodFor(dateStr, rows) : payPeriodFor(dateStr, rows);
+    return { success: true, which: which, periodKey: p.periodKey, periodStart: p.periodStart, periodEnd: p.periodEnd, payDate: p.payDate,
+      schedule: (db.agency && db.agency.pay_schedule) || 'last_friday', source: p.source || 'computed' };
+  });
+  R('GET', '/hq/client/:id/reminders', function (q) {
+    var a = hqAuth(q); if (a) return a;
+    var c = db.clients.filter(function (x) { return (x.operator_id || OP) === OP && x.id === q.params.id; })[0];
+    if (!c) return err(404, { error: 'Client not found.' });
+    var agencyOn = !(db.agency && db.agency.auto_invoice_reminders === false);
+    var override = c.auto_invoice_reminders === 'on' || c.auto_invoice_reminders === 'off' ? c.auto_invoice_reminders : null;
+    var fullName = ((c.first_name || '') + ' ' + (c.last_name || '')).trim();
+    var mine = db.invoices.filter(function (i) { return i.operator_id === OP && i.paid === false && i.status != null && i.status !== 'superseded'; })
+      .filter(function (i) { return i.client_id ? i.client_id === c.id : i.client_name === fullName; });
+    var open = [];
+    mine.forEach(function (i) { var b = invoiceBalance(OP, i.id); if (b.ok && !b.settled && b.balance > 0.004) open.push({ invoice_id: i.id, period: fmtPeriod(i.start_date, i.end_date), status: i.status,
+      invoice_total: b.total, received: b.received, balance: b.balance, sent_at: i.sent_at }); });
+    var hist = db.paymentReminders.filter(function (h) { return h.operator_id === OP && h.client_id === c.id; })
+      .sort(function (x, y) { return x.created_at < y.created_at ? 1 : -1; }).slice(0, 50);
+    return { success: true, client_id: c.id, override: override, agency_default: agencyOn ? 'on' : 'off', effective: override || (agencyOn ? 'on' : 'off'), open_invoices: open, history: hist };
+  });
+  var PAYMENT_METHODS_C = ['cash', 'etransfer', 'cheque', 'direct-deposit', 'other'];
+  R('POST', '/hq/client/confirm-payment', function (q) {
+    var a = hqAuth(q); if (a) return a;
+    var b = q.body, operator_id = b.operator_id || 'proximity-care', client_name = b.client_name, client_id = b.client_id, amount = b.amount;
+    var payment_type = b.payment_type || 'full', invoice_total = b.invoice_total || 0, notify = b.notify === undefined ? true : b.notify, invoice_id = b.invoice_id, confirm = b.confirm;
+    if (!client_name) return err(400, { error: 'client_name required' });
+    if (!amount) return err(400, { error: 'amount required' });
+    if (payment_type === 'partial' && parseFloat(invoice_total) > 0 && parseFloat(amount) >= parseFloat(invoice_total))
+      return err(400, { error: 'Marked partial but the amount ' + parseFloat(amount).toFixed(2) + ' is not less than the invoice total ' + parseFloat(invoice_total).toFixed(2) + '. Either lower the amount or send it as a full payment.' });
+    var c = null;
+    if (client_id) c = db.clients.filter(function (x) { return (x.operator_id || OP) === operator_id && x.id === client_id; })[0] || null;
+    else c = db.clients.filter(function (x) { return (x.operator_id || OP) === operator_id; }).slice().sort(function (x, y) { return String(x.last_name || '') < String(y.last_name || '') ? -1 : 1; })
+      .filter(function (r) { return ((r.first_name || '') + ' ' + (r.last_name || '')).trim() === client_name; })[0] || null;
+    if (!c) return err(404, { error: client_id ? 'That client record could not be found. Nothing has been recorded.' : 'No client matching "' + client_name + '" was found. Nothing has been recorded.' });
+    var sendTo = b.email_override || c.family_email || c.email || '';
+    if (notify && !sendTo) return err(400, { error: 'No email on file for this client' });
+    var isPartial = payment_type === 'partial', amtStr = parseFloat(amount).toFixed(2), invStr = parseFloat(invoice_total).toFixed(2), owedStr = parseFloat(b.amount_owed || 0).toFixed(2);
+    var now = new Date().toISOString(), method = b.method, _methodC = null;
+    if (method !== undefined && method !== null && method !== '') {
+      _methodC = String(method).toLowerCase().trim();
+      if (PAYMENT_METHODS_C.indexOf(_methodC) < 0) return err(400, { error: 'Unrecognised payment method "' + method + '". One of: ' + PAYMENT_METHODS_C.join(', ') });
+    }
+    if (invoice_id) {
+      var _lb = invoiceBalance(operator_id, invoice_id);
+      if (!_lb.ok) return err(_lb.code, { error: _lb.error + ' Nothing has been recorded.' });
+      var _li = _lb.invoice, _cName = ((c.first_name || '') + ' ' + (c.last_name || '')).trim();
+      var _same = _li.client_id ? _li.client_id === c.id : (_li.client_name === _cName || _li.client_name === client_name);
+      if (!_same) return err(400, { error: 'That invoice belongs to a different client. Nothing has been recorded.' });
+      if (_li.status === 'superseded') return err(409, { error: 'That invoice was replaced by a newer one. Record the payment against the current invoice. Nothing has been recorded.' });
+      if (confirm !== true) {
+        var _amt = money2(amount), _since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+        var recent = db.payments.filter(function (p) { return p.operator_id === operator_id && p.invoice_id === invoice_id && p.created_at >= _since; });
+        if (recent.some(function (p) { return money2(p.amount) === _amt; })) return err(409, { duplicate: true, error: 'A payment of ' + fmtMoney(_amt) + ' was already recorded against this invoice in the last 24 hours. Record it again?' });
+        if (_lb.settled || _amt > _lb.balance + 0.004) return err(409, { overpayment: true, error: fmtMoney(_amt) + ' is more than the ' + fmtMoney(Math.max(0, _lb.settled ? 0 : _lb.balance)) + ' owed on this invoice. Record it anyway?' });
+      }
+    }
+    db.payments.push({ id: PX.uuid(), operator_id: operator_id, invoice_id: invoice_id || null, party_type: 'client', party_name: client_name, period_from: b.from_date || null, period_to: b.to_date || null,
+      amount: parseFloat(amount), note: b.notes || null, method: _methodC, created_by: 'hq', paid_at: now, created_at: now });
+    var _after = null;
+    if (invoice_id) {
+      _after = invoiceBalance(operator_id, invoice_id);
+      if (_after.ok) {
+        invStr = _after.total.toFixed(2); owedStr = Math.max(0, _after.balance).toFixed(2); isPartial = !_after.settled && _after.balance > 0.004;
+        if (!isPartial && !_after.settled && _after.invoice.status !== 'superseded') { var iv = _after.invoice; iv.paid = true; iv.paid_at = now; iv.overdue = false; iv.status = 'paid'; }
+      }
+    }
+    db.logs.push({ operator_id: operator_id, event_type: 'client_payment_confirmed', event_source: '/hq/client/confirm-payment', contact_name: client_name, status: 'success', created_at: now,
+      payload: { amount: amtStr, invoice_total: invStr, amount_owed: owedStr, period_label: b.period_label, payment_type: payment_type, from_date: b.from_date, to_date: b.to_date, visits_count: b.visits_count || 0, hours_worked: b.hours_worked || 0, email: sendTo, notes: b.notes || null } });
+    return { success: true, client_name: client_name, amount: amtStr, payment_type: isPartial ? 'partial' : payment_type, email: sendTo, invoice_id: invoice_id || null,
+      balance: _after && _after.ok ? Math.max(0, _after.balance) : null, invoice_paid: !!(_after && _after.ok && (_after.settled || _after.balance <= 0.004)) };
   });
 }());
 /* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
