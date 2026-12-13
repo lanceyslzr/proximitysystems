@@ -1741,6 +1741,892 @@
     return { ok: true, started_at: new Date().toISOString(), operator_id: opId, processed: 0, sent: 0, unrenderable: 0, unknown_keys: {}, errors: [] };
   });
 }());
+
+/* HQ, SECTION 13, INVOICES (Revenue R1a). POST /invoice/preview (server.js 5533) and POST /invoice/generate (5650) as
+   server.js 0505b4f4 answers them, faults kept (FINDINGS P96, P97, P99). The pricing is the server's own code: the 17
+   declarations below are lifted from server.js byte for byte by /tmp/v/r1/extract.js (only the comments taken out,
+   because they name real people), so each visit is priced by its own agreement exactly as the server prices it. The
+   demo agency has no agreements, so its visits take the client rates through the same code, as a real agency with none
+   would. Both routes sit behind requireOperatorSession (3148): an agency named in the body that is not the session's
+   is a 403.
+   What the demo cannot do and does not pretend to: it sends no email (the demo has no mail) and schedules no follow
+   ups (it has no email queue, as /followup/run says); the AI care summary needs the server's model, so the demo
+   writes none and says so where the email would carry it. The invoice PDF is drawn line for line from the server
+   (6008 to 6199) and stored; where the server prints one agency's name, city, phone, website and a personal payment
+   address on every agency's invoice (P97, P98), the demo prints its own invented agency's name and phone and says the
+   payment details are not set (CLAUDE: those words).
+   The demo's three opening invoices, for the pay period before this one, are made through this same code when the
+   engine starts, then dated as sent the day after that period ended (CLAUDE: the date); they carry no stored PDF
+   (pdf_path null, as the server leaves it when its archive copy fails). An invoice made in the demo has its PDF. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  function copy(o) { return JSON.parse(JSON.stringify(o)); }
+  db.invoices = db.invoices || []; db.invoiceLineItems = db.invoiceLineItems || [];
+  // LI_DEFAULTS (server.js 0505b4f4, comments removed)
+  const LI_DEFAULTS = {
+    bill_rate: 22,
+    pay_rate: 19,
+    ot_threshold: 44,
+    pay_ot_multiplier: 1.5,
+    bill_ot_multiplier: 1,
+    vacation_percent: 0.04,
+    stat_multiplier: 1.5,
+    second_person_percent: 0,
+    day_rate: null,
+    pay_day_rate: null
+  };
+  // liWeekKey (server.js 0505b4f4, comments removed)
+  function liWeekKey(dateStr) {
+    const d = new Date(dateStr + 'T12:00:00');
+    const day = d.getDay() === 0 ? 6 : d.getDay() - 1;
+    const mon = new Date(d); mon.setDate(d.getDate() - day);
+    return mon.toISOString().slice(0, 10);
+  }
+  // resolveRates (server.js 0505b4f4, comments removed)
+  function resolveRates(agreement, client, operatorConfig, psw, rateLine) {
+    const a = agreement || {}, c = client || {}, o = operatorConfig || {}, p = psw || {}, l = rateLine || {};
+    const src = {};
+    const pick = (key, aKeys, cKeys, oKeys, dKey, pKeys) => {
+      const num = (v) => (v === null || v === undefined || v === '') ? null : parseFloat(v);
+      const first = (obj, keys) => {
+        for (const k of (keys || [])) {
+          const v = num(obj[k]);
+          if (v !== null && !isNaN(v)) return v;
+        }
+        return null;
+      };
+      let v = first(l, aKeys);
+      if (v !== null) { src[key] = 'rate_line'; return v; }
+      v = first(a, aKeys);
+      if (v !== null) { src[key] = 'agreement'; return v; }
+      v = first(p, pKeys);
+      if (v !== null) { src[key] = 'psw'; return v; }
+      v = first(c, cKeys);
+      if (v !== null) { src[key] = 'client'; return v; }
+      v = first(o, oKeys);
+      if (v !== null) { src[key] = 'operator'; return v; }
+      src[key] = 'default';
+      return LI_DEFAULTS[dKey];
+    };
+    return {
+      bill_rate: pick('bill_rate',
+        ['hourly_rate'],
+        ['client_rate', 'billing_rate', 'rate_per_hour'],
+        ['default_client_rate', 'invoice_rate', 'invoice_hourly_rate'],
+        'bill_rate'),
+      day_rate: pick('day_rate', ['day_rate'], null, null, 'day_rate'),
+      pay_day_rate: pick('pay_day_rate', ['pay_day_rate'], null, null, 'pay_day_rate'),
+      pay_rate: pick('pay_rate',
+        ['pay_hourly_rate'],
+        ['psw_rate'],
+        ['default_psw_rate', 'psw_hourly_rate', 'staff_rate'],
+        'pay_rate',
+        ['psw_rate', 'hourly_rate']),
+      ot_threshold: pick('ot_threshold',
+        ['overtime_threshold_hours'], ['overtime_threshold_hours'], ['overtime_threshold_hours'], 'ot_threshold'),
+      pay_ot_multiplier: pick('pay_ot_multiplier',
+        ['pay_overtime_multiplier'], null, ['pay_overtime_multiplier'], 'pay_ot_multiplier'),
+      bill_ot_multiplier: pick('bill_ot_multiplier',
+        ['bill_overtime_multiplier'], ['bill_overtime_multiplier'], ['bill_overtime_multiplier'], 'bill_ot_multiplier'),
+      vacation_percent: pick('vacation_percent',
+        ['vacation_pay_percent'], null, ['vacation_pay_percent'], 'vacation_percent'),
+      stat_multiplier: pick('stat_multiplier',
+        ['stat_holiday_multiplier'], null, ['stat_holiday_multiplier'], 'stat_multiplier'),
+      second_person_percent: pick('second_person_percent',
+        ['second_person_percent'], ['second_person_percent'], ['second_person_percent'], 'second_person_percent'),
+      second_person_shift_types: (() => {
+        const raw = a.second_person_shift_types;
+        if (raw === null || raw === undefined) return null;
+        if (Array.isArray(raw)) return raw;
+        if (typeof raw === 'string') {
+          try { const p2 = JSON.parse(raw); return Array.isArray(p2) ? p2 : null; }
+          catch (e) { return null; }
+        }
+        return null;
+      })(),
+      source: src
+    };
+  }
+  // computeVisitHours (server.js 0505b4f4, comments removed)
+  function computeVisitHours(visit, agreement) {
+    const v = visit || {}, a = agreement || {};
+    const base = parseFloat(v.manual_hours_override ?? v.hours_worked ?? 0) || 0;
+    if (a.id && v.agreement_id !== a.id) {
+      return { worked: base, billable: base, payable: base, rule: 'hours_worked',
+               note: 'This visit is not linked to the agreement supplied, so the logged hours are used.' };
+    }
+    const num = (x) => {
+      const n = (x === null || x === undefined || x === '') ? NaN : parseFloat(x);
+      return isNaN(n) ? null : n;
+    };
+    const daysOff = Array.isArray(a.days_off) ? a.days_off
+                  : (typeof a.days_off === 'string' ? JSON.parse(a.days_off || '[]') : []);
+    if (v.visit_date && daysOff.indexOf(v.visit_date) !== -1) {
+      return { worked: 0, billable: 0, payable: 0, rule: 'day_off',
+               note: 'Listed in the agreement as a day off. Not staffed, not billed, not paid.' };
+    }
+    const w = num(a.worked_hours_per_day);
+    const b = num(a.billable_hours_per_day);
+    const p = num(a.payable_hours_per_day);
+    if (w === null && b === null && p === null) {
+      return { worked: base, billable: base, payable: base, rule: 'hours_worked',
+               note: 'No agreement hours configured. All three fall back to the logged hours, unchanged behaviour.' };
+    }
+    return {
+      worked:   w !== null ? w : base,
+      billable: b !== null ? b : (w !== null ? w : base),
+      payable:  p !== null ? p : (w !== null ? w : base),
+      rule:     a.pay_rule || 'esa_standard',
+      note:     a.pay_rule_note || null
+    };
+  }
+  // liInvoiceLines (server.js 0505b4f4, comments removed)
+  function liInvoiceLines(bill, opts) {
+    const o = opts || {};
+    if (!bill) return [];
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const lines = [];
+    const hasOt = (bill.bill_overtime_hours || 0) > 0;
+    const hasSecond = (bill.second_person_amount || 0) > 0;
+    const isDay = bill.billing_model === 'day_rate';
+    const isScopedSecond = !!bill.second_person_scoped;
+    if (!hasOt && !hasSecond && !isDay && !isScopedSecond) return [];
+    if (bill.billing_model === 'day_rate') {
+      lines.push({
+        line_order: lines.length,
+        line_type: 'service',
+        description: (o.primary_name ? o.primary_name + ', live in care' : 'Live in care')
+          + ' at a daily rate',
+        quantity: bill.staffed_days,
+        unit: 'days',
+        unit_rate: bill.day_rate,
+        amount: r2(bill.regular_amount),
+        client_slug: o.primary_slug || null
+      });
+    } else {
+      lines.push({
+        line_order: lines.length,
+        line_type: 'service',
+        description: (o.primary_name ? o.primary_name + ', care hours' : 'Care hours')
+          + (hasOt ? ' at the standard rate' : ''),
+        quantity: bill.bill_regular_hours,
+        unit: 'hours',
+        unit_rate: bill.rates ? bill.rates.bill_rate : null,
+        amount: r2(bill.regular_amount),
+        client_slug: o.primary_slug || null
+      });
+    }
+    if (hasOt) {
+      const mult = bill.rates ? bill.rates.bill_ot_multiplier : 1;
+      const thr = bill.rates ? bill.rates.ot_threshold : 44;
+      lines.push({
+        line_order: lines.length,
+        line_type: 'service',
+        description: 'Care hours above ' + thr + ' per week, at ' + mult + ' times the standard rate',
+        quantity: bill.bill_overtime_hours,
+        unit: 'hours',
+        unit_rate: bill.rates ? r2(bill.rates.bill_rate * mult) : null,
+        amount: r2(bill.overtime_amount),
+        client_slug: o.primary_slug || null
+      });
+    }
+    if (hasSecond) {
+      const pct = bill.rates ? Math.round((bill.rates.second_person_percent || 0) * 100) : null;
+      const who = o.second_name ? 'Care for ' + o.second_name : 'Second person in the household';
+      if (bill.second_person_scoped) {
+        lines.push({
+          line_order: lines.length,
+          line_type: 'surcharge',
+          description: who + ', live in hours only'
+            + (pct !== null ? ', at ' + pct + ' percent of the hourly rate' : ''),
+          quantity: bill.second_person_hours,
+          unit: 'hours',
+          unit_rate: bill.second_person_rate,
+          amount: r2(bill.second_person_amount),
+          client_slug: o.second_slug || null
+        });
+      } else {
+        lines.push({
+          line_order: lines.length,
+          line_type: 'surcharge',
+          description: who + (pct !== null ? ', ' + pct + ' percent of the care above' : ''),
+          quantity: null,
+          unit: 'flat',
+          unit_rate: null,
+          amount: r2(bill.second_person_amount),
+          client_slug: o.second_slug || null
+        });
+      }
+    }
+    return lines;
+  }
+  // liBillFromVisits (server.js 0505b4f4, comments removed)
+  function liBillFromVisits(visits, agreement, rates, opts) {
+    const o = opts || {};
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const list = Array.isArray(visits) ? visits : [];
+    const lineMap = (o.rate_lines && typeof o.rate_lines === 'object') ? o.rate_lines : {};
+    const ratesCache = {};
+    const linesUsed = {};
+    const ratesForShift = (shift) => {
+      const key = shift === null || shift === undefined || shift === '' ? '' : String(shift);
+      if (ratesCache[key] !== undefined) return ratesCache[key];
+      const line = key ? lineMap[key] : null;
+      if (line) linesUsed[key] = true;
+      const R = line ? resolveRates(agreement, null, null, null, line) : (rates || resolveRates(agreement, null, null));
+      ratesCache[key] = R;
+      return R;
+    };
+    const R = rates || resolveRates(agreement, null, null);
+    const ordered = list.slice().sort((a, b) => String(a.visit_date || '').localeCompare(String(b.visit_date || '')));
+    let billableTotal = 0, payableTotal = 0, qualifyingBillable = 0;
+    const weeks = {};
+    const weekBill = {}, weekPay = {};
+    const staffedByShift = {};
+    let countedVisits = 0;
+    const billReg = {}, billOt = {}, payReg = {}, payOt = {}, spHours = {};
+    let dayAmount = 0;
+    let payDayAmount = 0;
+    let anyDayRate = false;
+    const spTypes = R.second_person_shift_types;
+    const spScoped = Array.isArray(spTypes);
+    ordered.forEach(v => {
+      const h = computeVisitHours(v, agreement);
+      if (!h.billable && !h.payable) return;
+      const RS = ratesForShift(v.shift_type);
+      const bucket = v.shift_type === null || v.shift_type === undefined || v.shift_type === '' ? '' : String(v.shift_type);
+      billableTotal += h.billable;
+      payableTotal += h.payable;
+      if (!spScoped || spTypes.indexOf(v.shift_type) !== -1) {
+        qualifyingBillable += h.billable;
+        spHours[bucket] = (spHours[bucket] || 0) + h.billable;
+      }
+      const wk = v.visit_date ? liWeekKey(v.visit_date) : '__nodate__';
+      if (v.visit_date) {
+        if (!weeks[wk]) weeks[wk] = { billable: 0, payable: 0 };
+        weeks[wk].billable += h.billable;
+        weeks[wk].payable += h.payable;
+      }
+      if (weekBill[wk] === undefined) { weekBill[wk] = 0; weekPay[wk] = 0; }
+      countedVisits += 1;
+      const isDay = !!(agreement && agreement.billing_model === 'day_rate'
+        && RS.day_rate !== null && RS.day_rate !== undefined && RS.day_rate > 0);
+      if (isDay) {
+        anyDayRate = true;
+        const k = v.shift_type || '';
+        staffedByShift[k] = (staffedByShift[k] || 0) + 1;
+        dayAmount += RS.day_rate;
+        if (RS.pay_day_rate !== null && RS.pay_day_rate !== undefined && RS.pay_day_rate > 0) {
+          payDayAmount += RS.pay_day_rate;
+          payReg[bucket] = (payReg[bucket] || 0) + h.payable;
+          return;
+        }
+      }
+      const billMult = RS.bill_ot_multiplier;
+      const billSplits = (agreement && billMult && billMult !== 1 && RS.ot_threshold > 0);
+      let bReg = h.billable, bOt = 0;
+      if (billSplits) {
+        const before = weekBill[wk];
+        const after = before + h.billable;
+        bReg = Math.max(0, Math.min(after, RS.ot_threshold) - before);
+        bOt = h.billable - bReg;
+      }
+      weekBill[wk] += h.billable;
+      if (!isDay) {
+        billReg[bucket] = (billReg[bucket] || 0) + bReg;
+        billOt[bucket] = (billOt[bucket] || 0) + bOt;
+      } else {
+        billReg[bucket] = (billReg[bucket] || 0) + bReg;
+      }
+      const paySplits = (agreement && RS.pay_ot_multiplier && RS.pay_ot_multiplier !== 1 && RS.ot_threshold > 0);
+      let pReg = h.payable, pOt = 0;
+      if (paySplits) {
+        const before = weekPay[wk];
+        const after = before + h.payable;
+        pReg = Math.max(0, Math.min(after, RS.ot_threshold) - before);
+        pOt = h.payable - pReg;
+      }
+      weekPay[wk] += h.payable;
+      payReg[bucket] = (payReg[bucket] || 0) + pReg;
+      payOt[bucket] = (payOt[bucket] || 0) + pOt;
+    });
+    const staffedDays = Object.keys(weeks).length ? countedVisits : 0;
+    let billRegularHours = 0, billOvertimeHours = 0, payRegularHours = 0, payOvertimeHours = 0;
+    let regularAmount = dayAmount, overtimeAmount = 0, pswTotal = payDayAmount, secondPersonScoped = 0;
+    Object.keys(billReg).forEach(k => {
+      const RS = ratesForShift(k);
+      const reg = r2(billReg[k] || 0), ot = r2(billOt[k] || 0);
+      billRegularHours += reg; billOvertimeHours += ot;
+      if (!anyDayRate) regularAmount += reg * RS.bill_rate;
+      overtimeAmount += ot * RS.bill_rate * (RS.bill_ot_multiplier || 1);
+    });
+    Object.keys(payReg).forEach(k => {
+      const RS = ratesForShift(k);
+      const reg = r2(payReg[k] || 0), ot = r2(payOt[k] || 0);
+      payRegularHours += reg; payOvertimeHours += ot;
+      if (!(anyDayRate && RS.pay_day_rate > 0)) pswTotal += reg * RS.pay_rate + ot * RS.pay_rate * (RS.pay_ot_multiplier || 1);
+    });
+    Object.keys(spHours).forEach(k => { secondPersonScoped += r2(spHours[k]) * ratesForShift(k).bill_rate; });
+    const ov = o.hours_override;
+    const hasOverride = ov !== undefined && ov !== null && ov !== '' && !isNaN(parseFloat(ov));
+    const billableHours = hasOverride ? r2(parseFloat(ov)) : r2(billableTotal);
+    const payableHours = r2(payableTotal);
+    if (hasOverride) {
+      billRegularHours = billableHours;
+      billOvertimeHours = 0;
+      regularAmount = anyDayRate ? dayAmount : (billableHours * R.bill_rate);
+      overtimeAmount = 0;
+    }
+    const primary = regularAmount + overtimeAmount;
+    const spPct = R.second_person_percent || 0;
+    const secondPerson = (spScoped && !anyDayRate)
+      ? (secondPersonScoped * spPct)
+      : (primary * spPct);
+    const clientTotal = primary + secondPerson;
+    return {
+      billing_model: anyDayRate ? 'day_rate' : 'hourly',
+      staffed_days: staffedDays,
+      day_rate: anyDayRate ? R.day_rate : null,
+      second_person_scoped: !!(spScoped && !anyDayRate),
+      second_person_hours: r2(qualifyingBillable),
+      second_person_rate: r2(R.bill_rate * spPct),
+      hours: billableHours,
+      payable_hours: payableHours,
+      bill_regular_hours: r2(billRegularHours),
+      bill_overtime_hours: r2(billOvertimeHours),
+      regular_amount: r2(regularAmount),
+      overtime_amount: r2(overtimeAmount),
+      primary_subtotal: r2(primary),
+      second_person_amount: r2(secondPerson),
+      client_total: r2(clientTotal),
+      psw_total: r2(pswTotal),
+      profit: r2(clientTotal - pswTotal),
+      hours_overridden: hasOverride,
+      rate_lines_used: Object.keys(linesUsed).sort(),
+      rates: R
+    };
+  }
+  // liAgreementGroups (server.js 0505b4f4, comments removed)
+  function liAgreementGroups(visits, agreementsById) {
+    const list = Array.isArray(visits) ? visits : [];
+    const map = agreementsById || {};
+    const ids = [];
+    list.forEach(v => {
+      const id = v && v.agreement_id;
+      if (id && map[id] && ids.indexOf(id) === -1) ids.push(id);
+    });
+    return ids;
+  }
+  // liBillByAgreement (server.js 0505b4f4, comments removed)
+  function liBillByAgreement(visits, agreementsById, ratesFor, opts) {
+    const list = Array.isArray(visits) ? visits : [];
+    const map = agreementsById || {};
+    const ids = liAgreementGroups(list, map);
+    if (ids.length <= 1) {
+      const ag = ids.length ? map[ids[0]] : null;
+      return liBillFromVisits(list, ag, ratesFor(ag), opts);
+    }
+    const o = opts || {};
+    const ov = o.hours_override;
+    if (ov !== undefined && ov !== null && ov !== '' && !isNaN(parseFloat(ov))) {
+      return { blocked: 'hours_override_multi_agreement', agreement_ids: ids };
+    }
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const groups = ids.map(id => ({ agreement: map[id], visits: [] }));
+    const none = { agreement: null, visits: [] };
+    list.forEach(v => {
+      const i = ids.indexOf(v && v.agreement_id);
+      (i >= 0 ? groups[i] : none).visits.push(v);
+    });
+    if (none.visits.length) groups.push(none);
+    const parts = groups.map(g => {
+      const R = ratesFor(g.agreement);
+      return { agreement: g.agreement, visits: g.visits, rates: R,
+               bill: liBillFromVisits(g.visits, g.agreement, R, {}) };
+    });
+    const weeks = {};
+    parts.forEach(p => {
+      p.visits.forEach(v => {
+        const h = computeVisitHours(v, p.agreement);
+        if (!h.payable || !v.visit_date) return;
+        const wk = liWeekKey(v.visit_date);
+        if (!weeks[wk]) weeks[wk] = { payable: 0, base: 0, rates: [], thresholds: [], mults: [] };
+        const w = weeks[wk];
+        w.payable += h.payable;
+        w.base += h.payable * p.rates.pay_rate;
+        if (w.rates.indexOf(p.rates.pay_rate) === -1) w.rates.push(p.rates.pay_rate);
+        if (w.thresholds.indexOf(p.rates.ot_threshold) === -1) w.thresholds.push(p.rates.ot_threshold);
+        if (w.mults.indexOf(p.rates.pay_ot_multiplier) === -1) w.mults.push(p.rates.pay_ot_multiplier);
+      });
+    });
+    const mixedOvertime = [];
+    let pswTotal = 0, payOvertimeHours = 0;
+    Object.keys(weeks).sort().forEach(wk => {
+      const w = weeks[wk];
+      pswTotal += w.base;
+      const thr = w.thresholds[0];
+      const excess = thr > 0 ? Math.max(0, w.payable - thr) : 0;
+      if (!excess) return;
+      if (w.rates.length > 1 || w.thresholds.length > 1 || w.mults.length > 1) {
+        mixedOvertime.push({ week_starting: wk, payable_hours: r2(w.payable), threshold: thr,
+                             pay_rates: w.rates, thresholds: w.thresholds, multipliers: w.mults });
+        return;
+      }
+      const mult = w.mults[0];
+      if (mult && mult !== 1) {
+        pswTotal += excess * w.rates[0] * (mult - 1);
+        payOvertimeHours += excess;
+      }
+    });
+    if (mixedOvertime.length) {
+      return { blocked: 'overtime_mixed_pay_rates', agreement_ids: ids, weeks: mixedOvertime };
+    }
+    const sum = (k) => r2(parts.reduce((s, p) => s + (p.bill[k] || 0), 0));
+    const models = parts.map(p => p.bill.billing_model).filter((m, i, a) => a.indexOf(m) === i);
+    const clientTotal = sum('client_total');
+    const psw = r2(pswTotal);
+    return {
+      billing_model: models.length === 1 ? models[0] : 'mixed',
+      staffed_days: parts.reduce((s, p) => s + (p.bill.staffed_days || 0), 0),
+      day_rate: null,
+      second_person_scoped: parts.some(p => p.bill.second_person_scoped),
+      second_person_hours: sum('second_person_hours'),
+      second_person_rate: null,
+      hours: sum('hours'),
+      payable_hours: sum('payable_hours'),
+      bill_regular_hours: sum('bill_regular_hours'),
+      bill_overtime_hours: sum('bill_overtime_hours'),
+      regular_amount: sum('regular_amount'),
+      overtime_amount: sum('overtime_amount'),
+      primary_subtotal: sum('primary_subtotal'),
+      second_person_amount: sum('second_person_amount'),
+      client_total: clientTotal,
+      psw_total: psw,
+      pay_overtime_hours: r2(payOvertimeHours),
+      profit: r2(clientTotal - psw),
+      hours_overridden: false,
+      rates: null,
+      multi_agreement: true,
+      groups: parts.map(p => ({
+        agreement_id: p.agreement ? p.agreement.id : null,
+        version_number: p.agreement ? (p.agreement.version_number || null) : null,
+        visits: p.visits.length,
+        bill: p.bill,
+        second_person_client_slug: p.agreement ? (p.agreement.second_person_client_slug || null) : null
+      }))
+    };
+  }
+  // liInvoiceLinesByAgreement (server.js 0505b4f4, comments removed)
+  function liInvoiceLinesByAgreement(bill, opts) {
+    if (!bill || !bill.multi_agreement) return liInvoiceLines(bill, opts);
+    const o = opts || {};
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const out = [];
+    bill.groups.forEach(g => {
+      const label = g.agreement_id
+        ? 'Agreement version ' + (g.version_number || '?')
+        : 'Visits with no agreement';
+      let lines = liInvoiceLines(g.bill, Object.assign({}, o, {
+        second_name: g.second_person_client_slug || o.second_name || null,
+        second_slug: g.second_person_client_slug || o.second_slug || null
+      }));
+      if (!lines.length) {
+        lines = [{
+          line_type: 'service',
+          description: (o.primary_name ? o.primary_name + ', care hours' : 'Care hours'),
+          quantity: g.bill.bill_regular_hours,
+          unit: 'hours',
+          unit_rate: g.bill.rates ? g.bill.rates.bill_rate : null,
+          amount: r2(g.bill.client_total),
+          client_slug: o.primary_slug || null
+        }];
+      }
+      lines.forEach(l => out.push(Object.assign({}, l, {
+        line_order: out.length,
+        description: label + ': ' + l.description
+      })));
+    });
+    return out;
+  }
+  // liBlockedMessage (server.js 0505b4f4, comments removed)
+  function liBlockedMessage(bill) {
+    if (!bill || !bill.blocked) return '';
+    if (bill.blocked === 'hours_override_multi_agreement') {
+      return 'This period holds visits under ' + bill.agreement_ids.length +
+        ' agreements, so a single hours override cannot say which it replaces. Remove the override, or bill each agreement separately.';
+    }
+    if (bill.blocked === 'overtime_mixed_pay_rates') {
+      return 'Week of ' + bill.weeks.map(w => w.week_starting).join(', ') +
+        ' passes the overtime threshold with visits at different pay rates. Choose how overtime is paid for mixed rates before generating.';
+    }
+    return 'This period cannot be priced automatically: ' + bill.blocked;
+  }
+  // _lastFridayStr (server.js 0505b4f4, comments removed)
+  function _lastFridayStr(y, m) {
+    const last = new Date(y, m, 0);
+    const diff = (last.getDay() - 5 + 7) % 7;
+    last.setDate(last.getDate() - diff);
+    const yy = last.getFullYear();
+    const mm = String(last.getMonth() + 1).padStart(2, '0');
+    const dd = String(last.getDate()).padStart(2, '0');
+    return `${yy}-${mm}-${dd}`;
+  }
+  // invoicePeriodFor (server.js 0505b4f4, comments removed)
+  function invoicePeriodFor(body, payRows, todayStr) {
+    const b = body || {};
+    const explicitStart = b.start_date || null, explicitEnd = b.end_date || null;
+    if (explicitStart && explicitEnd) {
+      return { start: explicitStart, end: explicitEnd, source: 'explicit', anchor: null };
+    }
+    const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const mo = (monthNames.indexOf(b.month) + 1) || parseInt(b.month) || null;
+    const yr = parseInt(b.year) || null;
+    const anchor = (mo && yr) ? (yr + '-' + String(mo).padStart(2, '0') + '-15') : String(todayStr || '').slice(0, 10);
+    const p = payPeriodFor(anchor, payRows);
+    return {
+      start: explicitStart || p.periodStart,
+      end: explicitEnd || p.periodEnd,
+      source: (explicitStart || explicitEnd) ? 'partly explicit' : (p.source === 'recorded' ? 'pay period, recorded' : 'pay period, computed'),
+      anchor: anchor
+    };
+  }
+  // _addDays (server.js 0505b4f4, comments removed)
+  function _addDays(dateStr, n) {
+    const d = new Date(dateStr + 'T12:00:00');
+    d.setDate(d.getDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+  // _lastDayOfMonth (server.js 0505b4f4, comments removed)
+  function _lastDayOfMonth(y, m) {
+    return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  }
+  // periodForDate (server.js 0505b4f4, comments removed)
+  function periodForDate(schedule, anchorDate, dateStr) {
+    const s = String(schedule || 'last_friday');
+    const date = String(dateStr || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    const [yr, mo] = date.split('-').map(Number);
+    if (s === 'monthly') {
+      const start = date.slice(0, 8) + '01';
+      const end = _lastDayOfMonth(yr, mo);
+      return { periodStart: start, periodEnd: end, payDate: end, schedule: s };
+    }
+    if (s === 'semi_monthly') {
+      const day = Number(date.slice(8, 10));
+      if (day <= 15) {
+        const start = date.slice(0, 8) + '01';
+        return { periodStart: start, periodEnd: date.slice(0, 8) + '15', payDate: date.slice(0, 8) + '15', schedule: s };
+      }
+      const end = _lastDayOfMonth(yr, mo);
+      return { periodStart: date.slice(0, 8) + '16', periodEnd: end, payDate: end, schedule: s };
+    }
+    if (s === 'weekly' || s === 'biweekly') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(anchorDate || ''))) return null;
+      const span = s === 'weekly' ? 7 : 14;
+      const anchor = String(anchorDate).slice(0, 10);
+      const dayMs = 86400000;
+      const diff = Math.round((new Date(date + 'T12:00:00') - new Date(anchor + 'T12:00:00')) / dayMs);
+      const steps = Math.ceil(diff / span);
+      const end = _addDays(anchor, steps * span);
+      const start = _addDays(end, -(span - 1));
+      return { periodStart: start, periodEnd: end, payDate: end, schedule: s };
+    }
+    if (s === 'last_friday') {
+      const prevMo = mo === 1 ? 12 : mo - 1;
+      const prevYr = mo === 1 ? yr - 1 : yr;
+      let start = _addDays(_lastFridayStr(prevYr, prevMo), 1);
+      let end = _lastFridayStr(yr, mo);
+      if (date > end) {
+        start = _addDays(end, 1);
+        const nMo = mo === 12 ? 1 : mo + 1;
+        const nYr = mo === 12 ? yr + 1 : yr;
+        end = _lastFridayStr(nYr, nMo);
+      }
+      return { periodStart: start, periodEnd: end, payDate: end, schedule: s };
+    }
+    return null;
+  }
+  // payPeriodFor (server.js 0505b4f4, comments removed)
+  function payPeriodFor(dateStr, overrides, opts) {
+    const rows = Array.isArray(overrides) ? overrides : [];
+    for (const o of rows) {
+      if (dateStr >= o.period_start && dateStr <= o.period_end) {
+        return { periodKey: o.period_end, periodStart: o.period_start,
+                 periodEnd: o.period_end, payDate: o.pay_date || o.period_end,
+                 source: 'recorded', periodNote: o.note || null };
+      }
+    }
+    const _sched = opts && opts.schedule ? String(opts.schedule) : 'last_friday';
+    if (_sched !== 'last_friday') {
+      const _p = periodForDate(_sched, opts && opts.anchor_date, dateStr);
+      if (_p) {
+        let _start = _p.periodStart;
+        let _prev = null;
+        for (const o of rows) {
+          if (o.period_end < dateStr && (!_prev || o.period_end > _prev)) _prev = o.period_end;
+        }
+        if (_prev) {
+          const _next = _addDays(_prev, 1);
+          const _span = Math.round((new Date(_p.periodEnd + 'T12:00:00') - new Date(_p.periodStart + 'T12:00:00')) / 86400000) + 1;
+          const _gap = Math.round((new Date(_start + 'T12:00:00') - new Date(_next + 'T12:00:00')) / 86400000);
+          if (_next > _start || (_gap > 0 && _gap < _span)) _start = _next;
+        }
+        return { periodKey: _p.periodEnd, periodStart: _start, periodEnd: _p.periodEnd,
+                 payDate: _p.payDate, source: 'schedule', schedule: _sched };
+      }
+    }
+    const [yr, mo] = String(dateStr).split('-').map(Number);
+    const prevMo = mo === 1 ? 12 : mo - 1;
+    const prevYr = mo === 1 ? yr - 1 : yr;
+    const pp = new Date(_lastFridayStr(prevYr, prevMo) + 'T12:00:00');
+    pp.setDate(pp.getDate() + 1);
+    let start = pp.toISOString().slice(0, 10);
+    let end = _lastFridayStr(yr, mo);
+    if (dateStr > end) {
+      const ns = new Date(end + 'T12:00:00');
+      ns.setDate(ns.getDate() + 1);
+      start = ns.toISOString().slice(0, 10);
+      const nMo = mo === 12 ? 1 : mo + 1;
+      const nYr = mo === 12 ? yr + 1 : yr;
+      end = _lastFridayStr(nYr, nMo);
+    }
+    let _prevEnd = null;
+    for (const o of rows) {
+      if (o.period_end < dateStr && (!_prevEnd || o.period_end > _prevEnd)) _prevEnd = o.period_end;
+    }
+    if (_prevEnd && _prevEnd >= start) {
+      const _d = new Date(_prevEnd + 'T12:00:00');
+      _d.setDate(_d.getDate() + 1);
+      start = _d.toISOString().slice(0, 10);
+    }
+    return { periodKey: end, periodStart: start, periodEnd: end, payDate: end };
+  }
+  // liExcludeVisits (server.js 0505b4f4, comments removed)
+  function liExcludeVisits(billingVisits, excludeIds) {
+    const ids = Array.isArray(excludeIds) ? excludeIds.map(String) : [];
+    if (!ids.length) return { kept: billingVisits, excluded: [] };
+    const set = new Set(ids);
+    const kept = [], excluded = [];
+    (billingVisits || []).forEach(v => {
+      if (v && set.has(String(v.id))) excluded.push(v); else kept.push(v);
+    });
+    return { kept, excluded };
+  }
+  // ── The demo's own reads where the server reads its database ──
+  // liLoadAgreementMap (1283): each visit's agreement by id, from service_agreements.
+  function liLoadAgreementMap(visits) {
+    var out = {}, ids = []; (visits || []).forEach(function (v) { if (v && v.agreement_id && ids.indexOf(v.agreement_id) < 0) ids.push(v.agreement_id); });
+    (db.agreements || []).forEach(function (a) { if (ids.indexOf(a.id) >= 0) out[a.id] = a; });
+    return out;
+  }
+  // loadPayPeriods (2627): the recorded pay_periods rows. The demo agency has none, so the computed schedule is used.
+  function loadPayPeriods() { return []; }
+  var hoursOf = function (v) { return parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0)); };
+  function byDateAsc(a, b) { return a.visit_date < b.visit_date ? -1 : a.visit_date > b.visit_date ? 1 : 0; }
+  // requireOperatorSession (3124): the session's agency, or 403 when the body names another.
+  function session(q) {
+    var b = (q.body && typeof q.body === 'object' && !Array.isArray(q.body)) ? q.body : null;
+    var named = [b && b.operator_id, q.query && q.query.operator_id].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (named.some(function (v) { return v !== OP; })) return err(403, { error: 'Token does not match operator.' });
+    if (b && !b.operator_id) b.operator_id = OP;
+    return null;
+  }
+  // P4: joint visits grouped, the row with the most billable hours kept (5772).
+  function dedup(visits) {
+    var groups = {}, order = [];
+    visits.forEach(function (v) { var key = v.joint_visit_id || ('solo_' + v.id); if (!groups[key]) { groups[key] = []; order.push(key); } groups[key].push(v); });
+    return order.map(function (key) { var g = groups[key]; if (g.length === 1) return g[0];
+      return g.reduce(function (best, v) { return hoursOf(v) > hoursOf(best) ? v : best; }, g[0]); });
+  }
+
+  // ── POST /invoice/preview (5533) ──
+  R('POST', '/invoice/preview', function (q) {
+    var s = session(q); if (s) return s;
+    var b = q.body, client_name = b.client_name, psw_name = b.psw_name, start_date = b.start_date, end_date = b.end_date;
+    if (!client_name || !psw_name || !start_date || !end_date) return err(400, { error: 'client_name, psw_name, start_date, and end_date are all required' });
+    if (start_date > end_date) return err(400, { error: 'start_date must be on or before end_date' });
+    var clientRate = parseFloat(b.client_rate) || 22, pswRate = parseFloat(b.psw_rate) || 19, opId = b.operator_id || 'proximity-care';
+    var visits = db.visits.filter(function (v) { return v.operator_id === opId && v.client_name === client_name && v.psw_name === psw_name && v.visit_date >= start_date && v.visit_date <= end_date; }).sort(byDateAsc);
+    if (!visits.length) return { visits_count: 0, total_hours: 0, client_total: 0, psw_total: 0, visit_dates: [] };
+    var ex = liExcludeVisits(dedup(visits), b.exclude_visit_ids), billingVisits = ex.kept;
+    var totalHours = billingVisits.reduce(function (sum, v) { return sum + hoursOf(v); }, 0);
+    var roundedHours = Math.round(totalHours * 100) / 100;
+    var map = liLoadAgreementMap(billingVisits);
+    var bill = liBillByAgreement(billingVisits, map, function (ag) { return resolveRates(ag, { client_rate: clientRate, psw_rate: pswRate }, null); }, {});
+    if (bill.blocked) return err(409, { error: liBlockedMessage(bill), blocked: bill.blocked, detail: bill });
+    return { visits_count: billingVisits.length, total_hours: roundedHours, client_total: bill.client_total, psw_total: bill.psw_total, client_rate: clientRate, psw_rate: pswRate,
+      visit_dates: visits.map(function (v) { return v.visit_date; }),
+      visit_rows: billingVisits.map(function (v) { return { id: v.id, visit_date: v.visit_date, time_in: v.time_in || null, time_out: v.time_out || null, hours: hoursOf(v),
+        edited: v.manual_hours_override != null, entry_type: v.entry_type || null, shift_type: v.shift_type || null }; }),
+      excluded_count: ex.excluded.length };
+  });
+
+  // ── POST /invoice/generate (5650) ──
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  // Everything up to the stored row, as the server runs it; returns an error answer or the invoice to store.
+  function makeInvoice(b) {
+    var client_name = b.client_name, client_email = b.client_email, psw_name = b.psw_name, month = b.month, year = b.year;
+    var clientRate = parseFloat(b.client_rate) || 22, pswRate = parseFloat(b.psw_rate) || 19;
+    var monthNum = (MONTHS.indexOf(month) + 1) || parseInt(month) || null;
+    var opId = b.operator_id || 'proximity-care', todayStr = PX.torontoDate();
+    var period = invoicePeriodFor(b, loadPayPeriods(opId, null), todayStr), startDate = period.start, endDate = period.end;
+    var prior = db.invoices.filter(function (i) { return i.operator_id === opId && i.client_name === client_name && i.month === monthNum && i.year === parseInt(year) && i.status !== 'superseded'; });
+    var idsToSupersede = [];
+    if (prior.length) {
+      var paid = prior.filter(function (i) { return i.status === 'paid'; })[0];
+      if (paid && !b.force_generate) return err(409, { error: 'A paid invoice already exists for ' + client_name + ', ' + month + ' ' + year, duplicate: true, existing_invoice_id: paid.id, existing_status: 'paid', hint: 'Pass force_generate true to overwrite a paid invoice' });
+      idsToSupersede = b.force_generate ? prior.map(function (i) { return i.id; }) : prior.filter(function (i) { return i.status !== 'paid'; }).map(function (i) { return i.id; });
+    }
+    var visits = db.visits.filter(function (v) { return v.operator_id === opId && v.client_name === client_name && v.psw_name === psw_name && v.visit_date >= startDate && v.visit_date <= endDate; }).sort(byDateAsc);
+    if (!visits.length) return err(404, { error: 'No visits found for ' + psw_name + ' in ' + month + ' ' + year });
+    // EC-15 (5753): the client found by FIRST NAME alone, case blind, maybeSingle (two matches is an error the catch
+    // swallows, so the check passes; P99), and only status 'hospitalized' stops it.
+    var first = String(client_name).split(' ')[0].toLowerCase();
+    var same = db.clients.filter(function (c) { return (c.operator_id || OP) === opId && String(c.first_name || '').toLowerCase() === first; });
+    if (same.length === 1 && same[0].status === 'hospitalized') return err(409, { error: client_name + ' is currently marked as hospitalized. Billing for visits during hospitalization may constitute fraud. Resolve client status before generating invoice.', hospitalized: true, hospitalized_visit_count: visits.length, hint: 'Update client status to active before invoicing, or contact your compliance officer.' });
+    var ex = liExcludeVisits(dedup(visits), b.exclude_visit_ids), billingVisits = ex.kept;
+    var computedHours = Math.round(billingVisits.reduce(function (sum, v) { return sum + hoursOf(v); }, 0) * 100) / 100;
+    var _ho = b.hours_override, hasHoursOverride = _ho !== undefined && _ho !== null && _ho !== '' && !isNaN(parseFloat(_ho)) && parseFloat(_ho) >= 0;
+    var roundedHours = hasHoursOverride ? Math.round(parseFloat(_ho) * 100) / 100 : computedHours;
+    var map = liLoadAgreementMap(billingVisits);
+    var bill = liBillByAgreement(billingVisits, map, function (ag) { return resolveRates(ag, { client_rate: clientRate, psw_rate: pswRate }, null); }, hasHoursOverride ? { hours_override: roundedHours } : {});
+    if (bill.blocked) return err(409, { error: liBlockedMessage(bill), blocked: bill.blocked, detail: bill });
+    var agIds = liAgreementGroups(billingVisits, map), oneAg = agIds.length === 1 ? map[agIds[0]] : null;
+    var clientTotal = bill.client_total, pswTotal = bill.psw_total, profit = Math.round((clientTotal - pswTotal) * 100) / 100;
+    // The client record (5893): first and last name exactly, maybeSingle.
+    var parts = String(client_name).trim().split(/\s+/), recs = db.clients.filter(function (c) { return (c.operator_id || OP) === opId && c.first_name === parts[0] && c.last_name === parts.slice(1).join(' '); });
+    var rec = recs.length === 1 ? recs[0] : null;
+    // B2 (6238): visits of the labelled month outside the billed period are flagged for review.
+    var flag = null;
+    if (monthNum) {
+      var mStart = year + '-' + String(monthNum).padStart(2, '0') + '-01', mEnd = new Date(Date.UTC(parseInt(year), monthNum, 0)).toISOString().slice(0, 10);
+      var outside = db.visits.filter(function (v) { return v.operator_id === opId && v.client_name === client_name && v.visit_date >= mStart && v.visit_date <= mEnd && (v.visit_date < startDate || v.visit_date > endDate); });
+      if (outside.length) { var ds = outside.map(function (v) { return v.visit_date; }).sort(); flag = outside.length + ' visit' + (outside.length === 1 ? '' : 's') + ' in ' + month + ' ' + year + ' fall outside the billed period ' + startDate + ' to ' + endDate + ': ' + ds.join(', '); }
+    }
+    return { ok: true, idsToSupersede: idsToSupersede, client_name: client_name, client_email: client_email, psw_name: psw_name, month: month, year: year, monthNum: monthNum, opId: opId, startDate: startDate, endDate: endDate,
+      period: period, visits: visits, billingVisits: billingVisits, roundedHours: roundedHours, clientRate: clientRate, pswRate: pswRate, clientTotal: clientTotal, pswTotal: pswTotal, profit: profit, bill: bill, oneAg: oneAg,
+      rec: rec, flag: flag };
+  }
+  // The row written as a draft (6279), the supersede first (6264), the explanatory lines after (6379).
+  function storeInvoice(m) {
+    if (m.idsToSupersede.length) db.invoices.forEach(function (i) { if (m.idsToSupersede.indexOf(i.id) >= 0) i.status = 'superseded'; });
+    var now = new Date().toISOString(), row = { id: PX.uuid(), operator_id: m.opId, client_name: m.client_name, psw_name: m.psw_name, month: m.monthNum, year: parseInt(m.year),
+      start_date: m.startDate, end_date: m.endDate, client_id: m.rec ? m.rec.id : null, family_email: m.client_email || (m.rec ? (m.rec.family_email || m.rec.email || '') : ''),
+      client_email: null, total_hours: m.roundedHours, client_rate: m.clientRate, psw_rate: m.pswRate, client_total: m.clientTotal, psw_total: m.pswTotal, profit: m.profit,
+      status: 'draft', sent_at: null, pdf_path: null, paid: false, paid_at: null, overdue: false, receipt_number: null, created_at: now,
+      needs_review: !!m.flag, needs_review_reason: m.flag, needs_review_at: m.flag ? now : null,
+      visit_ids: m.billingVisits.map(function (v) { return v.id; }),
+      visit_snapshot: JSON.stringify(m.billingVisits.map(function (v) { return { id: v.id, visit_date: v.visit_date, time_in: v.time_in, time_out: v.time_out, hours_worked: v.hours_worked, manual_hours_override: v.manual_hours_override }; })) };
+    db.invoices.push(row);
+    var lines = liInvoiceLinesByAgreement(m.bill, { primary_name: m.client_name, second_name: (m.oneAg && m.oneAg.second_person_client_slug) || null, second_slug: (m.oneAg && m.oneAg.second_person_client_slug) || null });
+    lines.forEach(function (l) { db.invoiceLineItems.push(Object.assign({ id: PX.uuid(), operator_id: m.opId, invoice_id: row.id }, l)); });
+    return row;
+  }
+  // The client PDF (6008 to 6199), line for line. CLAUDE: the agency's own name and phone where the server prints one
+  // agency's, and "Not set in the demo" where it prints a personal payment address (P97, P98).
+  function drawInvoice(doc, m) {
+    var ag = db.agency || {}, AGENCY = ag.agency_name || 'Demo Home Care', PHONE = ag.owner_phone || '';
+    var formatTime = function (t) { return t ? String(t).slice(0, 5) : ''; };
+    var formatDate = function (d) { if (!d) return ''; var date = new Date(d + 'T12:00:00'); return date.toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' }); };
+    var W = doc.page.width, H = doc.page.height, L = 52, R = W - 52, CW = R - L;
+    var INK = '#0a0a0a', DARK = '#1a1a1a', MID = '#444444', MUTED = '#888888', RULE = '#cccccc', STRIPE = '#f7f7f7';
+    doc.rect(0, 0, W, 3).fill(INK);
+    var y = 16;
+    doc.fillColor(INK).font('Helvetica-Bold').fontSize(9).text(AGENCY.toUpperCase(), L, y, { characterSpacing: 2 });
+    doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text(PHONE, L, y + 12);
+    doc.fillColor(INK).font('Helvetica-Bold').fontSize(28).text('INVOICE', 0, y, { align: 'right', width: R, characterSpacing: -0.5 });
+    y += 36;
+    doc.moveTo(L, y).lineTo(R, y).strokeColor(INK).lineWidth(1).stroke(); y += 6;
+    doc.moveTo(L, y).lineTo(R, y).strokeColor(INK).lineWidth(0.3).stroke(); y += 14;
+    var colMid = L + CW * 0.5;
+    doc.fillColor(MUTED).font('Helvetica').fontSize(7).text('BILL TO', L, y, { characterSpacing: 1.5 }); y += 11;
+    doc.fillColor(INK).font('Helvetica-Bold').fontSize(11).text(m.client_name, L, y);
+    var billY = y + 16, addr = m.rec && m.rec.address || '', cphone = m.rec && m.rec.phone || '';
+    if (addr) addr.split(',').map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (part) { doc.fillColor(MID).font('Helvetica').fontSize(9).text(part, L, billY); billY += 12; });
+    if (cphone) { doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(cphone, L, billY); billY += 12; }
+    if (m.client_email) doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(m.client_email, L, billY);
+    var invNum = 'INV-' + m.year + String(MONTHS.indexOf(m.month) + 1).padStart(2, '0') + '-' + String(m.client_name).replace(/\s+/g, '').slice(0, 4).toUpperCase();
+    var issueDate = new Date().toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });   // the server's clock is UTC
+    var mY = y;
+    [['Invoice No.', invNum], ['Issue Date', issueDate], ['Billing Period', m.startDate + ' to ' + m.endDate], ['Due Date', 'Upon receipt'], ['Provided By', m.psw_name]].forEach(function (r) {
+      doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text(r[0].toUpperCase(), colMid, mY, { width: CW * 0.5, align: 'right', characterSpacing: 0.8 });
+      doc.fillColor(INK).font('Helvetica-Bold').fontSize(8.5).text(r[1], colMid, mY + 9, { width: CW * 0.5, align: 'right' }); mY += 22; });
+    y = Math.max(billY, mY) + 20;
+    doc.moveTo(L, y).lineTo(R, y).strokeColor(INK).lineWidth(0.5).stroke(); y += 2;
+    doc.moveTo(L, y).lineTo(R, y).strokeColor(INK).lineWidth(0.3).stroke(); y += 12;
+    var cDate = L, cDateW = 160, cIn = L + 165, cInW = 70, cOut = L + 240, cOutW = 70, cHrs = R, cHrsW = 50;
+    doc.fillColor(MUTED).font('Helvetica').fontSize(7.5);
+    ['DATE', 'TIME IN', 'TIME OUT', 'HOURS'].forEach(function (h, i) { var xs = [cDate + 4, cIn, cOut, cHrs - cHrsW], aligns = ['left', 'left', 'left', 'right'], widths = [cDateW, cInW, cOutW, cHrsW];
+      if (aligns[i] === 'right') doc.text(h, xs[i], y, { width: widths[i], align: 'right', characterSpacing: 1 }); else doc.text(h, xs[i], y, { characterSpacing: 1 }); });
+    y += 10; doc.moveTo(L, y).lineTo(R, y).strokeColor(INK).lineWidth(0.5).stroke(); y += 6;
+    m.billingVisits.forEach(function (v, i) {
+      if (y > H - 200) { doc.addPage(); y = 40; }
+      if (i % 2 === 0) doc.rect(L, y - 2, CW, 16).fill(STRIPE);
+      var hrs = hoursOf(v);
+      doc.fillColor(DARK).font('Helvetica').fontSize(8.5); doc.text(formatDate(v.visit_date), cDate + 4, y); doc.text(formatTime(v.time_in), cIn, y); doc.text(formatTime(v.time_out), cOut, y);
+      doc.fillColor(INK).font('Helvetica-Bold').text(hrs.toFixed(2), cHrs - cHrsW, y, { align: 'right', width: cHrsW });
+      doc.moveTo(L, y + 13).lineTo(R, y + 13).strokeColor(RULE).lineWidth(0.3).stroke(); y += 16;
+    });
+    doc.moveTo(L, y).lineTo(R, y).strokeColor(INK).lineWidth(0.5).stroke(); y += 4;
+    doc.fillColor(MUTED).font('Helvetica').fontSize(8).text('TOTAL HOURS', cDate + 4, y, { characterSpacing: 0.5 });
+    doc.fillColor(INK).font('Helvetica-Bold').fontSize(12).text(m.roundedHours.toFixed(2), cHrs - cHrsW, y - 2, { align: 'right', width: cHrsW }); y += 22;
+    doc.moveTo(L, y).lineTo(R, y).strokeColor(INK).lineWidth(0.5).stroke(); doc.moveTo(L, y + 2).lineTo(R, y + 2).strokeColor(INK).lineWidth(0.3).stroke(); y += 20;
+    var sumW = 220, sumX = R - sumW;
+    [['Total Hours', m.roundedHours.toFixed(2) + ' hrs'], ['Rate per Hour', '$' + m.clientRate.toFixed(2)], ['Subtotal', '$' + m.clientTotal.toFixed(2)], ['HST', 'Exempt, PSW Services']].forEach(function (r) {
+      doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(r[0], sumX, y, { width: sumW * 0.55 });
+      doc.fillColor(DARK).font('Helvetica').fontSize(8.5).text(r[1], sumX, y, { width: sumW, align: 'right' });
+      doc.moveTo(sumX, y + 14).lineTo(R, y + 14).strokeColor(RULE).lineWidth(0.3).stroke(); y += 16; });
+    y += 4; doc.moveTo(sumX, y).lineTo(R, y).strokeColor(INK).lineWidth(1).stroke(); doc.moveTo(sumX, y + 2.5).lineTo(R, y + 2.5).strokeColor(INK).lineWidth(0.4).stroke(); y += 8;
+    doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text('AMOUNT DUE', sumX, y, { characterSpacing: 1.5 });
+    doc.fillColor(INK).font('Helvetica-Bold').fontSize(22).text('$' + m.clientTotal.toFixed(2), sumX, y + 10, { width: sumW, align: 'right' }); y += 46;
+    doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text('Personal support services are exempt from HST per the Excise Tax Act, Schedule V, Part II, s.5.', sumX, y, { width: sumW });
+    var payY = y - 40;
+    doc.fillColor(MUTED).font('Helvetica').fontSize(7).text('PAYMENT INSTRUCTIONS', L, payY, { characterSpacing: 1.2 });
+    doc.moveTo(L, payY + 10).lineTo(L + CW * 0.42, payY + 10).strokeColor(RULE).lineWidth(0.3).stroke();
+    doc.fillColor(DARK).font('Helvetica').fontSize(9).text('E-transfer:', L, payY + 16);
+    doc.fillColor(INK).font('Helvetica-Bold').fontSize(9).text('Not set in the demo', L + 68, payY + 16);
+    doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text('Reference: Your name', L, payY + 30);
+    doc.fillColor(MUTED).font('Helvetica').fontSize(8).text('Questions? Call ' + PHONE, L, payY + 44);
+    var footY = H - 36;
+    doc.moveTo(L, footY - 4).lineTo(R, footY - 4).strokeColor(INK).lineWidth(1).stroke();
+    doc.moveTo(L, footY - 1.5).lineTo(R, footY - 1.5).strokeColor(INK).lineWidth(0.3).stroke();
+    doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text(AGENCY + '  ·  ' + PHONE, L, footY + 6, { align: 'center', width: CW });
+    doc.fillColor(MUTED).fontSize(7).text('Thank you for choosing ' + AGENCY + '.', L, footY + 18, { align: 'center', width: CW });
+  }
+  R('POST', '/invoice/generate', function (q) {
+    var s = session(q); if (s) return s;
+    var m = makeInvoice(q.body); if (!m.ok) return m;
+    return PX.loadPdfKit().then(function (PDFDocument) {
+      var doc = new PDFDocument({ margin: 0, size: 'A4' }), bytes = PX.pdfBytes(doc); drawInvoice(doc, m); doc.end(); return bytes;
+    }).then(function (pdf) {
+      var row = storeInvoice(m);
+      var pdfFilename = 'invoices/' + String(m.client_name).replace(/\s/g, '-') + '-' + m.month + '-' + m.year + '-' + Date.now() + '.pdf';
+      PX.putFile('psw-documents', pdfFilename, pdf, 'application/pdf');
+      // The email is not sent (the demo has no mail); the row flips to sent as the server's does after its send (6359).
+      row.status = 'sent'; row.sent_at = new Date().toISOString(); row.pdf_path = pdfFilename;
+      return { success: true, total_hours: m.roundedHours, client_total: m.clientTotal, psw_total: m.pswTotal, profit: m.profit, visits_count: m.visits.length,
+        period_start: m.startDate, period_end: m.endDate, period_source: m.period.source };
+    }, function (e) { return err(500, { error: e && e.message || String(e) }); });
+  });
+
+  // The demo's three opening invoices: the pay period before this one, each client with its PSW, through makeInvoice,
+  // as HQ's picker sends them (explicit dates, the month named from the end date, the client's own rates).
+  (function seed() {
+    if (db.invoices.length) return;
+    var cur = payPeriodFor(PX.torontoDate(), []), prev = payPeriodFor(_addDays(cur.periodStart, -1), []);
+    var sentAt = new Date(_addDays(prev.periodEnd, 1) + 'T10:00:00-05:00').toISOString();   // CLAUDE: sent the morning after the period
+    db.clients.filter(function (c) { return c.assigned_psw; }).forEach(function (c) {
+      var end = new Date(prev.periodEnd + 'T12:00:00');
+      var m = makeInvoice({ client_name: (c.first_name + ' ' + c.last_name).trim(), client_email: c.family_email || c.email || '', psw_name: c.assigned_psw, month: MONTHS[end.getMonth()], year: end.getFullYear(),
+        start_date: prev.periodStart, end_date: prev.periodEnd, client_rate: parseFloat(c.client_rate) || 22, psw_rate: parseFloat(c.psw_rate) || 19, operator_id: OP });
+      if (!m.ok) return;
+      var row = storeInvoice(m); row.status = 'sent'; row.sent_at = sentAt; row.created_at = sentAt;
+    });
+  }());
+  PX.invoicesSeeded = db.invoices.length;
+}());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
    out, the note), each ported from server.js 0505b4f4. */
 (function () {
