@@ -5269,6 +5269,7 @@ html:has(#sect-revenue.active),body:has(#sect-revenue.active){background:#faf8f4
 .nx-b-of{font-size:13px;line-height:18px;font-weight:400;color:#2c5d6b}
 .nx-b-more{display:flex;flex-direction:column;gap:16px;margin-top:8px;padding:16px 0 8px;border-top:1px solid rgba(30,36,32,.12)}
 .nx-b-dl dd{font-variant-numeric:tabular-nums}
+.nx-b-sp{flex:1 1 auto}
 .nx-b-empty{padding:16px;border-radius:16px;background:#f2f0eb;color:#2c5d6b;font-size:14px;line-height:20px}
 .nx-b-fail{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-radius:12px;background:#fbf1e2;color:#985c00;font-size:14px;line-height:20px}
 @media (max-width:599px){.nx-billing{padding:16px 16px 16px}.nx-billing h1{font-size:22px;line-height:28px}.nx-b-amt{flex:1 1 100%;align-items:flex-start;text-align:left;min-width:0}}
@@ -24853,6 +24854,12 @@ if ('serviceWorker' in navigator) {
      GET /hq/client/:id/reminders  when an invoice opens: the reminders sent for it
    /hq/ar sends no hours and no caregiver for an invoice, so the open invoice shows neither (the board drew both;
    flagged in the plan). A failed load says so and shows no number (P8). Text is set with textContent only.
+   Section R6b, the actions, each HQ's own function as HQ's own buttons call it: Record payment opens the payment sheet
+   (openClientSendPayment) and picks that row's invoice (cspPickInvoice) as soon as HQ has drawn the client's open
+   invoices; Remind opens the Remind sheet on that invoice (openRemindSheet, as AR Aging does); Statement opens the
+   statement sheet (openClientStatement); Mark paid asks for a second tap while money is owed (BUILD_PLAN 10083) and
+   then runs markInvoicePaid; Preview opens the invoice picker (openInvoicePicker) on this pay period to today, with
+   the unfinished visits left out (_invExcluded), and runs its preview, so the picker shows the row's own figures.
    The words are Claude's drafts. */
 (function () {
   var TZ = 'America/Toronto', MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -24873,7 +24880,7 @@ if ('serviceWorker' in navigator) {
   // so the visits HQ holds for that client and caregiver that are not complete are left out by id.
   async function preview(c, start, end) {
     var n = ((c.first_name || '') + ' ' + (c.last_name || '')).trim();
-    var unfinished = ((typeof D !== 'undefined' && D && D.visits) || []).filter(function (v) { return v.client_name === n && v.psw_name === c.assigned_psw && v.visit_date >= start && v.visit_date <= end && !/^complete(d)?$/.test(v.status || ''); }).map(function (v) { return v.id; });
+    var unfinished = unfinishedFor(c, start, end);
     try {
       var res = await hqFetch(API + '/invoice/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ operator_id: currentOp, client_name: n, psw_name: c.assigned_psw, start_date: start, end_date: end,
@@ -24899,6 +24906,40 @@ if ('serviceWorker' in navigator) {
     state.data = out; state.loading = false; render();
   }
 
+  function btn(cls, text, fn, label) { var x = el('button', 'nx-btn ' + cls, text); x.type = 'button'; if (label) x.setAttribute('aria-label', label); x.addEventListener('click', fn); return x; }
+  function emailOf(c) { return (c && (c.family_email || c.email)) || ''; }
+  function unfinishedFor(c, start, end) {
+    var n = ((c.first_name || '') + ' ' + (c.last_name || '')).trim();
+    return ((typeof D !== 'undefined' && D && D.visits) || []).filter(function (v) { return v.client_name === n && v.psw_name === c.assigned_psw && v.visit_date >= start && v.visit_date <= end && !/^complete(d)?$/.test(v.status || ''); }).map(function (v) { return v.id; });
+  }
+  function recordPayment(inv) {
+    var c = clientByName(inv.client_name);
+    // HQ draws the client's open invoices, then picks one itself only when there is one; this picks the row's, once.
+    var box = $('csp-invoices'), done = false, mo = new MutationObserver(function () {
+      if (done || typeof _cspInvList === 'undefined' || !_cspInvList.some(function (i) { return i.invoice_id === inv.id; })) return;
+      done = true; mo.disconnect(); if (!_cspInv || _cspInv.invoice_id !== inv.id) cspPickInvoice(inv.id);
+    });
+    if (box) { mo.observe(box, { childList: true, subtree: true }); setTimeout(function () { mo.disconnect(); }, 10000); }
+    openClientSendPayment(inv.client_name, emailOf(c), c ? c.client_rate : 22, c ? c.id : '');
+  }
+  function remind(inv) { var c = clientByName(inv.client_name); openRemindSheet(c ? c.id : '', inv.client_name, inv.id); }
+  function markPaid(b, inv) {
+    var owed = parseFloat(inv.balance) || 0;
+    if (owed > 0.004 && b.dataset.armed !== '1') {
+      b.dataset.armed = '1'; b.textContent = 'Still owed ' + money(owed) + '. Tap again to mark paid';
+      setTimeout(function () { if (b.isConnected && b.dataset.armed === '1') { b.dataset.armed = ''; b.textContent = 'Mark paid'; } }, 6000);
+      return;
+    }
+    b.dataset.armed = ''; markInvoicePaid(inv.id);
+  }
+  function previewFor(c) {
+    var s = state.data; if (!s || !s.cur.ok) return;
+    var n = ((c.first_name || '') + ' ' + (c.last_name || '')).trim(), start = s.cur.d.periodStart, end = s.today < s.cur.d.periodEnd ? s.today : s.cur.d.periodEnd;
+    openInvoicePicker(n, emailOf(c), c.assigned_psw, c.client_rate, c.psw_rate);
+    setInvPeriod('custom'); $('inv-start').value = start; $('inv-end').value = end; clearInvPreview();
+    _invExcluded = unfinishedFor(c, start, end);
+    previewInvoicePick();
+  }
   function failed(what) {
     var p = el('p', 'nx-b-fail', 'Could not load ' + what + '. Nothing is shown rather than a number that may be wrong. ');
     var b = el('button', 'nx-btn nx-btn-t', 'Try again'); b.type = 'button'; b.addEventListener('click', load); p.appendChild(b); return p;
@@ -24926,11 +24967,22 @@ if ('serviceWorker' in navigator) {
     var amt = el('span', 'nx-b-amt', money(inv.balance));
     if (parseFloat(inv.received) > 0) amt.appendChild(el('span', 'nx-b-of', 'of ' + money(inv.client_total)));
     head.appendChild(amt);
+    if (state.open !== inv.id) {
+      head.appendChild(btn('nx-btn-s', 'Record payment', function () { recordPayment(inv); }, 'Record a payment from ' + inv.client_name));
+      head.appendChild(btn('nx-btn-s', 'Remind', function () { remind(inv); }, 'Remind ' + inv.client_name));
+    }
     row.appendChild(head);
     if (state.open === inv.id) {
       var more = el('div', 'nx-b-more');
       var rem = el('span', null, 'Loading');
       more.appendChild(dl([['Invoice', money(inv.client_total)], ['Received', money(inv.received)], ['Still owed', money(inv.balance)], ['Period', range(inv.start_date, inv.end_date)], ['Reminders', rem]]));
+      var bar = el('div', 'nx-s-bar');
+      bar.appendChild(btn('nx-btn-p', 'Record payment', function () { recordPayment(inv); }));
+      bar.appendChild(btn('nx-btn-s', 'Remind', function () { remind(inv); }));
+      bar.appendChild(btn('nx-btn-s', 'Statement', function () { openClientStatement(inv.client_name); }));
+      bar.appendChild(el('span', 'nx-b-sp'));
+      var mp = btn('nx-btn-t', 'Mark paid', function () { markPaid(mp, inv); }); bar.appendChild(mp);
+      more.appendChild(bar);
       row.appendChild(more);
       var c = clientByName(inv.client_name);
       if (!c || !c.id) rem.textContent = 'Not known: no single client by that name';
@@ -24950,7 +25002,9 @@ if ('serviceWorker' in navigator) {
     if (!x.p.ok) { t.appendChild(el('span', null, (x.p.d && x.p.d.error) || 'Could not price this period.')); amt = el('span', 'nx-b-amt', ''); }
     else if (!x.p.d.visits_count) { t.appendChild(el('span', null, 'No finished visits yet this period.')); amt = el('span', 'nx-b-amt', money(0)); }
     else { var v = x.p.d.visits_count; t.appendChild(el('span', null, v + (v === 1 ? ' visit' : ' visits') + ' since ' + day(x.p.d.visit_rows[0].visit_date) + ', ' + x.p.d.total_hours + ' h.')); amt = el('span', 'nx-b-amt', money(x.p.d.client_total)); }
-    w.appendChild(t); head.appendChild(w); head.appendChild(amt); row.appendChild(head); return row;
+    w.appendChild(t); head.appendChild(w); head.appendChild(amt);
+    if (x.p.ok && x.p.d.visits_count) head.appendChild(btn('nx-btn-s', 'Preview', function () { previewFor(c); }, 'Preview the invoice for ' + n));
+    row.appendChild(head); return row;
   }
 
   // The method in HQ's own words: the label of that value in HQ's payment sheet (E-transfer, Cash, Cheque); Other says nothing.
@@ -24971,6 +25025,11 @@ if ('serviceWorker' in navigator) {
     var month = s.today.slice(0, 7);
     var paid = ((typeof D !== 'undefined' && D && D.payments) || []).filter(function (p) { return p.party_type === 'client' && p.paid_at && torontoDay(p.paid_at).slice(0, 7) === month; })
       .sort(function (a, b) { return (b.paid_at || '').localeCompare(a.paid_at || ''); });
+    // An invoice marked paid (Mark paid, /hq/ar/mark-paid) records no payment: the part no payment covers counts here too,
+    // on the day it was marked, so it does not leave Waiting without arriving here.
+    var marked = invs.filter(function (i) { return (i.paid || i.status === 'paid') && i.paid_at && torontoDay(i.paid_at).slice(0, 7) === month && (parseFloat(i.client_total) || 0) - (parseFloat(i.received) || 0) > 0.004; })
+      .map(function (i) { return { party_name: i.client_name, paid_at: i.paid_at, amount: Math.round(((parseFloat(i.client_total) || 0) - (parseFloat(i.received) || 0)) * 100) / 100, receipt: i.receipt_number, marked: true }; });
+    paid = paid.concat(marked).sort(function (a, b) { return (b.paid_at || '').localeCompare(a.paid_at || ''); });
     var paidSum = paid.reduce(function (n, p) { return n + (parseFloat(p.amount) || 0); }, 0);
     var priced = s.next.filter(function (x) { return x.p.ok; }), worked = priced.reduce(function (n, x) { return n + (parseFloat(x.p.d.client_total) || 0); }, 0);
     $('nx-b-sum').textContent = head + ' ' + money(owed) + ' waiting to be paid' + (s.cur.ok ? ', ' + money(worked) + ' worked this period' : '') + ', ' + money(paidSum) + ' paid this month.';
@@ -24993,7 +25052,7 @@ if ('serviceWorker' in navigator) {
       var row = el('div', 'nx-b-row'), h = el('div', 'nx-b-head'), who = el('div', 'nx-b-who');
       who.appendChild(el('span', 'nx-s-av nx-b-av', initials(x.party_name))).setAttribute('aria-hidden', 'true');
       var tt = el('span', 'nx-c-w'); tt.appendChild(el('b', null, x.party_name || 'No name'));
-      tt.appendChild(el('span', null, 'Paid ' + day(torontoDay(x.paid_at)) + method(x.method) + '.'));
+      tt.appendChild(el('span', null, x.marked ? 'Marked paid ' + day(torontoDay(x.paid_at)) + '.' + (x.receipt ? ' Receipt ' + x.receipt + '.' : '') : 'Paid ' + day(torontoDay(x.paid_at)) + method(x.method) + '.'));
       who.appendChild(tt); h.appendChild(who); h.appendChild(el('span', 'nx-b-amt', money(x.amount))); row.appendChild(h); p.appendChild(row);
     });
     else p.appendChild(el('p', 'nx-b-empty', 'No payment recorded since ' + MON[parseInt(month.slice(5), 10) - 1] + ' 1. When a family pays, record it on their invoice above.'));
