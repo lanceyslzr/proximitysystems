@@ -4932,7 +4932,7 @@ body .topbar,body .stats-strip,body #sidebar,body #sidebar-overlay,body #sidebar
 @media (min-width:900px){.nx-top{margin-left:240px}.nx-more .nx-tab-only{display:none}}
 @media (max-width:899px){.nx-side{display:none}.nx-tab{display:grid}.nx-top{padding:8px 16px}.nx-top .nx-brand{display:flex}.nx-top .nx-sp{display:none}.nx-top .nx-wide{display:none}.nx-top .nx-narrow{display:inline}
   body .fab-wrap{bottom:calc(96px + env(safe-area-inset-bottom))!important}
-  .section{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}.nx-more{left:16px;right:16px;width:auto;bottom:calc(88px + env(safe-area-inset-bottom))}}
+  .section{padding-bottom:calc(160px + env(safe-area-inset-bottom))!important}   /* the tab bar and, above it, HQ's + button (bottom 96, 50 tall) */.nx-more{left:16px;right:16px;width:auto;bottom:calc(88px + env(safe-area-inset-bottom))}}
 /* Section 2, Today. HQ's own Today markup stays in the section, hidden, so renderToday keeps writing it. */
 #sect-today > :not(#nx-today){display:none!important}
 #sect-today.section{padding-top:0!important;padding-left:0!important;padding-right:0!important;min-height:100vh;background:#faf8f4}
@@ -4989,7 +4989,7 @@ button.nx-t-stat{cursor:pointer}button.nx-t-stat:hover{background:#faf8f4}
 @media (max-width:599px){.nx-t-mapbox{height:240px}}
 /* Schedule (Lance's pick A, the week grid). HQ's own toolbar stays in the section, hidden; its panels stay as HQ
    draws them (Lance: "Grid now, rest next"). In the week view HQ's own table is hidden and mirrored. */
-#sect-schedule.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding:0!important}
+#sect-schedule.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
 #sched-section-label-row,#sect-schedule .section-header:has(#sched-view-grid),#sched-filter-bar,#sched-week-nav,#sched-broadcast-row{display:none!important}
 #sect-schedule.nx-s-gridmode #schedule-board{display:none!important}
 #sect-schedule .sched-fixed-top{max-height:none!important}
@@ -5095,7 +5095,7 @@ html:has(#sect-today.active),html:has(#sect-schedule.active),body:has(#sect-toda
 .nx-s-ph2{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;line-height:20px}
 /* Visits (Lance's pick B, "Check, then pay"). HQ's own Visits screen stays in the page, hidden until the full log
    is opened; its sheets live outside the section and are untouched. */
-#sect-visits.active:not(.nx-v-logmode){height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding:0!important}
+#sect-visits.active:not(.nx-v-logmode){height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
 #sect-visits:not(.nx-v-logmode) > :not(#nx-visits){display:none!important}
 #sect-visits.nx-v-logmode .nx-visits > :not(.nx-v-logbar){display:none!important}
 #sect-visits.nx-v-logmode .nx-visits{padding-bottom:0}
@@ -5161,7 +5161,7 @@ html:has(#sect-visits.active:not(.nx-v-logmode)),body:has(#sect-visits.active:no
 @media (max-width:599px){.nx-v-dl{grid-template-columns:1fr;gap:4px}.nx-v-dl dd{margin-bottom:8px}}
 .nx-v-rng{flex-wrap:wrap}
 /* Clients (section 2a, Lance's pick "A. Client's own page"). HQ's own list stays in the section, hidden. */
-#sect-clients.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding:0!important}
+#sect-clients.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
 #sect-clients > :not(#nx-clients){display:none!important}
 html:has(#sect-clients.active),body:has(#sect-clients.active){background:#faf8f4!important}
 .nx-clients{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px;color:#1e2420}
@@ -5226,7 +5226,7 @@ html:has(#sect-clients.active),body:has(#sect-clients.active){background:#faf8f4
 .nx-c-fld .nx-c-inp{flex:0 0 auto;height:44px}
 .nx-seg button[role="radio"][aria-checked="true"]{background:#ffffff;color:#1e2420;font-weight:600;box-shadow:0 1px 2px rgba(30,36,32,.16)}
 /* Leads (Leads section 2, Lance's pick A) */
-#sect-leads.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding:0!important}
+#sect-leads.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
 #sect-leads > :not(#nx-leads){display:none!important}
 html:has(#sect-leads.active),body:has(#sect-leads.active){background:#faf8f4!important}
 .nx-leads{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px;color:#1e2420}
@@ -5248,6 +5248,30 @@ html:has(#sect-leads.active),body:has(#sect-leads.active){background:#faf8f4!imp
 .nx-l-seg{flex-wrap:wrap;align-self:flex-start}
 .nx-l-sp{flex:1 1 auto}
 @media (max-width:599px){.nx-leads{padding:16px 16px 16px}.nx-leads h1{font-size:22px;line-height:28px}.nx-l-open{flex-basis:200px}}
+#sect-revenue.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
+#sect-revenue > :not(#nx-billing){display:none!important}
+html:has(#sect-revenue.active),body:has(#sect-revenue.active){background:#faf8f4!important}
+.nx-billing{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px;color:#1e2420}
+.nx-billing h1{margin:0;font-size:28px;line-height:36px;font-weight:600;color:#1e2420}
+.nx-billing h2{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#1e2420}
+.nx-billing p{margin:0}
+.nx-b-groups{display:flex;flex-direction:column;gap:24px;max-width:960px}
+.nx-b-grp{display:flex;flex-direction:column;gap:8px}
+.nx-b-n{font-weight:400;color:#2c5d6b}
+.nx-b-row{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 16px;border:1px solid rgba(30,36,32,.12);border-radius:16px;background:#ffffff}
+.nx-b-row:has(.nx-b-open[aria-expanded="true"]){border-color:#3d7a8a}
+.nx-b-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-height:48px}
+.nx-b-open,.nx-b-who{flex:1 1 240px;min-width:0;display:flex;align-items:center;gap:12px;min-height:48px;padding:0;border:0;background:transparent;font:inherit;color:#1e2420;text-align:left}
+.nx-b-open{cursor:pointer}
+.nx-b-open .nx-c-w span,.nx-b-who .nx-c-w span{font-size:14px;line-height:20px;color:#2c5d6b}
+.nx-b-av{flex:0 0 40px;height:40px;font-size:14px;line-height:20px}
+.nx-b-amt{display:flex;flex-direction:column;align-items:flex-end;min-width:96px;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+.nx-b-of{font-size:13px;line-height:18px;font-weight:400;color:#2c5d6b}
+.nx-b-more{display:flex;flex-direction:column;gap:16px;margin-top:8px;padding:16px 0 8px;border-top:1px solid rgba(30,36,32,.12)}
+.nx-b-dl dd{font-variant-numeric:tabular-nums}
+.nx-b-empty{padding:16px;border-radius:16px;background:#f2f0eb;color:#2c5d6b;font-size:14px;line-height:20px}
+.nx-b-fail{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-radius:12px;background:#fbf1e2;color:#985c00;font-size:14px;line-height:20px}
+@media (max-width:599px){.nx-billing{padding:16px 16px 16px}.nx-billing h1{font-size:22px;line-height:28px}.nx-b-amt{flex:1 1 100%;align-items:flex-start;text-align:left;min-width:0}}
 </style>
 </head>
 <body>
@@ -5291,7 +5315,7 @@ html:has(#sect-leads.active),body:has(#sect-leads.active){background:#faf8f4!imp
 <a href="#psws" data-nx-sect="psws" onclick="event.preventDefault();showSect('psws')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2c5d6b" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="4"></circle><path d="M2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8"></path></svg>PSWs</a>
 <a href="#leads" data-nx-sect="leads" onclick="event.preventDefault();showSect('leads')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2c5d6b" stroke-width="1.8" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h12"></path></svg>Leads<span class="nx-badge" data-nx-from="sn-leads-badge" hidden></span></a>
 <a href="#messages" data-nx-sect="messages" onclick="event.preventDefault();showSect('messages')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2c5d6b" stroke-width="1.8" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>Messages<span class="nx-badge" data-nx-from="bn-msg-badge" hidden></span></a>
-<a href="#revenue" data-nx-sect="revenue" onclick="event.preventDefault();showSect('revenue')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2c5d6b" stroke-width="1.8" aria-hidden="true"><path d="M6 2h9l3 3v17l-3-2-3 2-3-2-3 2z"></path></svg>Revenue</a>
+<a href="#revenue" data-nx-sect="revenue" onclick="event.preventDefault();showSect('revenue')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2c5d6b" stroke-width="1.8" aria-hidden="true"><path d="M6 2h9l3 3v17l-3-2-3 2-3-2-3 2z"></path></svg>Billing</a>
 <button type="button" class="nx-more-btn" aria-haspopup="true" aria-expanded="false" onclick="nxMore(this)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2c5d6b" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="1.5"></circle><circle cx="12" cy="12" r="1.5"></circle><circle cx="19" cy="12" r="1.5"></circle></svg>More</button>
 </div>
 </nav>
@@ -5318,7 +5342,7 @@ html:has(#sect-leads.active),body:has(#sect-leads.active){background:#faf8f4!imp
 <button type="button" role="menuitem" data-nx-go="visits" class="nx-tab-only">Visits</button>
 <button type="button" role="menuitem" data-nx-go="psws" class="nx-tab-only">PSWs</button>
 <button type="button" role="menuitem" data-nx-go="leads" class="nx-tab-only">Leads</button>
-<button type="button" role="menuitem" data-nx-go="revenue" class="nx-tab-only">Revenue</button>
+<button type="button" role="menuitem" data-nx-go="revenue" class="nx-tab-only">Billing</button>
 <button type="button" role="menuitem" data-nx-go="applicants">Applicants</button>
 <button type="button" role="menuitem" data-nx-go="forms">Forms</button>
 <button type="button" role="menuitem" data-nx-go="hq-forms">HQ Forms</button>
@@ -6980,6 +7004,14 @@ html:has(#sect-leads.active),body:has(#sect-leads.active){background:#faf8f4!imp
 </div>
 
 <div class="section" id="sect-revenue">
+<div class="nx nx-billing" id="nx-billing">
+<div class="nx-s-bar">
+<div class="nx-s-head"><h1>Billing</h1><p class="nx-muted" id="nx-b-sum"></p></div>
+<button type="button" class="nx-btn nx-btn-s" id="nx-b-batch">Invoice clients</button>
+</div>
+<div class="nx-b-groups" id="nx-b-groups" aria-live="polite"></div>
+</div>
+
   <div class="section-header" style="flex-wrap:wrap;gap:8px;">
     <span class="section-title">Revenue & Analytics</span>
     <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
@@ -24803,6 +24835,191 @@ if ('serviceWorker' in navigator) {
     new MutationObserver(soon).observe($('leads-list'), { childList: true, subtree: true });
     new MutationObserver(function () { if (sect.classList.contains('active')) soon(); }).observe(sect, { attributes: true, attributeFilter: ['class'] });
     render();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>
+<script id="nx-billing">
+/* HQ next, Billing (PLAN-HQ-REBUILD.md, Revenue R6, Lance's pick "B. What to do next"). Section R6a: one list in
+   place of HQ's Revenue screen, grouped by what is due: Waiting to be paid (oldest first; an invoice opens in place),
+   Next invoices when the pay period ends, Paid this month, and Last period in one line.
+   It reads only what HQ is sent, the way HQ reads it:
+     GET /hq/ar?include_paid=true  the standing invoices (replaced ones left out by the server): total, received,
+                                   balance, days outstanding, overdue, psw_total, profit, sent_at, paid_at
+     GET /hq/pay-period            which=current and which=previous, the agency's own pay periods
+     POST /invoice/preview         per active client with a caregiver, the current period from its start to today,
+                                   the same call HQ's invoice picker makes (the server's pricing)
+     D.payments                    the overview's nine payment columns (paid this month)
+     GET /hq/client/:id/reminders  when an invoice opens: the reminders sent for it
+   /hq/ar sends no hours and no caregiver for an invoice, so the open invoice shows neither (the board drew both;
+   flagged in the plan). A failed load says so and shows no number (P8). Text is set with textContent only.
+   The words are Claude's drafts. */
+(function () {
+  var TZ = 'America/Toronto', MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  var money = function (n) { return '$' + (Math.round((parseFloat(n) || 0) * 100) / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  var day = function (ymd) { var x = new Date(String(ymd).slice(0, 10) + 'T12:00:00Z'); return MON[x.getUTCMonth()] + ' ' + x.getUTCDate(); };
+  var torontoDay = function (iso) { return new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ }); };
+  var range = function (a, b) { return day(a) + ' to ' + day(b); };
+  var initials = function (n) { return String(n || '').split(/\s+/).map(function (w) { return w[0] || ''; }).join('').toUpperCase().slice(0, 2); };
+  var state = { open: null, data: null, loading: false, seq: 0 };
+
+  function clients() { return (typeof D !== 'undefined' && D && D.clients) || []; }
+  function clientByName(n) { var c = clients().filter(function (x) { return ((x.first_name || '') + ' ' + (x.last_name || '')).trim() === n; }); return c.length === 1 ? c[0] : null; }
+  async function getJSON(url) { return hqLoad(url); }
+  // /invoice/preview counts every visit in the dates whatever its status (server.js 5557, P106); worked means finished,
+  // so the visits HQ holds for that client and caregiver that are not complete are left out by id.
+  async function preview(c, start, end) {
+    var n = ((c.first_name || '') + ' ' + (c.last_name || '')).trim();
+    var unfinished = ((typeof D !== 'undefined' && D && D.visits) || []).filter(function (v) { return v.client_name === n && v.psw_name === c.assigned_psw && v.visit_date >= start && v.visit_date <= end && !/^complete(d)?$/.test(v.status || ''); }).map(function (v) { return v.id; });
+    try {
+      var res = await hqFetch(API + '/invoice/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operator_id: currentOp, client_name: n, psw_name: c.assigned_psw, start_date: start, end_date: end,
+          client_rate: parseFloat(c.client_rate) || 22, psw_rate: parseFloat(c.psw_rate) || 19, exclude_visit_ids: unfinished }) });
+      var d = await res.json().catch(function () { return null; });
+      return { ok: res.ok && !!d && !d.error, d: d };
+    } catch (e) { return { ok: false, d: null }; }
+  }
+
+  async function load() {
+    var mine = ++state.seq; state.loading = true;
+    var today = tzTodayStr();
+    var r = await Promise.all([getJSON(API + '/hq/ar?operator_id=' + encodeURIComponent(currentOp) + '&include_paid=true'),
+      getJSON(API + '/hq/pay-period?operator_id=' + encodeURIComponent(currentOp) + '&which=current'),
+      getJSON(API + '/hq/pay-period?operator_id=' + encodeURIComponent(currentOp) + '&which=previous')]);
+    var out = { today: today, ar: r[0], cur: r[1], prev: r[2], next: [] };
+    if (r[1].ok) {
+      var cs = clients().filter(function (c) { return c.status === 'active' && c.assigned_psw; });
+      var end = today < r[1].d.periodEnd ? today : r[1].d.periodEnd;
+      out.next = await Promise.all(cs.map(async function (c) { return { c: c, p: await preview(c, r[1].d.periodStart, end) }; }));
+    }
+    if (mine !== state.seq) return;
+    state.data = out; state.loading = false; render();
+  }
+
+  function failed(what) {
+    var p = el('p', 'nx-b-fail', 'Could not load ' + what + '. Nothing is shown rather than a number that may be wrong. ');
+    var b = el('button', 'nx-btn nx-btn-t', 'Try again'); b.type = 'button'; b.addEventListener('click', load); p.appendChild(b); return p;
+  }
+  function group(title, n) {
+    var s = el('section', 'nx-b-grp'), h = el('h2', null, title + ' ');
+    if (n != null) h.appendChild(el('span', 'nx-b-n', String(n)));
+    s.appendChild(h); return s;
+  }
+  function dl(rows) {
+    var d = el('dl', 'nx-v-dl nx-b-dl'); rows.forEach(function (r) { d.appendChild(el('dt', null, r[0])); var dd = el('dd'); if (r[1] instanceof Node) dd.appendChild(r[1]); else dd.textContent = r[1]; d.appendChild(dd); }); return d;
+  }
+
+  function owedRow(inv) {
+    var row = el('div', 'nx-b-row'), head = el('div', 'nx-b-head');
+    var openB = el('button', 'nx-b-open'); openB.type = 'button'; openB.setAttribute('aria-expanded', String(state.open === inv.id));
+    openB.appendChild(el('span', 'nx-s-av nx-b-av', initials(inv.client_name))).setAttribute('aria-hidden', 'true');
+    var w = el('span', 'nx-c-w'); w.appendChild(el('b', null, inv.client_name || 'No name'));
+    var days = parseInt(inv.days_outstanding, 10) || 0;
+    w.appendChild(el('span', null, range(inv.start_date, inv.end_date) + '. Sent ' + (inv.sent_at ? day(torontoDay(inv.sent_at)) : 'date not recorded') + ', ' + (days === 0 ? 'today.' : days === 1 ? '1 day ago.' : days + ' days ago.')));
+    openB.appendChild(w);
+    openB.addEventListener('click', function () { state.open = state.open === inv.id ? null : inv.id; render(); });
+    head.appendChild(openB);
+    if (inv.overdue) head.appendChild(el('span', 'nx-pill nx-p-alert', 'Overdue'));
+    var amt = el('span', 'nx-b-amt', money(inv.balance));
+    if (parseFloat(inv.received) > 0) amt.appendChild(el('span', 'nx-b-of', 'of ' + money(inv.client_total)));
+    head.appendChild(amt);
+    row.appendChild(head);
+    if (state.open === inv.id) {
+      var more = el('div', 'nx-b-more');
+      var rem = el('span', null, 'Loading');
+      more.appendChild(dl([['Invoice', money(inv.client_total)], ['Received', money(inv.received)], ['Still owed', money(inv.balance)], ['Period', range(inv.start_date, inv.end_date)], ['Reminders', rem]]));
+      row.appendChild(more);
+      var c = clientByName(inv.client_name);
+      if (!c || !c.id) rem.textContent = 'Not known: no single client by that name';
+      else hqLoad(API + '/hq/client/' + encodeURIComponent(c.id) + '/reminders?operator_id=' + encodeURIComponent(currentOp)).then(function (r) {
+        if (!r.ok) { rem.textContent = 'Could not load'; return; }
+        var h = (r.d.history || []).filter(function (x) { return x.invoice_id === inv.id && x.status === 'sent'; });
+        rem.textContent = h.length ? h.length + ' sent, the last on ' + day(torontoDay(h[0].created_at)) : 'None sent';
+      });
+    }
+    return row;
+  }
+  function nextRow(x) {
+    var c = x.c, n = ((c.first_name || '') + ' ' + (c.last_name || '')).trim(), row = el('div', 'nx-b-row'), head = el('div', 'nx-b-head');
+    var w = el('div', 'nx-b-who'); w.appendChild(el('span', 'nx-s-av nx-b-av', initials(n))).setAttribute('aria-hidden', 'true');
+    var t = el('span', 'nx-c-w'); t.appendChild(el('b', null, n));
+    var amt;
+    if (!x.p.ok) { t.appendChild(el('span', null, (x.p.d && x.p.d.error) || 'Could not price this period.')); amt = el('span', 'nx-b-amt', ''); }
+    else if (!x.p.d.visits_count) { t.appendChild(el('span', null, 'No finished visits yet this period.')); amt = el('span', 'nx-b-amt', money(0)); }
+    else { var v = x.p.d.visits_count; t.appendChild(el('span', null, v + (v === 1 ? ' visit' : ' visits') + ' since ' + day(x.p.d.visit_rows[0].visit_date) + ', ' + x.p.d.total_hours + ' h.')); amt = el('span', 'nx-b-amt', money(x.p.d.client_total)); }
+    w.appendChild(t); head.appendChild(w); head.appendChild(amt); row.appendChild(head); return row;
+  }
+
+  // The method in HQ's own words: the label of that value in HQ's payment sheet (E-transfer, Cash, Cheque); Other says nothing.
+  function method(v) {
+    if (!v || v === 'other') return '';
+    var o = [].slice.call(($('csp-method') || {}).options || []).filter(function (x) { return x.value === v; })[0];
+    return ' by ' + (o ? o.textContent.trim() : String(v)).toLowerCase();
+  }
+  function render() {
+    var root = $('nx-billing'); if (!root) return;
+    var g = $('nx-b-groups'), s = state.data; g.textContent = '';
+    if (!s) { $('nx-b-sum').textContent = 'Loading.'; return; }
+    var t = new Date(s.today + 'T12:00:00Z'), head = DAYS[t.getUTCDay()] + ', ' + day(s.today) + '.';
+    if (!s.ar.ok) { $('nx-b-sum').textContent = head; g.appendChild(failed('what is owed')); return; }
+    var invs = s.ar.d.invoices || [];
+    var waiting = invs.filter(function (i) { return !i.paid && i.status !== 'paid' && parseFloat(i.balance) > 0.004; }).sort(function (a, b) { return (b.days_outstanding || 0) - (a.days_outstanding || 0); });
+    var owed = waiting.reduce(function (n, i) { return n + (parseFloat(i.balance) || 0); }, 0);
+    var month = s.today.slice(0, 7);
+    var paid = ((typeof D !== 'undefined' && D && D.payments) || []).filter(function (p) { return p.party_type === 'client' && p.paid_at && torontoDay(p.paid_at).slice(0, 7) === month; })
+      .sort(function (a, b) { return (b.paid_at || '').localeCompare(a.paid_at || ''); });
+    var paidSum = paid.reduce(function (n, p) { return n + (parseFloat(p.amount) || 0); }, 0);
+    var priced = s.next.filter(function (x) { return x.p.ok; }), worked = priced.reduce(function (n, x) { return n + (parseFloat(x.p.d.client_total) || 0); }, 0);
+    $('nx-b-sum').textContent = head + ' ' + money(owed) + ' waiting to be paid' + (s.cur.ok ? ', ' + money(worked) + ' worked this period' : '') + ', ' + money(paidSum) + ' paid this month.';
+
+    var w = group('Waiting to be paid', waiting.length);
+    if (waiting.length) waiting.forEach(function (i) { w.appendChild(owedRow(i)); });
+    else w.appendChild(el('p', 'nx-b-empty', 'Nothing is waiting to be paid.'));
+    g.appendChild(w);
+
+    if (!s.cur.ok) { var f = group('Next invoices'); f.appendChild(failed('the pay period')); g.appendChild(f); }
+    else {
+      var n = group('Next invoices, when the period ends ' + day(s.cur.d.periodEnd), s.next.length);
+      if (s.next.length) s.next.forEach(function (x) { n.appendChild(nextRow(x)); });
+      else n.appendChild(el('p', 'nx-b-empty', 'No active client has a caregiver yet, so nothing is due to be invoiced.'));
+      g.appendChild(n);
+    }
+
+    var p = group('Paid this month', paid.length);
+    if (paid.length) paid.forEach(function (x) {
+      var row = el('div', 'nx-b-row'), h = el('div', 'nx-b-head'), who = el('div', 'nx-b-who');
+      who.appendChild(el('span', 'nx-s-av nx-b-av', initials(x.party_name))).setAttribute('aria-hidden', 'true');
+      var tt = el('span', 'nx-c-w'); tt.appendChild(el('b', null, x.party_name || 'No name'));
+      tt.appendChild(el('span', null, 'Paid ' + day(torontoDay(x.paid_at)) + method(x.method) + '.'));
+      who.appendChild(tt); h.appendChild(who); h.appendChild(el('span', 'nx-b-amt', money(x.amount))); row.appendChild(h); p.appendChild(row);
+    });
+    else p.appendChild(el('p', 'nx-b-empty', 'No payment recorded since ' + MON[parseInt(month.slice(5), 10) - 1] + ' 1. When a family pays, record it on their invoice above.'));
+    g.appendChild(p);
+
+    if (s.prev.ok) {
+      var a = s.prev.d.periodStart, b = s.prev.d.periodEnd;
+      var inPrev = invs.filter(function (i) { return i.start_date && i.end_date && i.start_date <= b && i.end_date >= a; });
+      var lp = group('Last period, ' + range(a, b));
+      if (inPrev.length) {
+        var inv = inPrev.reduce(function (n, i) { return n + (parseFloat(i.client_total) || 0); }, 0), pay = inPrev.reduce(function (n, i) { return n + (parseFloat(i.psw_total) || 0); }, 0);
+        var kept = inv - pay;
+        lp.appendChild(el('p', 'nx-muted', 'Invoiced ' + money(inv) + '. Caregivers\u2019 pay ' + money(pay) + '. Kept ' + money(kept) + (inv > 0 ? ', ' + Math.round(kept / inv * 100) + '%.' : '.')));
+      } else lp.appendChild(el('p', 'nx-muted', 'No invoice covers that period.'));
+      g.appendChild(lp);
+    }
+  }
+
+  function start() {
+    var root = $('nx-billing'); if (!root) return; var sect = $('sect-revenue');
+    $('nx-b-batch').addEventListener('click', function () { openSheet('batch-invoice-sheet'); });   // HQ's own Batch Invoice sheet
+    // Load again whenever Billing opens, and whenever HQ redraws its own money screen (after Mark paid, a payment, a send).
+    var t = null, soon = function () { clearTimeout(t); t = setTimeout(function () { if (sect.classList.contains('active')) load(); }, 150); };
+    new MutationObserver(function () { if (sect.classList.contains('active')) soon(); }).observe(sect, { attributes: true, attributeFilter: ['class'] });
+    if ($('revenue-content')) new MutationObserver(soon).observe($('revenue-content'), { childList: true });
+    if (sect.classList.contains('active')) load(); else render();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
