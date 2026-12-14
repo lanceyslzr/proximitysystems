@@ -3002,6 +3002,81 @@
   R('POST', '/hq/invoice/:id/remind', function (q) { return manualPaymentReminder(q, q.params.id); });
   R('POST', '/hq/ar/send-reminder/:id', function (q) { return manualPaymentReminder(q, q.params.id); });
 }());
+
+/* HQ, SECTION 17, CLIENT STATEMENT (Revenue R4). GET /hq/client-statement as server.js 0505b4f4 answers it (32675 to
+   32790), copied line for line: the completed visits in the range priced at the client's own rate (found by first
+   name only, 22 when not found exactly once), every invoice overlapping the range (no status filter), paid counted
+   only on an invoice marked paid, and Outstanding = billed less paid, never below zero. The CSV is the server's
+   byte for byte; its dash and arrow characters are written here as escapes. The /hq guard (3028, requireHQAuth)
+   refuses another agency and puts the session's agency in, as sections 13 to 16 do. CLAUDE: the server formats the
+   default dates and Paid Date in its own process zone, which BUILD_PLAN 4934 records as UTC (not measured here), so
+   the demo formats those two in UTC; Generated is Toronto's date, as the server sets it. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  var DASH = '\u2014', ARROW = '\u2192';
+  function err(status, e) { return { status: status, json: e }; }
+  function hqAuth(q) {   // requireHQAuth (2676), behind app.use('/hq') at 3028
+    var named = [q.query && q.query.operator_id].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (named.some(function (v) { return v !== OP; })) return err(403, { error: 'Token does not match operator.' });
+    q.query.operator_id = OP; return null;
+  }
+  function ilikeOne(rows, field, pattern) {   // .ilike(field, pattern).maybeSingle(): exactly one row, else no data
+    var re = new RegExp('^' + String(pattern).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i');
+    var hit = rows.filter(function (r) { return r[field] != null && re.test(String(r[field])); });
+    return hit.length === 1 ? hit[0] : null;
+  }
+  var byDate = function (k) { return function (x, y) { return x[k] < y[k] ? -1 : x[k] > y[k] ? 1 : 0; }; };
+  R('GET', '/hq/client-statement', function (q) {
+    var a = hqAuth(q); if (a) return a;
+    var operator_id = q.query.operator_id, client_name = q.query.client_name, from_date = q.query.from_date, to_date = q.query.to_date;
+    if (!client_name) return err(400, { error: 'client_name required' });
+    var now = new Date();
+    var end = to_date || now.toISOString().slice(0, 10);
+    var start = from_date || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
+    var visits = db.visits.filter(function (v) { return (v.operator_id || OP) === operator_id && v.client_name === client_name && (v.status === 'complete' || v.status === 'completed') && v.visit_date >= start && v.visit_date <= end; }).slice().sort(byDate('visit_date'));
+    var clientRow = ilikeOne(db.clients.filter(function (c) { return (c.operator_id || OP) === operator_id; }), 'first_name', client_name.split(' ')[0] || '%');
+    var clientRate = parseFloat(clientRow && clientRow.client_rate) || 22;
+    var invoices = db.invoices.filter(function (i) { return i.operator_id === operator_id && i.client_name === client_name && i.start_date != null && i.end_date != null && i.start_date <= end && i.end_date >= start; }).slice().sort(byDate('start_date'));
+    var rows = [];
+    var qc = function (cell) { return '"' + String(cell == null ? '' : cell).replace(/"/g, '""') + '"'; };
+    var line = function (arr) { return arr.map(qc).join(','); };
+    rows.push(line(['CLIENT STATEMENT', client_name, '', '', '', '', '', '']));
+    rows.push(line(['Period: ' + start + ' to ' + end, '', '', '', '', '', '', '']));
+    rows.push(line(['Generated:', new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' }), '', '', '', '', '', '']));
+    rows.push('');
+    rows.push(line(['VISIT LOG', '', '', '', '', '', '', '']));
+    rows.push(line(['Date', 'PSW', 'Time In', 'Time Out', 'Hours', 'Rate ($/hr)', 'Amount ($)', 'Verified']));
+    var totalHours = 0, totalBilled = 0;
+    visits.forEach(function (v) {
+      var hrs = parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0));
+      var amt = Math.round(hrs * clientRate * 100) / 100;
+      totalHours += hrs; totalBilled += amt;
+      rows.push(line([v.visit_date, v.psw_name || DASH, v.time_in || DASH, v.time_out || DASH, hrs.toFixed(2), clientRate.toFixed(2), amt.toFixed(2), v.verified ? 'Yes' : 'No']));
+    });
+    rows.push('');
+    rows.push(line(['INVOICE HISTORY', '', '', '', '', '', '', '']));
+    rows.push(line(['Period', 'Invoice Total ($)', 'Paid', 'Paid Date', 'Receipt #', '', '', '']));
+    var totalPaid = 0;
+    invoices.forEach(function (inv) {
+      var periodLabel = inv.start_date && inv.end_date ? inv.start_date + ' ' + ARROW + ' ' + inv.end_date : (inv.month || '') + ' ' + (inv.year || '');
+      var paidAmt = inv.paid ? parseFloat(inv.client_total || 0) : 0;
+      totalPaid += paidAmt;
+      rows.push(line([periodLabel, parseFloat(inv.client_total || 0).toFixed(2), inv.paid ? 'Yes' : 'No',
+        inv.paid_at ? new Date(inv.paid_at).toLocaleDateString('en-CA', { timeZone: 'UTC' }) : DASH, inv.receipt_number || DASH, '', '', '']));
+    });
+    var outstanding = Math.max(0, totalBilled - totalPaid);
+    rows.push('');
+    rows.push(line(['SUMMARY', '', '', '', '', '', '', '']));
+    rows.push(line(['Total Visits', visits.length.toString(), '', '', '', '', '', '']));
+    rows.push(line(['Total Hours', totalHours.toFixed(2), '', '', '', '', '', '']));
+    rows.push(line(['Rate ($/hr)', clientRate.toFixed(2), '', '', '', '', '', '']));
+    rows.push(line(['Total Billed ($)', totalBilled.toFixed(2), '', '', '', '', '', '']));
+    rows.push(line(['Total Paid ($)', totalPaid.toFixed(2), '', '', '', '', '', '']));
+    rows.push(line(['Outstanding ($)', outstanding.toFixed(2), '', '', '', '', '', '']));
+    return { status: 200, file: { text: rows.join('\n'), type: 'text/csv' } };
+  });
+}());
 /* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
    for it, so the demo adds it to every map through Leaflet's own hooks (the app's code is untouched). The credit
    names whichever tiles the map loads. */
