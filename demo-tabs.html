@@ -2625,6 +2625,7 @@
   }());
   PX.invoicesSeeded = db.invoices.length;
   PX.srvPayPeriodFor = payPeriodFor;   // the server's own, for section 15
+  PX.srvBilling = { liBillByAgreement: liBillByAgreement, resolveRates: resolveRates, liBlockedMessage: liBlockedMessage, liLoadAgreementMap: liLoadAgreementMap };   // for section 18
 }());
 
 /* HQ, SECTION 14, RECEIVABLES (Revenue R1b). GET /hq/ar (server.js 21515) and POST /hq/ar/mark-paid/:id (21562) as
@@ -3085,6 +3086,106 @@
     rows.push(line(['Total Paid ($)', totalPaid.toFixed(2), '', '', '', '', '', '']));
     rows.push(line(['Outstanding ($)', outstanding.toFixed(2), '', '', '', '', '', '']));
     return { status: 200, file: { text: rows.join('\n'), type: 'text/csv' } };
+  });
+}());
+
+/* HQ, SECTION 18, BATCH INVOICES (Revenue R5). POST /hq/invoices/batch-preview and POST /hq/invoices/batch-send as
+   server.js 0505b4f4 answers them (31801 to 32018), copied line for line, faults kept: a client counts as already
+   invoiced only when an invoice lies wholly inside the dates (start_date at or after from, end_date at or before to),
+   replaced invoices included; batch-send checks only the caregiver and that set, never visits or agreements, and calls
+   /invoice/generate for each client with the session forwarded, 400 ms apart, the month named from from_date. Here the
+   call goes to the demo's own /invoice/generate (section 13) through the engine, as the server calls itself on
+   localhost. The /hq guard (3028, requireHQAuth) refuses another agency first. The pricing functions are section 13's
+   (the server's own, lifted unchanged), handed across as PX.srvBilling. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op', B = PX.srvBilling;
+  var RAIL = 'https://proximity-agent-production.up.railway.app';
+  function err(status, e) { return { status: status, json: e }; }
+  function hqAuth(q) {   // requireHQAuth (2676), behind app.use('/hq') at 3028
+    var b = (q.body && typeof q.body === 'object' && !Array.isArray(q.body)) ? q.body : null;
+    var named = [q.query && q.query.operator_id, b && b.operator_id].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (named.some(function (v) { return v !== OP; })) return err(403, { error: 'Token does not match operator.' });
+    if (b) b.operator_id = OP; return null;
+  }
+  var hrs = function (v) { return parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0)); };
+  function activeClients() { return db.clients.filter(function (c) { return (c.operator_id || OP) === OP && c.status === 'active'; }); }
+  function opRates() {   // operator_config default_client_rate, default_psw_rate (31835); 22 and 19 when not set
+    var a = db.agency || {};
+    return { client: parseFloat(a.default_client_rate) || 22, psw: parseFloat(a.default_psw_rate) || 19 };
+  }
+  function insideRange(from_date, to_date) {   // .gte('start_date', from).lte('end_date', to), no status filter
+    return db.invoices.filter(function (i) { return i.operator_id === OP && i.start_date != null && i.end_date != null && i.start_date >= from_date && i.end_date <= to_date; });
+  }
+
+  R('POST', '/hq/invoices/batch-preview', function (q) {
+    var a = hqAuth(q); if (a) return a;
+    var from_date = q.body.from_date, to_date = q.body.to_date;
+    if (!from_date || !to_date) return err(400, { error: 'from_date and to_date required' });
+    if (from_date > to_date) return err(400, { error: 'from_date must be on or before to_date' });
+    var clients = activeClients();
+    if (!clients.length) return { success: true, clients: [], sendable_count: 0, total_billed: 0 };
+    var allVisits = db.visits.filter(function (v) { return (v.operator_id || OP) === OP && (v.status === 'complete' || v.status === 'completed') && v.visit_date >= from_date && v.visit_date <= to_date; });
+    var existingMap = {}; insideRange(from_date, to_date).forEach(function (inv) { existingMap[inv.client_name] = inv; });
+    var op = opRates();
+    var visitsByClient = {}; allVisits.forEach(function (v) { (visitsByClient[v.client_name] = visitsByClient[v.client_name] || []).push(v); });
+    var agMap = B.liLoadAgreementMap(allVisits);
+    var result = clients.map(function (client) {
+      var clientName = (client.first_name + ' ' + client.last_name).trim();
+      var clientRate = parseFloat(client.client_rate) || op.client, pswRate = parseFloat(client.psw_rate) || op.psw;
+      var raw = visitsByClient[clientName] || [];
+      var groups = {}, order = [];
+      raw.forEach(function (v) { var key = v.joint_visit_id || ('solo_' + v.id); if (!groups[key]) { groups[key] = []; order.push(key); } groups[key].push(v); });
+      var billing = order.map(function (key) { var g = groups[key]; if (g.length === 1) return g[0]; return g.reduce(function (best, v) { return hrs(v) > hrs(best) ? v : best; }, g[0]); });
+      var totalHours = billing.reduce(function (s, v) { return s + hrs(v); }, 0), roundedHours = Math.round(totalHours * 100) / 100;
+      var bill = B.liBillByAgreement(billing, agMap, function (ag) { return B.resolveRates(ag, { client_rate: clientRate, psw_rate: pswRate }, null); }, {});
+      var blockedMsg = bill.blocked ? B.liBlockedMessage(bill) : null;
+      var existing = existingMap[clientName] || null, noPsw = !client.assigned_psw, noVisits = billing.length === 0, alreadyDone = !!existing;
+      return { client_name: clientName, psw_name: client.assigned_psw || null, family_email: client.family_email || null, client_rate: clientRate, psw_rate: pswRate,
+        visits_count: billing.length, total_hours: roundedHours, client_total: bill.blocked ? null : bill.client_total, psw_total: bill.blocked ? null : bill.psw_total,
+        blocked: blockedMsg, already_invoiced: alreadyDone, existing_invoice_id: existing ? existing.id : null, existing_total: existing ? existing.client_total || null : null,
+        existing_sent_at: existing ? existing.sent_at || null : null, can_send: !noPsw && !noVisits && !alreadyDone && !blockedMsg,
+        skip_reason: noPsw ? 'No assigned PSW' : noVisits ? 'No visits in period' : alreadyDone ? 'Already invoiced' : null };
+    });
+    var ready = result.filter(function (r) { return r.can_send; });
+    var totalBilled = ready.reduce(function (s, r) { return s + r.client_total; }, 0);
+    return { success: true, clients: result, sendable_count: ready.length, total_billed: Math.round(totalBilled * 100) / 100, from_date: from_date, to_date: to_date };
+  });
+
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  R('POST', '/hq/invoices/batch-send', function (q) {
+    var a = hqAuth(q); if (a) return a;
+    var token = (q.headers && q.headers['x-hq-token']) || (q.query && (q.query._hqt || q.query.token)) || '';
+    var from_date = q.body.from_date, to_date = q.body.to_date, force = q.body.force === undefined ? false : q.body.force;
+    if (!from_date || !to_date) return err(400, { error: 'from_date and to_date required' });
+    var clients = activeClients();
+    if (!clients.length) return { success: true, results: [], invoices_sent: 0, skipped_count: 0, failed_count: 0, total_billed: 0 };
+    var op = opRates();
+    var alreadySent = {}; insideRange(from_date, to_date).forEach(function (i) { alreadySent[i.client_name] = true; });
+    var results = [], fromParts = from_date.split('-'), invoiceYear = fromParts[0], invoiceMonth = MONTHS[parseInt(fromParts[1]) - 1];
+    var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    var chain = Promise.resolve();
+    clients.forEach(function (client) {
+      chain = chain.then(function () {
+        var clientName = (client.first_name + ' ' + client.last_name).trim();
+        var clientRate = parseFloat(client.client_rate) || op.client, pswRate = parseFloat(client.psw_rate) || op.psw;
+        if (!client.assigned_psw) { results.push({ client: clientName, skipped: 'No assigned PSW' }); return; }
+        if (!force && alreadySent[clientName]) { results.push({ client: clientName, skipped: 'Already invoiced' }); return; }
+        var rows = (db.psws || []).filter(function (p) { return (p.operator_id || OP) === OP && p.full_name === client.assigned_psw; }), pswRow = rows.length === 1 ? rows[0] : null;
+        var body = { operator_id: OP, client_name: clientName, client_email: client.family_email || '', psw_name: client.assigned_psw, psw_email: (pswRow && pswRow.email) || '',
+          month: invoiceMonth, year: invoiceYear, client_rate: clientRate, psw_rate: pswRate, start_date: from_date, end_date: to_date, force_generate: force };
+        return Promise.resolve(PX.handle('POST', RAIL + '/invoice/generate', { 'content-type': 'application/json', 'x-hq-token': token }, JSON.stringify(body))).then(function (r) {
+          var d = {}; try { d = JSON.parse(r.text); } catch (e) { }
+          if (r.status >= 200 && r.status < 300 && !d.error) results.push({ client: clientName, success: true, hours: d.total_hours, client_total: d.client_total });
+          else results.push({ client: clientName, error: d.error || 'Invoice generation failed' });
+        }, function (e) { results.push({ client: clientName, error: e && e.message || String(e) }); }).then(function () { return wait(400); });
+      });
+    });
+    return chain.then(function () {
+      var ok = results.filter(function (r) { return r.success; }), skipped = results.filter(function (r) { return r.skipped; }), failed = results.filter(function (r) { return r.error; });
+      var totalBilled = ok.reduce(function (s, r) { return s + (parseFloat(r.client_total) || 0); }, 0);
+      return { success: true, invoices_sent: ok.length, skipped_count: skipped.length, failed_count: failed.length, total_billed: Math.round(totalBilled * 100) / 100, results: results };
+    });
   });
 }());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
