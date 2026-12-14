@@ -741,6 +741,19 @@
     .cursor, .cursor-ring { display: none; }
   }
 </style>
+<style id="px-motion">
+/* Motion (2026-12-13): anyone whose device asks for reduced motion gets none; the Pause motion button stops every
+   looping animation on the page; a band also stops while the mouse is on it. WCAG 2.2.2 and 2.3.3. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+}
+html.px-motion-paused *, html.px-motion-paused *::before, html.px-motion-paused *::after { animation-play-state: paused !important; }
+[data-px-band] > :not(.px-motion-btn):hover { animation-play-state: paused !important; }
+.px-motion-btn { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); z-index: 2; width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid currentColor; cursor: pointer; opacity: .85; }
+.px-motion-btn:hover { opacity: 1; }
+.px-motion-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; opacity: 1; }
+.px-motion-btn svg { width: 12px; height: 12px; fill: currentColor; display: block; }
+</style>
 </head>
 <body>
 
@@ -1310,6 +1323,31 @@
     });
   }, { threshold: 0.1 });
   document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+</script>
+<script id="px-motion-js">
+(function () {
+  var track = document.querySelector('.marquee-track, .band-track, .ticker-inner');
+  if (!track || !track.parentElement) return;
+  var band = track.parentElement, root = document.documentElement;
+  band.setAttribute('data-px-band', '');
+  if (getComputedStyle(band).position === 'static') band.style.position = 'relative';
+  var bg = 'transparent', e = band;
+  while (e && e.nodeType === 1) { var c = getComputedStyle(e).backgroundColor; if (c && c !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(c)) { bg = c; break; } e = e.parentElement; }
+  var b = document.createElement('button');
+  b.type = 'button'; b.className = 'px-motion-btn'; b.setAttribute('aria-label', 'Pause motion'); b.setAttribute('aria-pressed', 'false'); b.title = 'Pause motion';
+  var col = getComputedStyle(track.firstElementChild || track).color.match(/[\d.]+/g) || ['255', '255', '255'];
+  b.style.color = 'rgb(' + col.slice(0, 3).join(', ') + ')'; b.style.backgroundColor = bg;
+  var PAUSE = '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1" width="3" height="10"/><rect x="7" y="1" width="3" height="10"/></svg>';
+  var PLAY = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1l8 5-8 5z"/></svg>';
+  b.innerHTML = PAUSE;
+  b.addEventListener('click', function () {
+    var paused = root.classList.toggle('px-motion-paused');
+    b.setAttribute('aria-pressed', paused ? 'true' : 'false');
+    b.title = paused ? 'Play motion' : 'Pause motion';
+    b.innerHTML = paused ? PLAY : PAUSE;
+  });
+  band.appendChild(b);
+}());
 </script>
 </body>
 </html>

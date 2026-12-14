@@ -337,6 +337,19 @@ nav {
   .f-row { grid-template-columns: 1fr; }
 }
 </style>
+<style id="px-motion">
+/* Motion (2026-12-13): anyone whose device asks for reduced motion gets none; the Pause motion button stops every
+   looping animation on the page; a band also stops while the mouse is on it. WCAG 2.2.2 and 2.3.3. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+}
+html.px-motion-paused *, html.px-motion-paused *::before, html.px-motion-paused *::after { animation-play-state: paused !important; }
+[data-px-band] > :not(.px-motion-btn):hover { animation-play-state: paused !important; }
+.px-motion-btn { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); z-index: 2; width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid currentColor; cursor: pointer; opacity: .85; }
+.px-motion-btn:hover { opacity: 1; }
+.px-motion-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; opacity: 1; }
+.px-motion-btn svg { width: 12px; height: 12px; fill: currentColor; display: block; }
+</style>
 </head>
 <body>
 
