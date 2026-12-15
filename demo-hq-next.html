@@ -5270,6 +5270,8 @@ html:has(#sect-revenue.active),body:has(#sect-revenue.active){background:#faf8f4
 .nx-b-more{display:flex;flex-direction:column;gap:16px;margin-top:8px;padding:16px 0 8px;border-top:1px solid rgba(30,36,32,.12)}
 .nx-b-dl dd{font-variant-numeric:tabular-nums}
 .nx-b-sp{flex:1 1 auto}
+.nx-c-mny{display:flex;flex-direction:column;gap:24px}.nx-c-mny p{margin:0}.nx-c-mg{display:flex;flex-direction:column;gap:8px}
+.nx-c-mny h3,.nx-c-mh{margin:0;font-size:16px;line-height:24px;font-weight:600;color:#1e2420}.nx-c-lead{font-size:16px;line-height:24px}.nx-b-num{font-variant-numeric:tabular-nums}
 .nx-b-empty{padding:16px;border-radius:16px;background:#f2f0eb;color:#2c5d6b;font-size:14px;line-height:20px}
 .nx-b-fail{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-radius:12px;background:#fbf1e2;color:#985c00;font-size:14px;line-height:20px}
 @media (max-width:599px){.nx-billing{padding:16px 16px 16px}.nx-billing h1{font-size:22px;line-height:28px}.nx-b-amt{flex:1 1 100%;align-items:flex-start;text-align:left;min-width:0}}
@@ -24313,7 +24315,7 @@ if ('serviceWorker' in navigator) {
 /* HQ next, Clients (PLAN-HQ-REBUILD.md, Lance's pick "A. Client's own page"). Section 2a: the list, then the
    client's own page, every part HQ's client sheet holds, read only; each part's Edit opens HQ's own sheet on the tab
    that edits it (section 2b replaces those with saves in place). Every action runs HQ's own function, with the
-   arguments HQ's own buttons give it: openClientSchedule, openInvoicePicker, openRemindSheet, openClientSendPayment,
+   arguments HQ's own buttons give it (Invoice, since R6c, opens on the pay period through nx-billing.js, P107): openClientSchedule, openInvoicePicker, openRemindSheet, openClientSendPayment,
    openClientStatement, openHoursPanel, triggerOnboardClient, paccSendClient, openClientDetail and _cpTab; Add a client
    clicks HQ's own + Onboard.
    It reads what HQ reads: D.clients and D.visits (GET /hq/overview, the visits HQ loads), HQ's own overdue list
@@ -24627,11 +24629,14 @@ if ('serviceWorker' in navigator) {
         g = grid(s); field(g, 'Assessed', 'assessment_date', c.assessment_date, 'date'); field(g, 'Reassess by', 'reassessment_due', c.reassessment_due, 'date');
         bar(s, function () { patchClient(c, 'money', ['client_rate', 'psw_rate', 'insurance_provider', 'insurance_policy', 'assessment_date', 'reassessment_due']); });
         return; }
+      // R6c: what is owed, Waiting to be paid, This period so far and Paid, drawn by Billing's own rows (nx-billing.js).
+      var mb = el('div', 'nx-c-mny'); s.appendChild(mb);
+      if (window.NXBilling) window.NXBilling.forClient(c, mb); else mb.appendChild(el('p', 'nx-muted', 'What is owed did not load.'));
+      s.appendChild(el('h3', 'nx-c-mh', 'Rates'));
       var cr = c.client_rate != null ? +c.client_rate : null, pr = c.psw_rate != null ? +c.psw_rate : null;
       s.appendChild(dl([['Client pays', cr != null ? money(cr) + ' an hour' : 'Not set. HQ bills $22.00 an hour (P83).'], ['PSW earns', pr != null ? money(pr) + ' an hour' : 'Not set. HQ uses $19.00 an hour (P83).'],
         ['Margin', cr != null && pr != null ? money(cr - pr) + ' an hour' : ''], ['Insurance', [c.insurance_provider, c.insurance_policy].filter(Boolean).join(', ')],
         ['Assessed', c.assessment_date ? longDate(c.assessment_date) : ''], ['Reassess by', c.reassessment_due ? longDate(c.reassessment_due) : '']]));
-      var od = overdueOf(c); s.appendChild(el('p', od ? 'nx-c-gap' : 'nx-muted', od ? 'Overdue: ' + money(_arOwed(od)) + '.' : window._arFailed ? 'Overdue amounts did not load.' : 'Nothing overdue.'));
     }));
     body.appendChild(part(c, 'notes', 'Notes', null, function (s) {
       var g = grid(s); field(g, 'Kind', 'nt_kind', 'office', 'select', [['office', 'Office note']].concat(Object.keys(FN).filter(function (k) { return k !== 'performance'; }).map(function (k) { return [k, FN[k]]; })));
@@ -24688,7 +24693,8 @@ if ('serviceWorker' in navigator) {
     $('nx-c-shift').addEventListener('click', function () { var c = clients().filter(function (y) { return y.id === state.open; })[0]; if (c) openClientSchedule(nameOf(c)); });
     // The arguments HQ's own sheet buttons give (openClientDetail, hq.html 13575 to 13580).
     menu($('nx-c-moneybtn'), $('nx-c-money'), [
-      ['Invoice', function (c) { openInvoicePicker(nameOf(c), c.family_email || c.email || '', c.assigned_psw || '', c.client_rate || 22, c.psw_rate || 19); }],
+      // R6c: this pay period to today, not HQ's Last Month (P107).
+      ['Invoice this period', function (c) { if (window.NXBilling) window.NXBilling.invoice(c); }],
       ['Remind about payment', function (c) { openRemindSheet(c.id || '', nameOf(c)); }],
       ['Record a payment', function (c) { openClientSendPayment(nameOf(c), c.family_email || c.email || '', parseFloat(c.client_rate || 22), c.id || ''); }],
       ['Statement', function (c) { openClientStatement(nameOf(c)); }],
@@ -24860,6 +24866,10 @@ if ('serviceWorker' in navigator) {
    statement sheet (openClientStatement); Mark paid asks for a second tap while money is owed (BUILD_PLAN 10083) and
    then runs markInvoicePaid; Preview opens the invoice picker (openInvoicePicker) on this pay period to today, with
    the unfinished visits left out (_invExcluded), and runs its preview, so the picker shows the row's own figures.
+   Section R6c, the client page's Money (Lance's pick "A. Her money, here"): the same rows and actions, drawn for one
+   client by NXBilling.forClient(client, box), titled by the invoice's dates instead of the client's name: what is
+   owed, Waiting to be paid, This period so far (with Preview), Paid. NXBilling.invoice(client) opens HQ's invoice
+   picker on this pay period to today, unfinished visits left out, in place of HQ's Last Month (P107).
    The words are Claude's drafts. */
 (function () {
   var TZ = 'America/Toronto', MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -24900,7 +24910,7 @@ if ('serviceWorker' in navigator) {
     if (r[1].ok) {
       var cs = clients().filter(function (c) { return c.status === 'active' && c.assigned_psw; });
       var end = today < r[1].d.periodEnd ? today : r[1].d.periodEnd;
-      out.next = await Promise.all(cs.map(async function (c) { return { c: c, p: await preview(c, r[1].d.periodStart, end) }; }));
+      out.next = await Promise.all(cs.map(async function (c) { return { c: c, start: r[1].d.periodStart, end: end, p: await preview(c, r[1].d.periodStart, end) }; }));
     }
     if (mine !== state.seq) return;
     state.data = out; state.loading = false; render();
@@ -24932,9 +24942,8 @@ if ('serviceWorker' in navigator) {
     }
     b.dataset.armed = ''; markInvoicePaid(inv.id);
   }
-  function previewFor(c) {
-    var s = state.data; if (!s || !s.cur.ok) return;
-    var n = ((c.first_name || '') + ' ' + (c.last_name || '')).trim(), start = s.cur.d.periodStart, end = s.today < s.cur.d.periodEnd ? s.today : s.cur.d.periodEnd;
+  function previewFor(c, start, end) {
+    var n = ((c.first_name || '') + ' ' + (c.last_name || '')).trim();
     openInvoicePicker(n, emailOf(c), c.assigned_psw, c.client_rate, c.psw_rate);
     setInvPeriod('custom'); $('inv-start').value = start; $('inv-end').value = end; clearInvPreview();
     _invExcluded = unfinishedFor(c, start, end);
@@ -24953,26 +24962,32 @@ if ('serviceWorker' in navigator) {
     var d = el('dl', 'nx-v-dl nx-b-dl'); rows.forEach(function (r) { d.appendChild(el('dt', null, r[0])); var dd = el('dd'); if (r[1] instanceof Node) dd.appendChild(r[1]); else dd.textContent = r[1]; d.appendChild(dd); }); return d;
   }
 
-  function owedRow(inv) {
-    var row = el('div', 'nx-b-row'), head = el('div', 'nx-b-head');
-    var openB = el('button', 'nx-b-open'); openB.type = 'button'; openB.setAttribute('aria-expanded', String(state.open === inv.id));
-    openB.appendChild(el('span', 'nx-s-av nx-b-av', initials(inv.client_name))).setAttribute('aria-hidden', 'true');
-    var w = el('span', 'nx-c-w'); w.appendChild(el('b', null, inv.client_name || 'No name'));
-    var days = parseInt(inv.days_outstanding, 10) || 0;
-    w.appendChild(el('span', null, range(inv.start_date, inv.end_date) + '. Sent ' + (inv.sent_at ? day(torontoDay(inv.sent_at)) : 'date not recorded') + ', ' + (days === 0 ? 'today.' : days === 1 ? '1 day ago.' : days + ' days ago.')));
+  // Where a row is drawn: on Billing, titled by the client and opened in Billing's state; on a client's page (R6c),
+  // titled by the invoice's dates and opened in that page's own state.
+  var ON_BILLING = { byClient: true, isOpen: function (id) { return state.open === id; }, toggle: function (id) { state.open = state.open === id ? null : id; render(); } };
+  function owedRow(inv, at) {
+    at = at || ON_BILLING;
+    var open = at.isOpen(inv.id), row = el('div', 'nx-b-row'), head = el('div', 'nx-b-head');
+    var openB = el('button', 'nx-b-open'); openB.type = 'button'; openB.setAttribute('aria-expanded', String(open));
+    if (at.byClient) openB.appendChild(el('span', 'nx-s-av nx-b-av', initials(inv.client_name))).setAttribute('aria-hidden', 'true');
+    var w = el('span', 'nx-c-w'), days = parseInt(inv.days_outstanding, 10) || 0;
+    var sent = 'Sent ' + (inv.sent_at ? day(torontoDay(inv.sent_at)) : 'date not recorded') + ', ' + (days === 0 ? 'today.' : days === 1 ? '1 day ago.' : days + ' days ago.');
+    if (at.byClient) { w.appendChild(el('b', null, inv.client_name || 'No name')); w.appendChild(el('span', null, range(inv.start_date, inv.end_date) + '. ' + sent)); }
+    else { w.appendChild(el('b', null, range(inv.start_date, inv.end_date))); w.appendChild(el('span', null, sent)); }
     openB.appendChild(w);
-    openB.addEventListener('click', function () { state.open = state.open === inv.id ? null : inv.id; render(); });
+    openB.addEventListener('click', function () { at.toggle(inv.id); });
     head.appendChild(openB);
     if (inv.overdue) head.appendChild(el('span', 'nx-pill nx-p-alert', 'Overdue'));
     var amt = el('span', 'nx-b-amt', money(inv.balance));
     if (parseFloat(inv.received) > 0) amt.appendChild(el('span', 'nx-b-of', 'of ' + money(inv.client_total)));
     head.appendChild(amt);
-    if (state.open !== inv.id) {
-      head.appendChild(btn('nx-btn-s', 'Record payment', function () { recordPayment(inv); }, 'Record a payment from ' + inv.client_name));
-      head.appendChild(btn('nx-btn-s', 'Remind', function () { remind(inv); }, 'Remind ' + inv.client_name));
+    if (!open) {
+      var what = at.byClient ? inv.client_name : 'the invoice for ' + range(inv.start_date, inv.end_date);
+      head.appendChild(btn('nx-btn-s', 'Record payment', function () { recordPayment(inv); }, (at.byClient ? 'Record a payment from ' : 'Record a payment on ') + what));
+      head.appendChild(btn('nx-btn-s', 'Remind', function () { remind(inv); }, (at.byClient ? 'Remind ' : 'Remind about ') + what));
     }
     row.appendChild(head);
-    if (state.open === inv.id) {
+    if (open) {
       var more = el('div', 'nx-b-more');
       var rem = el('span', null, 'Loading');
       more.appendChild(dl([['Invoice', money(inv.client_total)], ['Received', money(inv.received)], ['Still owed', money(inv.balance)], ['Period', range(inv.start_date, inv.end_date)], ['Reminders', rem]]));
@@ -24994,16 +25009,18 @@ if ('serviceWorker' in navigator) {
     }
     return row;
   }
-  function nextRow(x) {
+  function nextRow(x, at) {
+    at = at || ON_BILLING;
     var c = x.c, n = ((c.first_name || '') + ' ' + (c.last_name || '')).trim(), row = el('div', 'nx-b-row'), head = el('div', 'nx-b-head');
-    var w = el('div', 'nx-b-who'); w.appendChild(el('span', 'nx-s-av nx-b-av', initials(n))).setAttribute('aria-hidden', 'true');
-    var t = el('span', 'nx-c-w'); t.appendChild(el('b', null, n));
-    var amt;
-    if (!x.p.ok) { t.appendChild(el('span', null, (x.p.d && x.p.d.error) || 'Could not price this period.')); amt = el('span', 'nx-b-amt', ''); }
-    else if (!x.p.d.visits_count) { t.appendChild(el('span', null, 'No finished visits yet this period.')); amt = el('span', 'nx-b-amt', money(0)); }
-    else { var v = x.p.d.visits_count; t.appendChild(el('span', null, v + (v === 1 ? ' visit' : ' visits') + ' since ' + day(x.p.d.visit_rows[0].visit_date) + ', ' + x.p.d.total_hours + ' h.')); amt = el('span', 'nx-b-amt', money(x.p.d.client_total)); }
+    var w = el('div', 'nx-b-who'), t = el('span', 'nx-c-w'), amt, say = function (b, sub) { if (at.byClient) { t.appendChild(el('b', null, n)); t.appendChild(el('span', null, b + (sub ? ' ' + sub : ''))); } else { t.appendChild(el('b', null, b)); if (sub) t.appendChild(el('span', null, sub)); } };
+    if (at.byClient) w.appendChild(el('span', 'nx-s-av nx-b-av', initials(n))).setAttribute('aria-hidden', 'true');
+    if (!x.p.ok) { say((x.p.d && x.p.d.error) || 'Could not price this period.'); amt = el('span', 'nx-b-amt', ''); }
+    else if (!x.p.d.visits_count) { say('No finished visits yet this period.'); amt = el('span', 'nx-b-amt', money(0)); }
+    else { var v = x.p.d.visits_count, since = v + (v === 1 ? ' visit' : ' visits') + ' since ' + day(x.p.d.visit_rows[0].visit_date);
+      if (at.byClient) say(since + ', ' + x.p.d.total_hours + ' h.'); else say(since, x.p.d.total_hours + ' h with ' + c.assigned_psw + '. Invoiced when the period ends.');
+      amt = el('span', 'nx-b-amt', money(x.p.d.client_total)); }
     w.appendChild(t); head.appendChild(w); head.appendChild(amt);
-    if (x.p.ok && x.p.d.visits_count) head.appendChild(btn('nx-btn-s', 'Preview', function () { previewFor(c); }, 'Preview the invoice for ' + n));
+    if (x.p.ok && x.p.d.visits_count) head.appendChild(btn('nx-btn-s', 'Preview', function () { previewFor(c, x.start, x.end); }, at.byClient ? 'Preview the invoice for ' + n : 'Preview this period\u2019s invoice'));
     row.appendChild(head); return row;
   }
 
@@ -25071,7 +25088,87 @@ if ('serviceWorker' in navigator) {
     }
   }
 
+  // R6c, one client's money on the client page. One client at a time; the loaded data is kept while that client's page
+  // redraws, and loaded again when one of HQ's money sheets closes or HQ redraws its revenue (after Mark paid).
+  var cl = { id: null, data: null, box: null, open: null, seq: 0, loading: null };
+  var ON_CLIENT = { byClient: false, isOpen: function (id) { return cl.open === id; }, toggle: function (id) { cl.open = cl.open === id ? null : id; drawClient(); } };
+  async function payPeriod() {
+    var today = tzTodayStr(), r = await getJSON(API + '/hq/pay-period?operator_id=' + encodeURIComponent(currentOp) + '&which=current');
+    return { today: today, cur: r, start: r.ok ? r.d.periodStart : null, end: r.ok ? (today < r.d.periodEnd ? today : r.d.periodEnd) : null };
+  }
+  async function loadClient(c) {
+    var mine = ++cl.seq; cl.loading = c.id;
+    var r = await Promise.all([getJSON(API + '/hq/ar?operator_id=' + encodeURIComponent(currentOp) + '&include_paid=true'), payPeriod()]);
+    var d = { c: c, ar: r[0], pp: r[1], x: null };
+    if (r[1].cur.ok && c.assigned_psw) d.x = { c: c, start: r[1].start, end: r[1].end, p: await preview(c, r[1].start, r[1].end) };
+    if (mine !== cl.seq || cl.id !== c.id) return;
+    cl.loading = null; cl.data = d; drawClient();
+  }
+  function forClient(c, box) {
+    if (cl.id !== c.id) { cl.id = c.id; cl.data = null; cl.open = null; }
+    cl.box = box; cl.c = c;
+    // A redraw while this client is loading does not load again (measured: opening a client loaded it twice).
+    if (cl.data) drawClient(); else { box.textContent = ''; box.appendChild(el('p', 'nx-muted', 'Loading what is owed.')); if (cl.loading !== c.id) loadClient(c); }
+  }
+  function reloadClient() { if (cl.box && cl.box.isConnected && cl.c) loadClient(cl.c); }
+  function drawClient() {
+    var box = cl.box, d = cl.data; if (!box || !d) return; box.textContent = '';
+    var c = d.c, n = ((c.first_name || '') + ' ' + (c.last_name || '')).trim();
+    var sub = function (title, count) { var g = el('div', 'nx-c-mg'), h = el('h3', null, title); if (count != null) { h.appendChild(document.createTextNode(' ')); h.appendChild(el('span', 'nx-b-n', String(count))); } g.appendChild(h); return g; };
+    var fail = function (what) { var p = el('p', 'nx-b-fail', 'Could not load ' + what + '. Nothing is shown rather than a number that may be wrong. '); p.appendChild(btn('nx-btn-t', 'Try again', function () { loadClient(c); })); return p; };
+    if (!d.ar.ok) { box.appendChild(fail('what is owed')); return; }
+    var invs = (d.ar.d.invoices || []).filter(function (i) { return i.client_name === n; });
+    var waiting = invs.filter(function (i) { return !i.paid && i.status !== 'paid' && parseFloat(i.balance) > 0.004; }).sort(function (a, b) { return (b.days_outstanding || 0) - (a.days_outstanding || 0); });
+    var owed = waiting.reduce(function (t, i) { return t + (parseFloat(i.balance) || 0); }, 0);
+    var worked = d.x && d.x.p.ok ? parseFloat(d.x.p.d.client_total) || 0 : 0;
+    var lead = el('p', 'nx-c-lead'); lead.appendChild(document.createTextNode(waiting.length ? 'Owes ' : 'Owes nothing.'));
+    if (waiting.length) { lead.appendChild(el('b', 'nx-b-num', money(owed))); lead.appendChild(document.createTextNode('.')); }
+    if (worked > 0) lead.appendChild(document.createTextNode(' ' + money(worked) + ' worked this period, not invoiced yet.'));
+    box.appendChild(lead);
+    var w = sub('Waiting to be paid', waiting.length);
+    if (waiting.length) waiting.forEach(function (i) { w.appendChild(owedRow(i, ON_CLIENT)); });
+    else w.appendChild(el('p', 'nx-b-empty', 'Nothing is waiting to be paid.'));
+    box.appendChild(w);
+    var t;
+    if (!d.pp.cur.ok) { t = sub('This period so far'); t.appendChild(fail('the pay period')); }
+    else {
+      t = sub('This period so far, ' + range(d.pp.cur.d.periodStart, d.pp.cur.d.periodEnd));
+      if (d.x) t.appendChild(nextRow(d.x, ON_CLIENT)); else t.appendChild(el('p', 'nx-b-empty', 'No caregiver is assigned, so nothing is priced for this period.'));
+    }
+    box.appendChild(t);
+    // Paid: the payments HQ holds for this client, and invoices marked paid with no payment (as on Billing), newest first.
+    var pays = ((typeof D !== 'undefined' && D && D.payments) || []).filter(function (x) { return x.party_type === 'client' && x.party_name === n && x.paid_at; })
+      .map(function (x) { return { at: x.paid_at, amount: x.amount, text: 'Paid ' + day(torontoDay(x.paid_at)) + method(x.method) + '.' }; });
+    invs.forEach(function (i) { var rest = (parseFloat(i.client_total) || 0) - (parseFloat(i.received) || 0);
+      if ((i.paid || i.status === 'paid') && i.paid_at && rest > 0.004) pays.push({ at: i.paid_at, amount: Math.round(rest * 100) / 100, text: 'Marked paid ' + day(torontoDay(i.paid_at)) + '.' + (i.receipt_number ? ' Receipt ' + i.receipt_number + '.' : '') }); });
+    pays.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    var p = sub('Paid', pays.length);
+    if (pays.length) pays.slice(0, 5).forEach(function (x) {
+      var row = el('div', 'nx-b-row'), h = el('div', 'nx-b-head'), who = el('div', 'nx-b-who'), tt = el('span', 'nx-c-w');
+      tt.appendChild(el('b', null, x.text)); who.appendChild(tt); h.appendChild(who); h.appendChild(el('span', 'nx-b-amt', money(x.amount))); row.appendChild(h); p.appendChild(row);
+    });
+    else p.appendChild(el('p', 'nx-b-empty', 'No payment recorded yet. When the family pays, record it on the invoice above.'));
+    if (pays.length > 5) p.appendChild(el('p', 'nx-muted', 'The 5 most recent. The statement lists them all.'));
+    box.appendChild(p);
+  }
+  // Invoice from the client page: this pay period to today, the unfinished visits left out (P107: HQ's Last Month can
+  // replace the invoice the family has and bill a visit twice). If the pay period does not load, nothing is opened.
+  async function invoiceClient(c) {
+    var pp = await payPeriod();
+    if (!pp.cur.ok) { showToast('Could not load the pay period, so the invoice was not opened. Try again.', 'err'); return; }
+    previewFor(c, pp.start, pp.end);
+  }
+  window.NXBilling = { forClient: forClient, invoice: invoiceClient };
+  function startClient() {
+    ['client-send-payment-sheet', 'remind-sheet', 'invoice-picker-sheet', 'client-statement-sheet'].forEach(function (id) {
+      var sh = $(id); if (!sh) return; var was = sh.classList.contains('open');
+      new MutationObserver(function () { var now = sh.classList.contains('open'); if (was && !now) reloadClient(); was = now; }).observe(sh, { attributes: true, attributeFilter: ['class'] });
+    });
+    if ($('revenue-content')) new MutationObserver(function () { reloadClient(); }).observe($('revenue-content'), { childList: true });
+  }
+
   function start() {
+    startClient();
     var root = $('nx-billing'); if (!root) return; var sect = $('sect-revenue');
     $('nx-b-batch').addEventListener('click', function () { openSheet('batch-invoice-sheet'); });   // HQ's own Batch Invoice sheet
     // Load again whenever Billing opens, and whenever HQ redraws its own money screen (after Mark paid, a payment, a send).
