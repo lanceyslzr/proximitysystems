@@ -5422,6 +5422,14 @@ html:has(#sect-revenue.active),body:has(#sect-revenue.active){background:#faf8f4
 .nx-c-mny h3,.nx-c-mh{margin:0;font-size:16px;line-height:24px;font-weight:600;color:#1e2420}.nx-c-lead{font-size:16px;line-height:24px}.nx-b-num{font-variant-numeric:tabular-nums}
 .nx-b-empty{padding:16px;border-radius:16px;background:#f2f0eb;color:#2c5d6b;font-size:14px;line-height:20px}
 .nx-b-fail{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-radius:12px;background:#fbf1e2;color:#985c00;font-size:14px;line-height:20px}
+#sect-psws.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
+#sect-psws > :not(#nx-psws){display:none!important}
+html:has(#sect-psws.active),body:has(#sect-psws.active){background:#faf8f4!important}
+.nx-psws{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px;color:#1e2420}
+.nx-psws h1{margin:0;font-size:28px;line-height:36px;font-weight:600;color:#1e2420}
+.nx-psws h2{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#1e2420}
+.nx-psws p{margin:0}
+@media (max-width:599px){.nx-psws{padding:16px 16px 16px}.nx-psws h1{font-size:22px;line-height:28px}}
 @media (max-width:599px){.nx-billing{padding:16px 16px 16px}.nx-billing h1{font-size:22px;line-height:28px}.nx-b-amt{flex:1 1 100%;align-items:flex-start;text-align:left;min-width:0}}
 </style>
 </head>
@@ -5993,6 +6001,14 @@ html:has(#sect-revenue.active),body:has(#sect-revenue.active){background:#faf8f4
 
 <!-- PSWs -->
 <div class="section" id="sect-psws">
+<div class="nx nx-psws" id="nx-psws">
+<div class="nx-s-bar">
+<div class="nx-s-head"><h1>PSWs</h1><p class="nx-muted" id="nx-p-sum"></p></div>
+<button type="button" class="nx-btn nx-btn-s" id="nx-p-invite">Invite a PSW</button>
+</div>
+<div class="nx-b-groups" id="nx-p-groups" aria-live="polite"></div>
+</div>
+
   <div class="section-header">
     <span class="section-title">PSW Staff</span>
     <div style="display:flex;gap:6px;">
@@ -25327,6 +25343,142 @@ if ('serviceWorker' in navigator) {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
+</script>
+<script id="nx-psws">
+/* NX PSWs, list A "Today first" (Lance's pick, 2026-12-15). Section PSW2a. It takes HQ's PSWs section; HQ's own list
+   still draws underneath, hidden, and every button here calls the function HQ's own card calls (hq.html 6330 to 6352):
+   openPSWDetail (Open, and Upload papers on its Documents tab), openPSWMsg (Message), openAddShift on the schedule
+   (Add a shift), approvePSW (Approve), openInvitePSWSheet (Invite a PSW).
+   Rules taken from HQ, not made here:
+    Who: getMergedPSWList (5974; its roster lists PSWS and PSW_EMAILS are empty, 4167, so it is the live caregivers).
+    Today: the caregiver's visits today, the most urgent state winning, checked in, not home, running late, en route
+      (the card, 6303 to 6311; visitLiveState 14327); finished today is a visit today with a check out; the last visit
+      is the newest visit date.
+    Papers due, for active and on leave caregivers (renderCertExpiry 6167): an expiry within 90 days or past, on the six
+      expiry fields; a paper not on file is one the Documents vault reads MISSING (no file path, 12255 to 12262).
+    Hours this pay period: finished visits (complete or completed) from the period's first day to today, each
+      manual_hours_override ?? hours_worked, the server's own rule (GET /hq/overtime-flags, server.js 90ea4692 20129),
+      in place of the old Revenue's 160 h utilization (hq.html 11089 to 11093), which measured nothing.
+   Every expiry shows its year (P115). Text goes in through textContent only. The words are Claude's drafts. */
+(function () {
+  var TZ = 'America/Toronto', MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  var ymdParts = function (ymd) { var x = new Date(String(ymd).slice(0, 10) + 'T12:00:00Z'); return { m: MON[x.getUTCMonth()], d: x.getUTCDate(), y: x.getUTCFullYear() }; };
+  var day = function (ymd) { var p = ymdParts(ymd); return p.m + ' ' + p.d; };
+  var dayYear = function (ymd) { var p = ymdParts(ymd); return p.m + ' ' + p.d + ', ' + p.y; };
+  var initials = function (n) { return String(n || '').split(/\s+/).map(function (w) { return w[0] || ''; }).join('').toUpperCase().slice(0, 2); };
+  var hrs = function (v) { return parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0)) || 0; };
+  var oneDec = function (h) { return (Math.round(h * 10) / 10).toLocaleString('en-CA', { maximumFractionDigits: 1 }); };
+  var state = { pp: null, seq: 0 };
+  function btn(cls, text, fn, label) { var x = el('button', 'nx-btn ' + cls, text); x.type = 'button'; if (label) x.setAttribute('aria-label', label); x.addEventListener('click', fn); return x; }
+  function group(title, count) { var g = el('section', 'nx-b-grp'), h = el('h2', null, title); if (count != null) { h.appendChild(document.createTextNode(' ')); h.appendChild(el('span', 'nx-b-n', String(count))); } g.appendChild(h); return g; }
+
+  var endStop = function (t) { return /\.$/.test(t) ? t : t + '.'; };   // fmtTime already ends in a.m. or p.m.
+  var RANK = { checkedin: 0, nothome: 1, runninglate: 2, enroute: 3, off: 4 };
+  function today(name, todayStr) {   // the card's rule, 6303 to 6316
+    var mine = ((typeof D !== 'undefined' && D && D.visits) || []).filter(function (v) { return (v.psw_name || '').trim() === name.trim(); });
+    var pv = null;
+    mine.forEach(function (v) { if (v.visit_date !== todayStr) return; if (!pv || RANK[visitLiveState(v)] < RANK[visitLiveState(pv)]) pv = v; });
+    var st = visitLiveState(pv), done = mine.filter(function (v) { return v.visit_date === todayStr && v.time_out; })[0];
+    var last = mine.slice().sort(function (a, b) { return (b.visit_date || '').localeCompare(a.visit_date || ''); })[0];
+    if (st === 'checkedin') return { rank: 0, working: true, text: 'Working now, with ' + pv.client_name + ' since ' + endStop(fmtTime(pv.time_in)) };
+    if (st === 'nothome') return { rank: 1, text: 'Not home at ' + pv.client_name + ' today.' };
+    if (st === 'runninglate') return { rank: 2, text: 'Running late to ' + pv.client_name + '.' };
+    if (st === 'enroute') return { rank: 3, text: 'On the way to ' + pv.client_name + '.' };
+    if (done) return { rank: 4, text: 'Finished today, with ' + done.client_name + '.', last: last };
+    if (last) return { rank: 5, text: 'Not working today. Last visit ' + day(last.visit_date) + ', with ' + last.client_name + '.', last: last };
+    return { rank: 6, text: 'No visits yet.' };
+  }
+  var EXPIRY = [['psw_cert_expiry', 'PSW certificate'], ['police_check_expiry', 'Police check'], ['cpr_cert_expiry', 'CPR'], ['first_aid_expiry', 'First Aid'], ['vsc_expiry', 'Vulnerable sector check'], ['nacc_expiry', 'NACC certificate']];
+  var VAULT = [['psw_cert_url', 'PSW certificate'], ['police_check_url', 'police check'], ['cpr_cert_url', 'CPR'], ['first_aid_url', 'First Aid'], ['nacc_cert_url', 'NACC certificate'], ['vsc_url', 'vulnerable sector check'], ['employment_agreement_url', 'employment agreement']];
+  function papers(p, todayStr) {   // renderCertExpiry (6167) and the vault (12255)
+    var now = new Date(todayStr + 'T12:00:00'), soon = [], missing = [];
+    EXPIRY.forEach(function (f) { var v = p[f[0]]; if (!v) return; var days = Math.round((new Date(String(v).slice(0, 10) + 'T12:00:00') - now) / 86400000);
+      if (days <= 90) soon.push({ label: f[1], ymd: String(v).slice(0, 10), days: days }); });
+    soon.sort(function (a, b) { return a.days - b.days; });
+    VAULT.forEach(function (f) { if (!p[f[0]]) missing.push(f[1]); });
+    return { soon: soon, missing: missing };
+  }
+  function listOf(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  function capital(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function soonText(x) { return x.days < 0 ? x.label + ' expired ' + dayYear(x.ymd) + '.' : x.days === 0 ? x.label + ' expires today, ' + dayYear(x.ymd) + '.' : x.label + ' expires ' + dayYear(x.ymd) + ', in ' + x.days + (x.days === 1 ? ' day.' : ' days.'); }
+
+  function row(name, ini, lines, amt, buttons) {
+    var r = el('div', 'nx-b-row'), h = el('div', 'nx-b-head'), w = el('div', 'nx-b-who'), t = el('span', 'nx-c-w');
+    w.appendChild(el('span', 'nx-s-av nx-b-av', ini)).setAttribute('aria-hidden', 'true');
+    t.appendChild(el('b', null, name)); lines.forEach(function (l) { if (l) t.appendChild(el('span', null, l)); });
+    w.appendChild(t); h.appendChild(w); if (amt != null) h.appendChild(el('span', 'nx-b-amt', amt)); buttons.forEach(function (b) { h.appendChild(b); });
+    r.appendChild(h); return r;
+  }
+  function openDocs(rec) {
+    openPSWDetail(rec.id || rec.full_name);
+    var tries = 0, t = setInterval(function () {   // the sheet draws its tabs once the caregiver's record loads
+      var tab = [].slice.call(document.querySelectorAll('#psw-detail-body .prof-tab')).filter(function (x) { return x.textContent === 'Documents'; })[0];
+      if (tab) { clearInterval(t); tab.click(); } else if (++tries > 40) clearInterval(t);
+    }, 100);
+  }
+  function addShift(name) { showSect('schedule'); setTimeout(function () { openAddShift(name, ''); }, 150); }   // as the card, 6340
+  var STATUS = { sick: 'Sick', away: 'Away', vacation: 'Vacation', not_available: 'Not available', invited: 'Invited', pending_review: 'Waiting for approval', inactive: 'Inactive', 'on-leave': 'On leave' };
+
+  function render() {
+    var box = $('nx-p-groups'); if (!box) return; box.textContent = '';
+    var todayStr = tzTodayStr(), people = getMergedPSWList().filter(function (m) { return m.source === 'live'; });
+    var recs = people.map(function (m) { return (D.psws || []).filter(function (p) { return p.id === m.id; })[0] || { full_name: m.name, id: m.id, status: m.status }; });
+    var info = recs.map(function (p) { return { p: p, t: today(p.full_name, todayStr), pa: papers(p, todayStr) }; });
+    var working = info.filter(function (x) { return x.t.working; });
+    $('nx-p-sum').textContent = people.length + (people.length === 1 ? ' caregiver. ' : ' caregivers. ') +
+      (working.length === 0 ? 'No one is working now.' : working.length === 1 ? working[0].p.full_name + ' is working now.' : listOf(working.map(function (x) { return x.p.full_name; })) + ' are working now.');
+    // Needs you: papers due, for active and on leave caregivers (the population of HQ's expiry panel)
+    var due = info.filter(function (x) { return (x.p.status === 'active' || x.p.status === 'on-leave') && (x.pa.soon.length || x.pa.missing.length); });
+    due.sort(function (a, b) { var da = a.pa.soon.length ? a.pa.soon[0].days : 9999, db2 = b.pa.soon.length ? b.pa.soon[0].days : 9999; return da - db2 || a.p.full_name.localeCompare(b.p.full_name); });
+    if (due.length) {
+      var g = group('Needs you', due.length);
+      due.forEach(function (x) {
+        var lines = x.pa.soon.map(soonText);
+        if (x.pa.missing.length) lines.push(capital(listOf(x.pa.missing)) + ' not on file.');
+        g.appendChild(row(x.p.full_name, initials(x.p.full_name), lines, null, [btn('nx-btn-s', 'Upload papers', function () { openDocs(x.p); }, 'Upload papers for ' + x.p.full_name)]));
+      });
+      box.appendChild(g);
+    }
+    // Everyone, by today
+    var pp = state.pp, ppOk = pp && pp.ok;
+    var e = group(ppOk ? 'Everyone, this pay period ' + day(pp.d.periodStart) + ' to ' + day(pp.d.periodEnd) : 'Everyone');
+    info.slice().sort(function (a, b) { return a.t.rank - b.t.rank || ((b.t.last && b.t.last.visit_date) || '').localeCompare((a.t.last && a.t.last.visit_date) || '') || a.p.full_name.localeCompare(b.p.full_name); })
+      .forEach(function (x) {
+        var name = x.p.full_name, lines = [x.t.text], amt = null;
+        if (STATUS[x.p.status]) lines.unshift(STATUS[x.p.status] + '.');
+        if (ppOk) {
+          var end = todayStr < pp.d.periodEnd ? todayStr : pp.d.periodEnd;
+          var fin = (D.visits || []).filter(function (v) { return (v.psw_name || '').trim() === name.trim() && /^complete(d)?$/.test(v.status || '') && v.visit_date >= pp.d.periodStart && v.visit_date <= end; });
+          lines.push(fin.length + (fin.length === 1 ? ' visit' : ' visits') + ' since ' + day(pp.d.periodStart) + ', from finished visits.');
+          amt = oneDec(fin.reduce(function (s, v) { return s + hrs(v); }, 0)) + ' h';
+        } else lines.push('Hours did not load.');
+        var b = [btn('nx-btn-s', 'Message', function () { openPSWMsg(name); }, 'Message ' + name), btn('nx-btn-s', 'Add a shift', function () { addShift(name); }, 'Add a shift for ' + name)];
+        if (x.p.status === 'pending_review' || x.p.status === 'invited') b.push(btn('nx-btn-s', 'Approve', function () { approvePSW(name); }, 'Approve ' + name));
+        b.push(btn('nx-btn-t', 'Open', function () { openPSWDetail(x.p.id || name); }, 'Open ' + name));
+        e.appendChild(row(name, initials(name), lines, amt, b));
+      });
+    if (!info.length) e.appendChild(el('p', 'nx-b-empty', 'No caregivers yet. Invite one to start.'));
+    if (!ppOk) { var f = el('p', 'nx-b-fail', 'Could not load the pay period, so no hours are shown rather than hours that may be wrong. ');
+      f.appendChild(btn('nx-btn-t', 'Try again', function () { load(); })); e.appendChild(f); }
+    box.appendChild(e);
+  }
+  async function load() {
+    var mine = ++state.seq;
+    var r = await hqLoad(API + '/hq/pay-period?operator_id=' + encodeURIComponent(currentOp) + '&which=current');
+    if (mine !== state.seq) return;
+    state.pp = r; render();
+  }
+  function start() {
+    var sect = $('sect-psws'); if (!sect || !$('nx-psws')) return;
+    $('nx-p-invite').addEventListener('click', function () { openInvitePSWSheet(); });
+    var t = null, soon = function () { clearTimeout(t); t = setTimeout(function () { if (sect.classList.contains('active')) { if (state.pp) render(); else load(); } }, 150); };
+    new MutationObserver(function () { if (sect.classList.contains('active')) { state.pp = null; soon(); } }).observe(sect, { attributes: true, attributeFilter: ['class'] });
+    if ($('psws-list')) new MutationObserver(soon).observe($('psws-list'), { childList: true });   // HQ redrew its list: D changed
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+}());
 </script>
 <script id="nx-frame">
 /* HQ next, section 1: the new frame's only script. It decides nothing: where you are comes from HQ's own active
