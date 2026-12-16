@@ -3190,6 +3190,72 @@
     });
   });
 }());
+
+/* HQ, SECTION 19, A CAREGIVER'S STATUS AND EDIT TAB (PSWs section PSW1a). POST /hq/psw/availability and PATCH
+   /hq/psw/:name as server.js 90ea4692 answers them (22207 to 22271 and 22899 to 22947; read from the masked extract
+   psw1-routes.txt af9deb1f, the live main 57aa4ba), copied line for line, faults kept: the availability route writes
+   the chosen status into psws.status as well as the availability columns, which the caregiver's PIN check refuses
+   unless it is active (FINDINGS P111); the edit route writes every field it is sent, so HQ's Edit tab sets the rate to
+   whatever its box holds and the status to Active, Inactive or On Leave (P113, P114); neither checks that a caregiver
+   was found (an update that matches nothing answers success). The /hq guard (requireHQAuth, as copied from 0505b4f4
+   2676; the live guard is asked for) refuses another agency first and puts the session's in. The availability route's
+   own session check passes in the demo, which is always signed in. What the demo leaves out: the server's log lines;
+   system_logs is kept. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  function hqAuth(q) {   // requireHQAuth: both places a request can name an agency are checked, then the session's is put in
+    var b = (q.body && typeof q.body === 'object' && !Array.isArray(q.body)) ? q.body : null;
+    var named = [q.query && q.query.operator_id, b && b.operator_id].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (named.some(function (v) { return v !== OP; })) return err(403, { error: 'Token does not match operator.' });
+    if (b) b.operator_id = OP; if (q.query) q.query.operator_id = OP; return null;
+  }
+  db.logs = db.logs || [];
+  function rowsFor(operator_id, by, value) {   // .eq('operator_id', operator_id).eq(by, value)
+    return db.psws.filter(function (p) { return (p.operator_id || OP) === operator_id && p[by] === value; });
+  }
+
+  R('POST', '/hq/psw/availability', function (q) {   // 22207
+    var a = hqAuth(q); if (a) return a;
+    var b = q.body || {};
+    var operator_id = b.operator_id === undefined ? 'proximity-care' : b.operator_id, psw_id = b.psw_id, psw_name = b.psw_name;
+    var status = b.status === undefined ? 'active' : b.status, from_date = b.from_date, until_date = b.until_date, note = b.note;
+    if (!psw_name && !psw_id) return err(400, { error: 'psw_name or psw_id required' });
+    var statusLabels = { active: 'Available', not_available: 'Not Available', sick: 'Sick', away: 'Away', vacation: 'Vacation' };
+    var statusLabel = statusLabels[status] || status;
+    var now = new Date().toISOString();
+    var availabilityJsonb = { status: status, label: statusLabel, from_date: from_date || null, until_date: until_date || null, note: note || null, updated_at: now };
+    var noteText = statusLabel + (from_date ? ' from ' + from_date : '') + (until_date ? ' until ' + until_date : '') + (note ? ', ' + note : '');
+    // Step 1: the availability jsonb and note, always written
+    var basePayload = { availability: availabilityJsonb, availability_note: noteText };
+    if (until_date) basePayload.availability_until = until_date;
+    var hit = psw_id ? rowsFor(operator_id, 'id', psw_id) : rowsFor(operator_id, 'full_name', psw_name);
+    hit.forEach(function (p) { Object.keys(basePayload).forEach(function (k) { p[k] = JSON.parse(JSON.stringify(basePayload[k])); }); });
+    // Step 2: the status column, written separately (the server's constraint now admits these five)
+    hit.forEach(function (p) { p.status = status; });
+    db.logs.push({ id: PX.uuid(), operator_id: operator_id, event_type: 'psw_status_updated', event_source: '/hq/psw/availability', contact_name: psw_name,
+      contact_email: null, payload: { status: status, status_label: statusLabel, from_date: from_date || null, until_date: until_date || null, note: note || null },
+      status: 'success', created_at: now });
+    return { success: true, psw_name: psw_name, status: status, status_label: statusLabel };
+  });
+
+  R('PATCH', '/hq/psw/:name', function (q) {   // 22899
+    var a = hqAuth(q); if (a) return a;
+    var psw_name = decodeURIComponent(q.params.name), b = q.body || {}, operator_id = b.operator_id;
+    if (!psw_name || !operator_id) return err(400, { error: 'Missing name or operator_id' });
+    var updates = {}, or0 = function (v) { return v || null; };
+    if (b.psw_rate !== undefined) updates.psw_rate = parseFloat(b.psw_rate) || null;
+    if (b.status !== undefined) updates.status = b.status;
+    if (b.notes !== undefined) updates.notes = b.notes;
+    ['probation_end', 'phone', 'email', 'availability', 'nacc_number', 'nacc_expiry', 'hscpoa_number', 'hscpoa_status', 'vsc_date', 'vsc_expiry',
+     'tb_test_date', 'covid_vax_status', 'address', 'emergency_contact', 'employment_agreement_url', 'start_date',
+     'covid_vax_date', 'banking_institution', 'banking_account_last4'].forEach(function (k) { if (b[k] !== undefined) updates[k] = or0(b[k]); });
+    if (!Object.keys(updates).length) return err(400, { error: 'Nothing to update' });
+    rowsFor(operator_id, 'full_name', psw_name).forEach(function (p) { Object.keys(updates).forEach(function (k) { p[k] = updates[k]; }); });
+    return { success: true };
+  });
+}());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
    out, the note), each ported from server.js 0505b4f4. */
 (function () {
