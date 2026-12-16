@@ -3254,6 +3254,88 @@
     return { success: true };
   });
 }());
+
+/* HQ, SECTION 20, A CAREGIVER'S DOCUMENTS AND APPROVAL (PSWs section PSW1c). POST /hq/psw/:name/docs and PATCH
+   /hq/psw/:name/approve as server.js 90ea4692 answers them (22948 to 23071 and 8816 to 9008; the masked extract
+   psw1-routes.txt af9deb1f), copied line for line, faults kept.
+    Documents: file, operator_id and doc_type required (400 "Missing psw_name, operator_id, doc_type, or file"); the
+      file type checked against MIME_DOCS (validateFileMime, as section 3b copies it from 0505b4f4); doc_type one of six
+      (400 "Invalid doc_type"); the file stored in psw-documents at <name with underscores, lower case>/<doc_type>_<time>_
+      <the file's own name, unchanged>, BEFORE the caregiver is looked for, so a caregiver not found leaves the file
+      stored and answers 404 with the server's words; the path (not a public address) written to <doc_type>_url and the
+      expiry, when sent, to its column (nacc_cert to nacc_expiry); one system log row; and a note to the caregiver,
+      "Your <label> has been uploaded and is on file. Thank you.", sent as HQ.
+    Approval: the caregiver found by name and agency (404 "PSW not found"); already active answers "Already active" and
+      changes nothing; otherwise status active and approved_at now.
+   The /hq guard (as section 19) refuses another agency first, on the query and a JSON body; a form's own operator_id is
+   left to the route, as section 11 leaves it (UNVERIFIED until the live guard is read). What the demo leaves out: the approval email (it carries
+   the caregiver's PIN; the demo has no mail and shows no PIN), the audit_log row (the demo keeps no audit table, as
+   section 3a), the server's log lines. The note's direction takes psw_notes' declared default, 'hq_to_psw'
+   (migrations/0002 line 43), as the engine's note helper does; the live table's default is UNVERIFIED (the server's
+   own comment says most inserts leave direction NULL). */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  function hqAuth(q) {   // requireHQAuth, as section 19, on what the guard certainly reads: the query and a JSON body.
+    // A form (a file upload) is read by multer inside the route; whether the live guard sees a form's operator_id is
+    // UNVERIFIED (the live requireHQAuth and its mount order are asked for), so a form's operator_id is left to the
+    // route, as section 11's upload copy leaves it.
+    var b = (q.body && typeof q.body === 'object' && !Array.isArray(q.body) && typeof q.body.get !== 'function') ? q.body : null;
+    var named = [q.query && q.query.operator_id, b && b.operator_id].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (named.some(function (v) { return v !== OP; })) return err(403, { error: 'Token does not match operator.' });
+    if (b) b.operator_id = OP; if (q.query) q.query.operator_id = OP; return null;
+  }
+  db.logs = db.logs || []; db.notes = db.notes || [];
+  var MIME_DOCS = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+  function pswNote(o) {   // the engine's psw_notes defaults (family.js, section 2), so every note is one shape
+    var row = { id: PX.uuid(), operator_id: OP, direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null, created_at: new Date().toISOString() };
+    Object.keys(o).forEach(function (k) { row[k] = o[k]; }); db.notes.push(row); PX.notify('psw_notes', 'INSERT', row); return row;
+  }
+
+  R('POST', '/hq/psw/:name/docs', function (q) {   // 22948
+    var a = hqAuth(q); if (a) return a;
+    var fd = q.body, get = function (k) { return fd && typeof fd.get === 'function' ? fd.get(k) : null; };
+    var psw_name = decodeURIComponent(q.params.name), operator_id = get('operator_id'), doc_type = get('doc_type'), expiry = get('expiry'), file = get('file');
+    if (!(file && typeof file === 'object' && 'size' in file)) file = null;
+    if (!psw_name || !operator_id || !doc_type || !file) return err(400, { error: 'Missing psw_name, operator_id, doc_type, or file' });
+    if (MIME_DOCS.indexOf(file.type) < 0) return err(400, { error: 'File type not allowed: ' + file.type + '. Allowed: ' + MIME_DOCS.join(', ') });
+    var validTypes = ['psw_cert', 'police_check', 'cpr_cert', 'first_aid', 'nacc_cert', 'vsc'];
+    if (validTypes.indexOf(doc_type) < 0) return err(400, { error: 'Invalid doc_type' });
+    var folder = psw_name.replace(/\s+/g, '_').toLowerCase();
+    var fileName = doc_type + '_' + Date.now() + '_' + file.name;
+    var filePath = folder + '/' + fileName;
+    return file.arrayBuffer().then(function (buf) {
+      PX.putFile('psw-documents', filePath, new Uint8Array(buf), file.type);   // upsert, stored before the caregiver is looked for
+      var fileUrl = filePath;   // PSW1b: the path, not a public address
+      var urlField = doc_type + '_url';
+      var EXPIRY_FIELD = { psw_cert: 'psw_cert_expiry', police_check: 'police_check_expiry', cpr_cert: 'cpr_cert_expiry', first_aid: 'first_aid_expiry', nacc_cert: 'nacc_expiry', vsc: 'vsc_expiry' };
+      var expiryField = EXPIRY_FIELD[doc_type];
+      var updates = {}; updates[urlField] = fileUrl; updates.updated_at = new Date().toISOString();
+      if (expiry && expiryField) updates[expiryField] = expiry;
+      var updRows = db.psws.filter(function (p) { return p.full_name === psw_name && (p.operator_id || OP) === operator_id; });
+      updRows.forEach(function (p) { Object.keys(updates).forEach(function (k) { p[k] = updates[k]; }); });
+      if (!updRows.length) return err(404, { error: 'No caregiver named "' + psw_name + '" for this operator. ' + 'The file was stored but nothing was recorded against a record.' });
+      var docLabels = { psw_cert: 'PSW Certificate', police_check: 'Police Check', cpr_cert: 'CPR Certification', first_aid: 'First Aid', nacc_cert: 'NACC Certificate', vsc: 'Vulnerable Sector Check' };
+      db.logs.push({ id: PX.uuid(), operator_id: operator_id, event_type: 'psw.document.uploaded', event_source: 'hq', contact_name: psw_name, contact_email: null, status: 'success',
+        payload: { doc_type: doc_type, label: docLabels[doc_type], file: file.name, url: fileUrl }, created_at: new Date().toISOString() });
+      pswNote({ operator_id: operator_id, psw_name: psw_name, sender: 'HQ', message: 'Your ' + docLabels[doc_type] + ' has been uploaded and is on file. Thank you.', created_at: new Date().toISOString() });
+      return { success: true, doc_type: doc_type, url: fileUrl, label: docLabels[doc_type] };
+    });
+  });
+
+  R('PATCH', '/hq/psw/:name/approve', function (q) {   // 8816
+    var a = hqAuth(q); if (a) return a;
+    var psw_name = decodeURIComponent(q.params.name), b = q.body || {}, operator_id = b.operator_id === undefined ? 'proximity-care' : b.operator_id;
+    var found = db.psws.filter(function (p) { return (p.operator_id || OP) === operator_id && p.full_name === psw_name; });
+    if (found.length !== 1) return err(404, { error: 'PSW not found' });   // .single(): none, or more than one, is an error
+    var psw = found[0];
+    if (psw.status === 'active') return { success: true, message: 'Already active' };
+    psw.status = 'active'; psw.approved_at = new Date().toISOString();
+    // The activation email carries the caregiver's PIN; the demo has no mail and shows no PIN.
+    return { success: true, psw_name: psw_name, status: 'active' };
+  });
+}());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
    out, the note), each ported from server.js 0505b4f4. */
 (function () {
