@@ -5428,7 +5428,9 @@ html:has(#sect-psws.active),body:has(#sect-psws.active){background:#faf8f4!impor
 .nx-psws{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px;color:#1e2420}
 .nx-psws h1{margin:0;font-size:28px;line-height:36px;font-weight:600;color:#1e2420}
 .nx-psws h2{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#1e2420}
-.nx-psws p{margin:0}
+.nx-psws p{margin:0}.nx-psws .nx-c-w span.nx-p-warntext{color:#8a4b0f}
+.nx-psws [hidden]{display:none!important}
+.nx-psws #nx-p-listv,.nx-psws #nx-p-pagev{display:flex;flex-direction:column;gap:24px}.nx-p-note{display:flex;flex-direction:column;gap:4px;padding:8px 0}
 @media (max-width:599px){.nx-psws{padding:16px 16px 16px}.nx-psws h1{font-size:22px;line-height:28px}}
 @media (max-width:599px){.nx-billing{padding:16px 16px 16px}.nx-billing h1{font-size:22px;line-height:28px}.nx-b-amt{flex:1 1 100%;align-items:flex-start;text-align:left;min-width:0}}
 </style>
@@ -6002,11 +6004,30 @@ html:has(#sect-psws.active),body:has(#sect-psws.active){background:#faf8f4!impor
 <!-- PSWs -->
 <div class="section" id="sect-psws">
 <div class="nx nx-psws" id="nx-psws">
+<div id="nx-p-listv">
 <div class="nx-s-bar">
 <div class="nx-s-head"><h1>PSWs</h1><p class="nx-muted" id="nx-p-sum"></p></div>
 <button type="button" class="nx-btn nx-btn-s" id="nx-p-invite">Invite a PSW</button>
 </div>
 <div class="nx-b-groups" id="nx-p-groups" aria-live="polite"></div>
+</div>
+<div id="nx-p-pagev" hidden>
+<div class="nx-s-bar"><button type="button" class="nx-btn nx-btn-t" id="nx-p-back">PSWs</button></div>
+<div class="nx-c-who">
+<span class="nx-s-av nx-c-av" id="nx-p-ini" aria-hidden="true"></span>
+<div class="nx-c-n"><h1 id="nx-p-name" tabindex="-1"></h1><p class="nx-muted" id="nx-p-sub"></p></div>
+<div class="nx-c-pills" id="nx-p-pills"></div>
+</div>
+<div class="nx-s-bar nx-c-acts">
+<button type="button" class="nx-btn nx-btn-p" id="nx-p-shift">Add a shift</button>
+<button type="button" class="nx-btn nx-btn-s" id="nx-p-msg">Message</button>
+<span class="nx-c-menuw"><button type="button" class="nx-btn nx-btn-s" id="nx-p-morebtn" aria-haspopup="true" aria-expanded="false" aria-controls="nx-p-more">More</button><span class="nx-s-more" id="nx-p-more" role="menu" aria-label="More for this caregiver" hidden></span></span>
+</div>
+<div class="nx-c-pg">
+<nav class="nx-c-idx" id="nx-p-idx" aria-label="On this page"></nav>
+<div class="nx-c-body" id="nx-p-body"></div>
+</div>
+</div>
 </div>
 
   <div class="section-header">
@@ -25359,7 +25380,14 @@ if ('serviceWorker' in navigator) {
     Hours this pay period: finished visits (complete or completed) from the period's first day to today, each
       manual_hours_override ?? hours_worked, the server's own rule (GET /hq/overtime-flags, server.js 90ea4692 20129),
       in place of the old Revenue's 160 h utilization (hq.html 11089 to 11093), which measured nothing.
-   Every expiry shows its year (P115). Text goes in through textContent only. The words are Claude's drafts. */
+   Every expiry shows its year (P115). Text goes in through textContent only. The words are Claude's drafts.
+   Section PSW2b-1, the caregiver's own page (Lance's pick C, as the client page): Open leads to it. Work (this pay
+   period by the rule above, her clients by assigned_psw, the last and next visit), Papers (the vault's seven, each
+   with its state and year), Availability (the availability HQ's Status tab writes: label, dates, note), Details (what
+   HQ's Edit tab holds; pay as resolveRates reads it, psw_rate then hourly_rate, server.js 90ea4692 882), Notes (HQ's
+   file notes for her, the call HQ's loadFileNotes makes, 18086), HR. Each Edit and button opens HQ's own sheet on the
+   tab that does it (the panes ppt-docs, ppt-status, ppt-edit, ppt-notes, ppt-hr of openPSWDetail 12092); the More menu
+   adds Approve, the employment agreement, an HR notice and the full record. Saving in place is PSW2b-2. */
 (function () {
   var TZ = 'America/Toronto', MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var $ = function (id) { return document.getElementById(id); };
@@ -25370,7 +25398,7 @@ if ('serviceWorker' in navigator) {
   var initials = function (n) { return String(n || '').split(/\s+/).map(function (w) { return w[0] || ''; }).join('').toUpperCase().slice(0, 2); };
   var hrs = function (v) { return parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0)) || 0; };
   var oneDec = function (h) { return (Math.round(h * 10) / 10).toLocaleString('en-CA', { maximumFractionDigits: 1 }); };
-  var state = { pp: null, seq: 0 };
+  var state = { pp: null, seq: 0, open: null, notes: {} };
   function btn(cls, text, fn, label) { var x = el('button', 'nx-btn ' + cls, text); x.type = 'button'; if (label) x.setAttribute('aria-label', label); x.addEventListener('click', fn); return x; }
   function group(title, count) { var g = el('section', 'nx-b-grp'), h = el('h2', null, title); if (count != null) { h.appendChild(document.createTextNode(' ')); h.appendChild(el('span', 'nx-b-n', String(count))); } g.appendChild(h); return g; }
 
@@ -25422,6 +25450,8 @@ if ('serviceWorker' in navigator) {
   var STATUS = { sick: 'Sick', away: 'Away', vacation: 'Vacation', not_available: 'Not available', invited: 'Invited', pending_review: 'Waiting for approval', inactive: 'Inactive', 'on-leave': 'On leave' };
 
   function render() {
+    var pageOn = !!state.open; $('nx-p-listv').hidden = pageOn; $('nx-p-pagev').hidden = !pageOn;
+    if (pageOn) { renderPage(); return; }
     var box = $('nx-p-groups'); if (!box) return; box.textContent = '';
     var todayStr = tzTodayStr(), people = getMergedPSWList().filter(function (m) { return m.source === 'live'; });
     var recs = people.map(function (m) { return (D.psws || []).filter(function (p) { return p.id === m.id; })[0] || { full_name: m.name, id: m.id, status: m.status }; });
@@ -25456,13 +25486,132 @@ if ('serviceWorker' in navigator) {
         } else lines.push('Hours did not load.');
         var b = [btn('nx-btn-s', 'Message', function () { openPSWMsg(name); }, 'Message ' + name), btn('nx-btn-s', 'Add a shift', function () { addShift(name); }, 'Add a shift for ' + name)];
         if (x.p.status === 'pending_review' || x.p.status === 'invited') b.push(btn('nx-btn-s', 'Approve', function () { approvePSW(name); }, 'Approve ' + name));
-        b.push(btn('nx-btn-t', 'Open', function () { openPSWDetail(x.p.id || name); }, 'Open ' + name));
+        b.push(btn('nx-btn-t', 'Open', function () { openPage(x.p.id || name); }, 'Open ' + name));
         e.appendChild(row(name, initials(name), lines, amt, b));
       });
     if (!info.length) e.appendChild(el('p', 'nx-b-empty', 'No caregivers yet. Invite one to start.'));
     if (!ppOk) { var f = el('p', 'nx-b-fail', 'Could not load the pay period, so no hours are shown rather than hours that may be wrong. ');
       f.appendChild(btn('nx-btn-t', 'Try again', function () { load(); })); e.appendChild(f); }
     box.appendChild(e);
+  }
+  // ── PSW2b-1, the caregiver's own page ──
+  function recOf(id) { return (D.psws || []).filter(function (p) { return p.id === id || p.full_name === id; })[0] || null; }
+  function openPage(id) { var r0 = recOf(id); if (r0) state.notes[r0.id] = undefined; state.open = id; render(); window.scrollTo(0, 0); var h = $('nx-p-name'); if (h) h.focus(); loadNotes(id); }
+  function backToList() {   // as the client page's Back (nx-clients.js 378): focus returns to her row's Open
+    var rec = recOf(state.open); state.open = null; render(); window.scrollTo(0, 0);
+    var b = rec && [].slice.call(document.querySelectorAll('#nx-p-groups button')).filter(function (x) { return x.getAttribute('aria-label') === 'Open ' + rec.full_name; })[0]; if (b) b.focus();
+  }
+  function sheetTab(rec, pane) {   // HQ's own sheet, on the tab that does this
+    openPSWDetail(rec.id || rec.full_name);
+    var tries = 0, t = setInterval(function () {
+      var tab = document.querySelector('#psw-detail-body .prof-tab[onclick*="\'' + pane + '\'"]');
+      if (tab) { clearInterval(t); tab.click(); } else if (++tries > 40) clearInterval(t);
+    }, 100);
+  }
+  var FN = { general: 'General note', care_plan: 'Care plan change', medication: 'Medication change', doctors_note: 'Doctor\u2019s note', incident: 'Incident note', hospital: 'Hospital or medical', performance: 'Performance' };
+  function loadNotes(id) {
+    var rec = recOf(id); if (!rec) return; var mine = state.nseq = (state.nseq || 0) + 1;   // only the latest load may land
+    hqLoad(API + '/hq/file-notes?operator_id=' + currentOp + '&entity_type=psw&entity_name=' + encodeURIComponent(rec.full_name)).then(function (r) {   // as loadFileNotes
+      if (mine !== state.nseq) return;
+      state.notes[rec.id] = r.ok ? (r.d.notes || []) : 'failed'; if (state.open && recOf(state.open) === rec) renderPage();
+    });
+  }
+  function dl(rows) { var d = el('dl', 'nx-v-dl'); rows.forEach(function (r) { d.appendChild(el('dt', null, r[0])); d.appendChild(el('dd', r[2] || null, r[1] == null || r[1] === '' ? 'Not on file' : r[1])); }); return d; }
+  function part(key, title, editPane, rec, fill, editLabel) {
+    var sec = el('section', 'nx-c-sec'); sec.id = 'nx-p-s-' + key; sec.setAttribute('aria-labelledby', 'nx-p-h-' + key);
+    var hd = el('div', 'nx-c-hd'), h = el('h2', null, title); h.id = 'nx-p-h-' + key; hd.appendChild(h);
+    if (editPane) hd.appendChild(btn('nx-btn-t', editLabel || 'Edit', function () { sheetTab(rec, editPane); }, (editLabel || 'Edit') + ' ' + title.toLowerCase()));
+    sec.appendChild(hd); fill(sec); return sec;
+  }
+  var PAGE = [['work', 'Work'], ['papers', 'Papers'], ['avail', 'Availability'], ['details', 'Details'], ['notes', 'Notes'], ['hr', 'HR']];
+  var PAPERS = [['psw_cert', 'PSW certificate', 'psw_cert_expiry'], ['police_check', 'Police check', 'police_check_expiry'], ['cpr_cert', 'CPR', 'cpr_cert_expiry'], ['first_aid', 'First Aid', 'first_aid_expiry'],
+    ['nacc_cert', 'NACC certificate', 'nacc_expiry'], ['vsc', 'Vulnerable sector check', 'vsc_expiry'], ['employment_agreement', 'Employment agreement', null]];
+  var AVAIL = { active: 'Available', not_available: 'Not available', sick: 'Sick', away: 'Away', vacation: 'Vacation' };
+  function money2(n) { return '$' + (Math.round(n * 100) / 100).toFixed(2); }
+  function renderPage() {
+    var rec = recOf(state.open); if (!rec) { state.open = null; render(); return; }
+    var name = rec.full_name, todayStr = tzTodayStr(), t = today(name, todayStr), pa = papers(rec, todayStr), pp = state.pp, ppOk = pp && pp.ok;
+    $('nx-p-ini').textContent = initials(name); $('nx-p-name').textContent = name; $('nx-p-sub').textContent = t.text;
+    var pills = $('nx-p-pills'); pills.textContent = '';
+    var pill = function (text, kind) { pills.appendChild(el('span', 'nx-pill nx-p-' + kind, text)); };
+    if (t.working) pill('Working now', 'on'); else pill(STATUS[rec.status] || 'Active', rec.status === 'active' || !rec.status ? 'done' : 'warn');
+    if (pa.soon.length) pill(pa.soon[0].days < 0 ? pa.soon[0].label + ' expired' : pa.soon[0].label + ' expires ' + dayYear(pa.soon[0].ymd), 'warn');
+    var idx = $('nx-p-idx'); idx.textContent = '';
+    PAGE.forEach(function (x) { var a = el('a', null, x[1]); a.href = '#nx-p-s-' + x[0];
+      a.addEventListener('click', function (ev) { ev.preventDefault(); var s2 = $('nx-p-s-' + x[0]); if (s2) { s2.scrollIntoView({ block: 'start' }); var h2 = s2.querySelector('h2'); h2.setAttribute('tabindex', '-1'); h2.focus({ preventScroll: true }); } });
+      idx.appendChild(a); });
+    var body = $('nx-p-body'); body.textContent = '';
+    // Work
+    body.appendChild(part('work', 'Work', null, rec, function (s2) {
+      if (ppOk) {
+        var end = todayStr < pp.d.periodEnd ? todayStr : pp.d.periodEnd;
+        var fin = (D.visits || []).filter(function (v) { return (v.psw_name || '').trim() === name.trim() && /^complete(d)?$/.test(v.status || '') && v.visit_date >= pp.d.periodStart && v.visit_date <= end; });
+        var lead = el('p', 'nx-c-lead'); lead.appendChild(document.createTextNode('This pay period, ' + day(pp.d.periodStart) + ' to ' + day(pp.d.periodEnd) + ': '));
+        lead.appendChild(el('b', 'nx-b-num', fin.length + (fin.length === 1 ? ' visit, ' : ' visits, ') + oneDec(fin.reduce(function (z, v) { return z + hrs(v); }, 0)) + ' h'));
+        lead.appendChild(document.createTextNode(', from finished visits.')); s2.appendChild(lead);
+      } else s2.appendChild(el('p', 'nx-b-fail', 'Could not load the pay period, so no hours are shown rather than hours that may be wrong.'));
+      var mineV = (D.visits || []).filter(function (v) { return (v.psw_name || '').trim() === name.trim(); });
+      var cl = (D.clients || []).filter(function (c) { return c.assigned_psw === name; }).map(function (c) { return ((c.first_name || '') + ' ' + (c.last_name || '')).trim(); });
+      var next = mineV.filter(function (v) { return v.visit_date > todayStr && !/^complete(d)?$/.test(v.status || '') && !/cancel/.test(v.status || ''); })
+        .sort(function (a, b) { return (a.visit_date + (a.time_in || '')).localeCompare(b.visit_date + (b.time_in || '')); })[0];
+      s2.appendChild(dl([['Clients', cl.length ? listOf(cl) : 'None assigned'],
+        ['Last visit', t.last ? day(t.last.visit_date) + ', with ' + t.last.client_name : 'None yet'],
+        ['Next visit', next ? day(next.visit_date) + (next.time_in ? ', ' + fmtTime(next.time_in) : '') + ', with ' + next.client_name : 'None scheduled']]));
+    }));
+    // Papers
+    body.appendChild(part('papers', 'Papers', null, rec, function (s2) {
+      var list = el('div', 'nx-b-groups');
+      PAPERS.forEach(function (d) {
+        var url = rec[d[0] + '_url'], ymd = d[2] && rec[d[2]] ? String(rec[d[2]]).slice(0, 10) : null, days = ymd ? Math.round((new Date(ymd + 'T12:00:00') - new Date(todayStr + 'T12:00:00')) / 86400000) : null;
+        var st = !url ? 'Not on file' : !ymd ? 'On file' : days < 0 ? 'On file, expired ' + dayYear(ymd) : days <= 90 ? 'On file, expires ' + dayYear(ymd) + (days === 0 ? ', today' : ', in ' + days + (days === 1 ? ' day' : ' days')) : 'On file, expires ' + dayYear(ymd);
+        var warn = !url || (days !== null && days <= 90);
+        var label = d[0] === 'employment_agreement' ? (url ? 'View' : 'Generate') : !url ? 'Upload' : (days !== null && days <= 90) ? 'Upload new' : 'View';
+        var r = el('div', 'nx-b-row'), h = el('div', 'nx-b-head'), w = el('div', 'nx-b-who'), tt = el('span', 'nx-c-w');
+        tt.appendChild(el('b', null, d[1])); tt.appendChild(el('span', warn ? 'nx-p-warntext' : null, st + '.')); w.appendChild(tt); h.appendChild(w);
+        h.appendChild(btn('nx-btn-s', label, function () { sheetTab(rec, 'ppt-docs'); }, label + ' ' + d[1].toLowerCase())); r.appendChild(h); list.appendChild(r);
+      });
+      s2.appendChild(list);
+    }));
+    // Availability
+    body.appendChild(part('avail', 'Availability', 'ppt-status', rec, function (s2) {
+      var a = rec.availability && typeof rec.availability === 'object' ? rec.availability : null;
+      if (a && a.status) {
+        var line = (a.label || AVAIL[a.status] || a.status) + (a.from_date ? ' from ' + dayYear(a.from_date) : '') + (a.until_date ? ' until ' + dayYear(a.until_date) : '') + '.';
+        s2.appendChild(el('p', null, line)); if (a.note) s2.appendChild(el('p', 'nx-muted', a.note));
+      } else if (rec.availability && typeof rec.availability === 'string') s2.appendChild(el('p', null, rec.availability));
+      else s2.appendChild(el('p', 'nx-muted', 'Not set. Available, sick, away or on vacation, with dates.'));
+    }));
+    // Details
+    body.appendChild(part('details', 'Details', 'ppt-edit', rec, function (s2) {
+      var pay = rec.psw_rate != null && rec.psw_rate !== '' ? parseFloat(rec.psw_rate) : rec.hourly_rate != null && rec.hourly_rate !== '' ? parseFloat(rec.hourly_rate) : null;
+      s2.appendChild(dl([['Phone', rec.phone], ['Email', rec.email], ['Address', rec.address], ['Emergency contact', rec.emergency_contact],
+        ['Started', rec.start_date ? dayYear(rec.start_date) : ''], ['Pay', pay != null && !isNaN(pay) ? money2(pay) + ' an hour' : ''],
+        ['Probation', rec.probation_end ? 'Until ' + dayYear(rec.probation_end) : 'None'], ['PSW code', rec.psw_code]]));
+    }));
+    // Notes
+    body.appendChild(part('notes', 'Notes', 'ppt-notes', rec, function (s2) {
+      var n = state.notes[rec.id];
+      if (n === undefined) { s2.appendChild(el('p', 'nx-muted', 'Loading notes.')); return; }
+      if (n === 'failed') { var f = el('p', 'nx-b-fail', 'Could not load the notes. '); f.appendChild(btn('nx-btn-t', 'Try again', function () { loadNotes(rec.id); })); s2.appendChild(f); return; }
+      if (!n.length) { s2.appendChild(el('p', 'nx-muted', 'Nothing written yet.')); return; }
+      n.slice(0, 10).forEach(function (m) { var pl = m.payload || {}, r = el('div', 'nx-p-note');
+        r.appendChild(el('b', null, (FN[pl.note_type] || 'File note') + ', ' + dayYear(String(m.created_at).slice(0, 10)) + '.'));
+        r.appendChild(el('p', null, pl.note_text || pl.text || '')); s2.appendChild(r); });
+      if (n.length > 10) s2.appendChild(el('p', 'nx-muted', 'The 10 most recent. HQ\u2019s notes tab lists them all.'));
+    }, 'Add a note'));
+    // HR
+    body.appendChild(part('hr', 'HR', 'ppt-hr', rec, function (s2) {
+      s2.appendChild(el('p', 'nx-muted', 'Written warnings and performance notices are issued from HQ\u2019s HR form.'));
+    }, 'Issue a notice'));
+  }
+  function menu(b0, box, items) {   // as the client page's menu
+    var made = items.map(function (x) { var b = el('button', null, x[0]); b.type = 'button'; b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', function () { shut(); var rec = recOf(state.open); if (rec) x[1](rec); }); box.appendChild(b); return b; });
+    function only() { var rec = recOf(state.open); items.forEach(function (x, i) { made[i].hidden = !!(x[2] && !(rec && x[2](rec))); }); }   // an item for some caregivers only
+    function shut() { box.hidden = true; b0.setAttribute('aria-expanded', 'false'); }
+    b0.addEventListener('click', function (ev) { ev.stopPropagation(); only(); box.hidden = !box.hidden; b0.setAttribute('aria-expanded', String(!box.hidden)); });
+    document.addEventListener('click', function (ev) { if (!box.hidden && !box.contains(ev.target)) shut(); });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !box.hidden) { shut(); b0.focus(); } });
   }
   async function load() {
     var mine = ++state.seq;
@@ -25473,9 +25622,21 @@ if ('serviceWorker' in navigator) {
   function start() {
     var sect = $('sect-psws'); if (!sect || !$('nx-psws')) return;
     $('nx-p-invite').addEventListener('click', function () { openInvitePSWSheet(); });
+    $('nx-p-back').addEventListener('click', backToList);
+    $('nx-p-shift').addEventListener('click', function () { var r = recOf(state.open); if (r) addShift(r.full_name); });
+    $('nx-p-msg').addEventListener('click', function () { var r = recOf(state.open); if (r) openPSWMsg(r.full_name); });
+    menu($('nx-p-morebtn'), $('nx-p-more'), [
+      ['Set status', function (r) { sheetTab(r, 'ppt-status'); }],
+      ['Edit details', function (r) { sheetTab(r, 'ppt-edit'); }],
+      ['Employment agreement', function (r) { sheetTab(r, 'ppt-docs'); }],
+      ['Issue an HR notice', function (r) { sheetTab(r, 'ppt-hr'); }],
+      ['Approve', function (r) { approvePSW(r.full_name); }, function (r) { return r.status === 'invited' || r.status === 'pending_review'; }],   // as the card, 6349
+      ['Full record', function (r) { openPSWDetail(r.id || r.full_name); }]]);
     var t = null, soon = function () { clearTimeout(t); t = setTimeout(function () { if (sect.classList.contains('active')) { if (state.pp) render(); else load(); } }, 150); };
     new MutationObserver(function () { if (sect.classList.contains('active')) { state.pp = null; soon(); } }).observe(sect, { attributes: true, attributeFilter: ['class'] });
     if ($('psws-list')) new MutationObserver(soon).observe($('psws-list'), { childList: true });   // HQ redrew its list: D changed
+    var sh = $('psw-detail-sheet');   // HQ's add note (hq.html 15066) refreshes only its own sheet: when that sheet closes, her page reads her notes again
+    if (sh) new MutationObserver(function () { if (!sh.classList.contains('open') && state.open && sect.classList.contains('active')) loadNotes(state.open); }).observe(sh, { attributes: true, attributeFilter: ['class'] });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 }());
