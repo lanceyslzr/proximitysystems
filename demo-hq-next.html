@@ -266,7 +266,7 @@
   var VISIT_NULLS = ['original_time_in', 'original_time_out', 'entry_type', 'manual_entry_reason', 'task_photos', 'voice_note_url', 'incident_notes', 'incident_report_url', 'not_home_at', 'not_home_note',
     'satisfaction_rating', 'satisfaction_comment', 'checkout_distance_m', 'checkout_geofence_status', 'geofence_override_reason', 'geofence_override_by', 'checkout_override_reason', 'eta', 'travel_distance_m', 'travel_duration_s',
     'arrival_variance_min', 'variance_reason', 'agreed_time', 'agreed_with', 'agreed_method', 'agreed_by', 'agreed_note', 'hq_edited_by', 'hq_edited_at', 'hq_notes', 'psw_observations', 'verified_by', 'verified_at', 'joint_visit_id', 'booking_id', 'agreement_id', 'shift_type'];
-  // hours_worked is GENERATED ALWAYS in the database (Lance's SQL on information_schema, 2026-12-10): null when either
+  // hours_worked is GENERATED ALWAYS in the database (the owner's SQL on information_schema, 2026-12-10): null when either
   // time is null; when time_out >= time_in, (time_out - time_in) in hours; otherwise the same plus 24 hours; exact, not
   // rounded. Here it is a read only property computed from the row's own times, so no route and no seed can write it,
   // as no statement can write the column (Visits section 3c; the seed and the caregiver checkout used to write it
@@ -1085,11 +1085,11 @@
       last_updated_by: 'demo-op', created_at: c.created_at, updated_at: c.created_at };
   }
 
-  // SECTION 5, VISITS: CHECK, VERIFY AND PAY. Lance 2026-12-10: "Yes, add them first". The rules of server.js 0505b4f4
+  // SECTION 5, VISITS: CHECK, VERIFY AND PAY. The owner, 2026-12-10: "Yes, add them first". The rules of server.js 0505b4f4
   // PATCH /hq/visit/:id (11278), PATCH /hq/visit/:id/verify (11437), POST /hq/timesheet/preview (32435), POST
   // /hq/timesheet/approve (32560), POST and DELETE /hq/timesheet/lock (32621, 32643). Copied as they are, faults
   // included: verify stamps 'lance' (FINDINGS P60) and the preview flags every visit whose tasks are text (P27, P61).
-  // hours_worked is a generated column (BUILD_PLAN 4.24; its expression measured by Lance's SQL, 2026-12-10): every visit
+  // hours_worked is a generated column (BUILD_PLAN 4.24; its expression measured by the owner's SQL, 2026-12-10): every visit
   // row computes it from its own times (PX.generated, data.js), so these routes change the times and never the hours.
   // The demo has no email and no invoices, so the family email and the invoice review do nothing here.
   db.payLocks = db.payLocks || [];
@@ -3326,6 +3326,221 @@
     return { success: true, psw_name: psw_name, status: 'active' };
   });
 }());
+
+/* HQ, SECTION 21, A CAREGIVER'S EMPLOYMENT AGREEMENT (PSWs section PSW1d). POST /hq/generate-employment-agreement as
+   server.js answers it on main 8aa445f (b43de980 15034; the masked extract psw1-routes.txt af9deb1f, block 7, equal line
+   for line), faults kept. operator_id and psw_name required (400); the session's agency only (403); the caregiver found
+   by name and agency with .single() (404 "PSW not found"); pay from psw_rate, else $19 (as the server: the same $19 as
+   P113); the PDF drawn by the server's own lines (pasted below, server.js 0505b4f4 14887 to 14924, unchanged in
+   b43de980 15061 to 15098; the gate compares them), with pdfkit 0.18.0, the server's pinned version; stored in
+   psw-documents at <name with underscores, lower case>/employment_agreement_<time>.pdf, the path written to
+   employment_agreement_url. employment_agreement_signed_at is not touched, as the server (P119: the portal then reads
+   any older signature as this agreement's). Left out: the email (the demo has no mail, so the answer gives the reason the
+   service agreement gives, 'suppressed', or 'no_recipient' with no email), the server's log line.
+
+   SECTION 22, A WARNING OR PERFORMANCE NOTICE. POST /hq/generate-warning-notice as main answers it (b43de980 15225, the
+   extract's block 8, equal line for line). Its checks in the server's order and words; the PDF drawn by the server's
+   own lines (0505b4f4 15125 to 15203, unchanged in b43de980 15299 to 15377) and stored in psw-documents at
+   <folder>/warning_<notice_type>_<time>.pdf; then the server's next line, a psw_documents insert with .catch on a
+   supabase 2.103.2 builder, throws, and the route answers 500 "supabase.from(...).insert(...).catch is not a function"
+   (P118, measured on the pinned library). So, as live: the file is stored and nothing is recorded, no note, no email. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  function one(operator_id, psw_name) { return db.psws.filter(function (p) { return (p.operator_id || OP) === operator_id && p.full_name === psw_name; }); }
+  function opConfig() { var op = db.agency || {}; return op; }
+  function stamp(now) { return now.toLocaleString('en-CA', { timeZone: 'America/Toronto', dateStyle: 'long', timeStyle: 'short' }); }
+  function drawEmploymentAgreement(doc, p, agencyName, ownerName, province, hourlyRate, startDate, generatedStr, docRef) {
+// BEGIN server.js 0505b4f4 lines 14887 to 14924
+      const W = doc.page.width, L = 56, R = W - 56, CW = R - L; let y = 0;
+      doc.rect(0,0,W,90).fill('#07090c');
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(13).text(agencyName.toUpperCase(),L,22,{width:CW-100});
+      doc.fillColor('#6dbdd4').font('Helvetica').fontSize(8.5).text(`Home Care Employer  ·  ${province}  ·  proximitycares.ca`,L,40);
+      doc.fillColor('#c9a96e').font('Helvetica-Bold').fontSize(11).text('EMPLOYMENT AGREEMENT, PERSONAL SUPPORT WORKER',L,60);
+      doc.fillColor('#a8bfc4').font('Helvetica').fontSize(8).text('REF:',R-110,24,{width:110,align:'right'});
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(9).text(docRef,R-110,36,{width:110,align:'right'});
+      y=106; doc.rect(L,y,CW,60).strokeColor('#dde1e7').lineWidth(0.5).stroke(); doc.rect(L,y,CW,16).fill('#f5f7fa');
+      doc.fillColor('#555').font('Helvetica-Bold').fontSize(7.5).text('PARTIES TO THIS AGREEMENT',L+8,y+5,{characterSpacing:1});
+      doc.fillColor('#1a1a1a').font('Helvetica-Bold').fontSize(10).text(`Employer: ${agencyName}`,L+8,y+22);
+      doc.fillColor('#1a1a1a').font('Helvetica').fontSize(10).text(`Employee: ${p.full_name}  ·  Role: Personal Support Worker`,L+8,y+36);
+      doc.fillColor('#888').font('Helvetica').fontSize(8.5).text(`Agreement Date: ${generatedStr}  ·  Employment Start: ${startDate}`,L+8,y+50);
+      const section = (title, body, sy) => {
+        doc.moveTo(L,sy).lineTo(R,sy).strokeColor('#dde1e7').lineWidth(0.4).stroke();
+        doc.rect(L,sy+1,CW,15).fill('#f5f7fa');
+        doc.fillColor('#444').font('Helvetica-Bold').fontSize(8).text(title,L+8,sy+5,{characterSpacing:0.8});
+        doc.fillColor('#2c2c2c').font('Helvetica').fontSize(9.5).text(body,L+8,sy+20,{width:CW-16,lineGap:3});
+        return sy+20+doc.heightOfString(body,{width:CW-16})+14;
+      };
+      y=176;
+      y=section('1. POSITION AND DUTIES',`${p.full_name} is employed as a Personal Support Worker (PSW). Duties include assisting clients with activities of daily living, personal hygiene, meal preparation, medication reminders, mobility assistance, and documentation as directed by the coordinator.`,y);
+      y=section('2. COMPENSATION',`The hourly rate of pay is $${hourlyRate.toFixed(2)} CAD per hour. Pay is issued per the agency pay schedule. All statutory deductions (CPP, EI, income tax) will be applied as required by the Canada Revenue Agency.`,y);
+      y=section('3. HOURS OF WORK',`Hours are variable and based on client scheduling needs. There is no guarantee of a minimum number of hours per week. Overtime pay applies to hours worked beyond 44 hours in a work week in accordance with the ${province} Employment Standards Act.`,y);
+      y=section('4. VACATION AND STATUTORY HOLIDAYS',`Employees are entitled to a minimum of 2 weeks vacation per year (4% vacation pay) as required by the ${province} ESA, increasing to 3 weeks after 5 years of service. Statutory holiday pay will be provided in accordance with the ESA.`,y);
+      y=section('5. CONFIDENTIALITY',`The employee agrees to maintain strict confidentiality of all client personal health information in accordance with PHIPA. Client information must not be shared with third parties or posted on social media. This obligation continues after employment ends.`,y);
+      y=section('6. CONDUCT AND PROFESSIONALISM',`The employee is expected to maintain professional conduct at all times, arrive on time for scheduled visits, follow care plans, complete documentation accurately, and report any incidents to the coordinator immediately.`,y);
+      y=section('7. TERMINATION',`Either party may terminate this agreement with 2 weeks written notice (or pay in lieu) as required by the ${province} ESA. The employer reserves the right to terminate immediately for cause including client abuse, breach of confidentiality, theft, or falsification of records.`,y);
+      if(y>doc.page.height-120){doc.addPage();y=40;} y+=8;
+      doc.rect(L,y,CW,80).strokeColor('#dde1e7').lineWidth(0.5).stroke();
+      doc.fillColor('#444').font('Helvetica-Bold').fontSize(8).text('SIGNATURES',L+10,y+8);
+      doc.fillColor('#555').font('Helvetica').fontSize(9).text('Both parties acknowledge they have read and understood this agreement. The employee confirms they have received a copy.',L+10,y+20,{width:CW-20});
+      const sigY=y+52;
+      doc.moveTo(L+10,sigY).lineTo(L+210,sigY).strokeColor('#aaa').lineWidth(0.5).stroke();
+      doc.moveTo(L+250,sigY).lineTo(R-10,sigY).strokeColor('#aaa').lineWidth(0.5).stroke();
+      doc.fillColor('#888').font('Helvetica').fontSize(8).text(`${ownerName}  ·  ${agencyName}`,L+10,sigY+4).text(`${p.full_name}  ·  PSW`,L+250,sigY+4);
+      const footY=doc.page.height-32;
+      doc.moveTo(L,footY-8).lineTo(R,footY-8).strokeColor('#dde1e7').lineWidth(0.3).stroke();
+      doc.fillColor('#aaa').font('Helvetica').fontSize(7.5).text(`${docRef}  ·  Generated by Proximity Systems  ·  ${generatedStr}`,L,footY,{width:CW,align:'center'});
+// END server.js lines 14887 to 14924
+  }
+  R('POST', '/hq/generate-employment-agreement', function (q) {   // b43de980 15034
+    var b = q.body || {}, _auth = OP, operator_id = b.operator_id, psw_name = b.psw_name;
+    if (!operator_id || !psw_name) return err(400, { error: 'operator_id and psw_name required' });
+    if (_auth !== operator_id) return err(403, { error: 'Token does not match operator' });
+    var found = one(operator_id, psw_name);
+    if (found.length !== 1) return err(404, { error: 'PSW not found' });   // .single(): none, or more than one, is an error
+    var p = found[0], op = opConfig();
+    var agencyName = op.agency_name || 'Proximity Care Services Inc.';
+    var ownerName = op.owner_name || 'Demo Office';   // CLAUDE: the server falls back to one real owner's name; the invented agency has its own (db.agency)
+    var province = op.province || 'Ontario';
+    var hourlyRate = parseFloat(p.psw_rate) || 19;
+    var startDate = p.start_date || new Date().toISOString().slice(0, 10);
+    var now = new Date(), generatedStr = stamp(now);
+    var docRef = 'EA-' + now.getUTCFullYear() + '-' + String(p.id).slice(-6).toUpperCase();   // the server's clock is UTC
+    return PX.loadPdfKit().then(function (PDFDocument) {
+      var doc = new PDFDocument({ margin: 0, size: 'A4' }); var bytes = PX.pdfBytes(doc);
+      drawEmploymentAgreement(doc, p, agencyName, ownerName, province, hourlyRate, startDate, generatedStr, docRef);
+      doc.end(); return bytes;
+    }).then(function (pdf) {
+      var folder = psw_name.replace(/\s+/g, '_').toLowerCase();
+      var filePath = folder + '/employment_agreement_' + Date.now() + '.pdf';
+      PX.putFile('psw-documents', filePath, pdf, 'application/pdf');   // upsert
+      var pdfUrl = filePath;   // PSW1b: the path, not a public address
+      db.psws.forEach(function (x) { if (x.full_name === psw_name && (x.operator_id || OP) === operator_id) x.employment_agreement_url = pdfUrl; });
+      var mail = { sent: false, reason: p.email ? 'suppressed' : 'no_recipient' };
+      return { success: true, doc_ref: docRef, pdf_url: pdfUrl, emailed: mail.sent === true, email_result: mail.sent ? 'sent' : mail.reason };
+    }, function (e) { return err(500, { error: e && e.message || String(e) }); });
+  });
+
+  function drawWarningNotice(doc, p, agencyName, issuerName, province, now, generatedStr, docRef, noticeLabel, headerColor, accentColor, infraction_date, infraction_type, description, corrective_action, consequences) {
+// BEGIN server.js 0505b4f4 lines 15125 to 15203
+      const W = doc.page.width, L = 56, R = W - 56, CW = R - L;
+      let y = 0;
+
+      // Header
+      doc.rect(0, 0, W, 90).fill(headerColor);
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(13)
+        .text(agencyName.toUpperCase(), L, 22, { width: CW - 110 });
+      doc.fillColor(accentColor).font('Helvetica').fontSize(8.5)
+        .text(`Employer Record  ·  ${province}  ·  proximitycares.ca`, L, 40);
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(11)
+        .text(noticeLabel, L, 60);
+      doc.fillColor('#a8bfc4').font('Helvetica').fontSize(8)
+        .text('REF:', R - 110, 24, { width: 110, align: 'right' });
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(9)
+        .text(docRef, R - 110, 36, { width: 110, align: 'right' });
+      doc.fillColor(accentColor).font('Helvetica').fontSize(8)
+        .text('CONFIDENTIAL', R - 110, 50, { width: 110, align: 'right' });
+
+      // Employee box
+      y = 106;
+      doc.rect(L, y, CW, 60).strokeColor('#dde1e7').lineWidth(0.5).stroke();
+      doc.rect(L, y, CW, 16).fill('#f5f7fa');
+      doc.fillColor('#555').font('Helvetica-Bold').fontSize(7.5)
+        .text('EMPLOYEE DETAILS', L + 8, y + 5, { characterSpacing: 1 });
+      doc.fillColor('#1a1a1a').font('Helvetica-Bold').fontSize(10)
+        .text(p.full_name, L + 8, y + 22);
+      doc.fillColor('#555').font('Helvetica').fontSize(9)
+        .text(`Personal Support Worker  ·  ${agencyName}`, L + 8, y + 36);
+      doc.fillColor('#888').font('Helvetica').fontSize(8.5)
+        .text(`Notice Date: ${generatedStr}  ·  Issued by: ${issuerName}`, L + 8, y + 50);
+
+      const section = (title, body, sy, highlight = false) => {
+        doc.moveTo(L, sy).lineTo(R, sy).strokeColor('#dde1e7').lineWidth(0.4).stroke();
+        if (highlight) {
+          doc.rect(L, sy + 1, CW, 15).fill('rgba(224,85,85,.08)');
+          doc.fillColor('#c0392b').font('Helvetica-Bold').fontSize(8)
+            .text(title, L + 8, sy + 5, { characterSpacing: 0.8 });
+        } else {
+          doc.rect(L, sy + 1, CW, 15).fill('#f5f7fa');
+          doc.fillColor('#444').font('Helvetica-Bold').fontSize(8)
+            .text(title, L + 8, sy + 5, { characterSpacing: 0.8 });
+        }
+        doc.fillColor('#2c2c2c').font('Helvetica').fontSize(9.5)
+          .text(body, L + 8, sy + 20, { width: CW - 16, lineGap: 3 });
+        return sy + 20 + doc.heightOfString(body, { width: CW - 16 }) + 14;
+      };
+
+      y = 176;
+
+      // Infraction details
+      y = section('INFRACTION DATE', infraction_date, y);
+      if (infraction_type) y = section('TYPE OF INFRACTION', infraction_type, y);
+      y = section('DESCRIPTION OF INCIDENT', description, y, true);
+      y = section('CORRECTIVE ACTION REQUIRED', corrective_action, y);
+      if (consequences) y = section('CONSEQUENCES OF FURTHER INCIDENTS', consequences, y, true);
+
+      // ESA rights notice
+      y = section('EMPLOYEE RIGHTS', `This notice is issued in accordance with the ${province} Employment Standards Act. The employee has the right to respond to this notice in writing within 5 business days. A copy of this record will be placed in the employee file. This notice does not constitute termination of employment.`, y);
+
+      // Acknowledgement
+      if (y > doc.page.height - 140) { doc.addPage(); y = 40; }
+      y += 8;
+      doc.rect(L, y, CW, 90).strokeColor('#dde1e7').lineWidth(0.5).stroke();
+      doc.fillColor('#444').font('Helvetica-Bold').fontSize(8)
+        .text('ACKNOWLEDGEMENT', L + 10, y + 8);
+      doc.fillColor('#555').font('Helvetica').fontSize(9)
+        .text('The employee acknowledges receipt of this notice. Signature does not necessarily indicate agreement with the contents, it confirms that the employee has received and read this document.', L + 10, y + 20, { width: CW - 20 });
+
+      const sigY = y + 58;
+      doc.moveTo(L + 10, sigY).lineTo(L + 210, sigY).strokeColor('#aaa').lineWidth(0.5).stroke();
+      doc.moveTo(L + 250, sigY).lineTo(R - 10, sigY).strokeColor('#aaa').lineWidth(0.5).stroke();
+      doc.fillColor('#888').font('Helvetica').fontSize(8)
+        .text(`${issuerName}  ·  ${agencyName}  ·  ${now.toLocaleDateString('en-CA', { timeZone: 'America/Toronto' })}`, L + 10, sigY + 4)
+        .text(`${p.full_name}  ·  Date: ___________`, L + 250, sigY + 4);
+
+      const footY = doc.page.height - 32;
+      doc.moveTo(L, footY - 8).lineTo(R, footY - 8).strokeColor('#dde1e7').lineWidth(0.3).stroke();
+      doc.fillColor('#aaa').font('Helvetica').fontSize(7.5)
+        .text(`${docRef}  ·  ${noticeLabel}  ·  CONFIDENTIAL  ·  Generated by Proximity Systems  ·  ${generatedStr}`, L, footY, { width: CW, align: 'center' });
+// END server.js lines 15125 to 15203
+  }
+  R('POST', '/hq/generate-warning-notice', function (q) {   // b43de980 15225
+    var b = q.body || {}, _auth = OP;
+    var operator_id = b.operator_id, psw_name = b.psw_name, notice_type = b.notice_type === undefined ? 'written_warning' : b.notice_type;
+    var infraction_date = b.infraction_date, infraction_type = b.infraction_type, description = b.description, corrective_action = b.corrective_action,
+      consequences = b.consequences, issued_by = b.issued_by;
+    if (!operator_id || !psw_name) return err(400, { error: 'operator_id and psw_name required' });
+    if (!infraction_date || !description || !corrective_action) return err(400, { error: 'infraction_date, description, and corrective_action required' });
+    if (_auth !== operator_id) return err(403, { error: 'Token does not match operator' });
+    var validTypes = ['verbal_warning', 'written_warning', 'final_warning', 'performance_improvement'];
+    if (validTypes.indexOf(notice_type) < 0) return err(400, { error: 'notice_type must be one of: ' + validTypes.join(', ') });
+    var found = one(operator_id, psw_name);
+    if (found.length !== 1) return err(404, { error: 'PSW not found' });
+    var p = found[0], op = opConfig();
+    var agencyName = op.agency_name || 'Proximity Care Services Inc.';
+    var issuerName = issued_by || op.owner_name || 'Demo Office';   // CLAUDE: the server's last fallback is one real owner's name; the invented agency has its own
+    var province = op.province || 'Ontario';
+    var now = new Date(), generatedStr = stamp(now);
+    var docRef = 'WN-' + now.getUTCFullYear() + '-' + String(p.id).slice(-6).toUpperCase();
+    var noticeLabels = { verbal_warning: 'VERBAL WARNING RECORD', written_warning: 'WRITTEN WARNING', final_warning: 'FINAL WRITTEN WARNING', performance_improvement: 'PERFORMANCE IMPROVEMENT NOTICE' };
+    var noticeLabel = noticeLabels[notice_type] || 'WARNING NOTICE';
+    var headerColor = { verbal_warning: '#2a3a4a', written_warning: '#07090c', final_warning: '#3a0a0a', performance_improvement: '#1a2a1a' }[notice_type] || '#07090c';
+    var accentColor = { verbal_warning: '#6dbdd4', written_warning: '#c9a96e', final_warning: '#e05555', performance_improvement: '#6dbdd4' }[notice_type] || '#c9a96e';
+    return PX.loadPdfKit().then(function (PDFDocument) {
+      var doc = new PDFDocument({ margin: 0, size: 'A4' }); var bytes = PX.pdfBytes(doc);
+      drawWarningNotice(doc, p, agencyName, issuerName, province, now, generatedStr, docRef, noticeLabel, headerColor, accentColor, infraction_date, infraction_type, description, corrective_action, consequences);
+      doc.end(); return bytes;
+    }).then(function (pdf) {
+      var folder = psw_name.replace(/\s+/g, '_').toLowerCase();
+      var fileName = 'warning_' + notice_type + '_' + Date.now() + '.pdf';
+      PX.putFile('psw-documents', folder + '/' + fileName, pdf, 'application/pdf');   // upsert false; the name carries the time, so it is new
+      // The server's next line: await supabase.from('psw_documents').insert({...}).catch(...). On @supabase/supabase-js 2.103.2 a
+      // builder has no catch, so it throws into the route's catch (P118). Nothing after it runs on live: no row, no note, no audit, no email.
+      return err(500, { error: 'supabase.from(...).insert(...).catch is not a function' });
+    }, function (e) { return err(500, { error: e && e.message || String(e) }); });
+  });
+}());
 /* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
    for it, so the demo adds it to every map through Leaflet's own hooks (the app's code is untouched). The credit
    names whichever tiles the map loads. */
@@ -5135,8 +5350,8 @@ button.nx-t-stat{cursor:pointer}button.nx-t-stat:hover{background:#faf8f4}
 .nx-pin span{width:24px;height:24px;box-sizing:border-box;border-radius:50%;background:#387444;border:4px solid #ffffff}
 .nx-t-maplist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:14px;line-height:20px}
 @media (max-width:599px){.nx-t-mapbox{height:240px}}
-/* Schedule (Lance's pick A, the week grid). HQ's own toolbar stays in the section, hidden; its panels stay as HQ
-   draws them (Lance: "Grid now, rest next"). In the week view HQ's own table is hidden and mirrored. */
+/* Schedule (the owner's pick A, the week grid). HQ's own toolbar stays in the section, hidden; its panels stay as HQ
+   draws them (the owner: "Grid now, rest next"). In the week view HQ's own table is hidden and mirrored. */
 #sect-schedule.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
 #sched-section-label-row,#sect-schedule .section-header:has(#sched-view-grid),#sched-filter-bar,#sched-week-nav,#sched-broadcast-row{display:none!important}
 #sect-schedule.nx-s-gridmode #schedule-board{display:none!important}
@@ -5241,7 +5456,7 @@ html:has(#sect-today.active),html:has(#sect-schedule.active),body:has(#sect-toda
 .nx-s-dayttl{margin:0;font-size:16px;line-height:24px;font-weight:600}
 .nx-s-pcol{display:flex;flex-direction:column;gap:8px;padding:8px 0;border-top:1px solid rgba(30,36,32,.08)}
 .nx-s-ph2{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;line-height:20px}
-/* Visits (Lance's pick B, "Check, then pay"). HQ's own Visits screen stays in the page, hidden until the full log
+/* Visits (the owner's pick B, "Check, then pay"). HQ's own Visits screen stays in the page, hidden until the full log
    is opened; its sheets live outside the section and are untouched. */
 #sect-visits.active:not(.nx-v-logmode){height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
 #sect-visits:not(.nx-v-logmode) > :not(#nx-visits){display:none!important}
@@ -5288,7 +5503,7 @@ html:has(#sect-today.active),html:has(#sect-schedule.active),body:has(#sect-toda
 .nx-v-logbar[hidden]{display:none}
 html:has(#sect-visits.active:not(.nx-v-logmode)),body:has(#sect-visits.active:not(.nx-v-logmode)){background:#faf8f4!important}
 @media (max-width:599px){.nx-visits{padding:16px 16px 16px}.nx-visits h1{font-size:22px;line-height:28px}.nx-v-h{text-align:left}}
-/* Visits, the full log (Lance's pick "A. Opens in place"). */
+/* Visits, the full log (the owner's pick "A. Opens in place"). */
 #sect-visits.nx-v-logview .nx-v-steps,#sect-visits.nx-v-logview .nx-v-cols,#sect-visits.nx-v-logview #nx-v-add,#sect-visits.nx-v-logview > #nx-visits > .nx-v-fail{display:none!important}
 .nx-v-logv{display:flex;flex-direction:column;gap:16px;max-width:880px}
 .nx-v-logv[hidden],.nx-v-cust[hidden]{display:none}
@@ -5308,7 +5523,7 @@ html:has(#sect-visits.active:not(.nx-v-logmode)),body:has(#sect-visits.active:no
 .nx-v-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}
 @media (max-width:599px){.nx-v-dl{grid-template-columns:1fr;gap:4px}.nx-v-dl dd{margin-bottom:8px}}
 .nx-v-rng{flex-wrap:wrap}
-/* Clients (section 2a, Lance's pick "A. Client's own page"). HQ's own list stays in the section, hidden. */
+/* Clients (section 2a, the owner's pick "A. Client's own page"). HQ's own list stays in the section, hidden. */
 #sect-clients.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
 #sect-clients > :not(#nx-clients){display:none!important}
 html:has(#sect-clients.active),body:has(#sect-clients.active){background:#faf8f4!important}
@@ -5373,7 +5588,7 @@ html:has(#sect-clients.active),body:has(#sect-clients.active){background:#faf8f4
 .nx-c-vers{display:flex;flex-direction:column;gap:12px}
 .nx-c-fld .nx-c-inp{flex:0 0 auto;height:44px}
 .nx-seg button[role="radio"][aria-checked="true"]{background:#ffffff;color:#1e2420;font-weight:600;box-shadow:0 1px 2px rgba(30,36,32,.16)}
-/* Leads (Leads section 2, Lance's pick A) */
+/* Leads (Leads section 2, the owner's pick A) */
 #sect-leads.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
 #sect-leads > :not(#nx-leads){display:none!important}
 html:has(#sect-leads.active),body:has(#sect-leads.active){background:#faf8f4!important}
@@ -23844,11 +24059,11 @@ if ('serviceWorker' in navigator) {
 })();
 </script>
 <script id="nx-sched">
-/* HQ next, Schedule (PLAN-HQ-REBUILD.md, Lance's pick "A. The week grid"). A mirror, as on Today: HQ's own
+/* HQ next, Schedule (PLAN-HQ-REBUILD.md, the owner's pick "A. The week grid"). A mirror, as on Today: HQ's own
    renderPSWGrid still draws its table (hidden in the week view), and this reads it: the days from each cell's
    data-key, each row's name, initials and week hours, each chip's booking id, label, start and state class. Every
    control here clicks HQ's own hidden control or sets HQ's own search box, so what happens is what HQ does.
-   Two display rules differ from HQ, both Lance's picks, both flagged in the plan: a chip is "On shift" only on
+   Two display rules differ from HQ, both the owner's picks, both flagged in the plan: a chip is "On shift" only on
    today's date (HQ colours every shift of that client all week, FINDINGS P52), and a shift whose client has a
    finished visit that day shows "Done" (HQ's Today rule, hasVisit); the earliest booked shift still to start today
    is "Next". The Calendar and Day views are drawn here from HQ's data, see Part 3 below.
@@ -23967,7 +24182,7 @@ if ('serviceWorker' in navigator) {
     });
   }
 
-  // Part 2, the side panels (Lance: "Grid now, rest next"). Each is shown by HQ's own inline display, its rows are read
+  // Part 2, the side panels (the owner: "Grid now, rest next"). Each is shown by HQ's own inline display, its rows are read
   // from HQ's own markup, and every button clicks HQ's own. Glyphs at the start of HQ's labels are dropped.
   var clean = function (t) { return sentenceCase2(String(t || '').replace(/^[^A-Za-z0-9]+/, '')); };
   function sentenceCase2(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase().replace(/\bpsw(s?)\b/g, 'PSW$1') : t; }
@@ -24036,7 +24251,7 @@ if ('serviceWorker' in navigator) {
     }
   }
 
-  // Part 3, Calendar (the week by hour) and Day (the day by PSW). Lance: "Draw every shift" and "One toolbar, week
+  // Part 3, Calendar (the week by hour) and Day (the day by PSW). The owner: "Draw every shift" and "One toolbar, week
   // only". Drawn from HQ's own data with HQ's own inclusion rules (Calendar: D.bookings not deleted, the grid's week;
   // Day: D.bookings of _rvDate not deleted, a column per active PSW plus any assigned name plus Unassigned), and every
   // tap calls what HQ's own view calls (_showShiftDetail, _calClickSlot, openAddShift, openHoursPanel). Differences
@@ -24216,9 +24431,9 @@ if ('serviceWorker' in navigator) {
 })();
 </script>
 <script id="nx-visits">
-/* HQ next, Visits (PLAN-HQ-REBUILD.md, Lance's pick "B. Check, then pay"). The month's job first: check the visits,
+/* HQ next, Visits (PLAN-HQ-REBUILD.md, the owner's pick "B. Check, then pay"). The month's job first: check the visits,
    approve the timesheet, lock and export payroll; then the visits happening now, then this week's finished visits
-   still to verify, with hours by PSW beside them. "Open the full log" shows every visit by date (Lance's pick "A. Opens
+   still to verify, with hours by PSW beside them. "Open the full log" shows every visit by date (the owner's pick "A. Opens
    in place"). HQ's own Visits screen stays in the page, hidden, shown only for Incidents, Live now, Flag visits and
    its old list; every action here runs HQ's own function or clicks HQ's own button (also openStageClear and
    openNotHomeResolve in the log): verifyVisit, openVisitEditById,
@@ -24243,7 +24458,7 @@ if ('serviceWorker' in navigator) {
   function hrs(n) { return (Math.round(n * 10) / 10) + ' h'; }
   var hoursOf = function (v) { var x = parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0)); return isNaN(x) ? 0 : x; };
   var finished = function (v) { return v.status === 'completed' || v.status === 'complete'; };
-  // log: false is the checklist, 'log' the full log (Lance's pick "A. Opens in place"), 'hq' HQ's own screen (Incidents,
+  // log: false is the checklist, 'log' the full log (the owner's pick "A. Opens in place"), 'hq' HQ's own screen (Incidents,
   // Live now, Flag visits and the old list draw there).
   var state = { visits: null, ts: null, failed: null, psw: '', earlier: false, log: false, t: '', loading: false, again: false,
     lg: { range: 'week', from: '', to: '', psw: '', q: '', visits: null, failed: null, open: {}, loading: false, again: false } };
@@ -24497,7 +24712,7 @@ if ('serviceWorker' in navigator) {
 })();
 </script>
 <script id="nx-clients">
-/* HQ next, Clients (PLAN-HQ-REBUILD.md, Lance's pick "A. Client's own page"). Section 2a: the list, then the
+/* HQ next, Clients (PLAN-HQ-REBUILD.md, the owner's pick "A. Client's own page"). Section 2a: the list, then the
    client's own page, every part HQ's client sheet holds, read only; each part's Edit opens HQ's own sheet on the tab
    that edits it (section 2b replaces those with saves in place). Every action runs HQ's own function, with the
    arguments HQ's own buttons give it (Invoice, since R6c, opens on the pay period through nx-billing.js, P107): openClientSchedule, openInvoicePicker, openRemindSheet, openClientSendPayment,
@@ -24923,7 +25138,7 @@ if ('serviceWorker' in navigator) {
 })();
 </script>
 <script id="nx-leads">
-/* HQ next, Leads (PLAN-HQ-REBUILD.md, Lance's pick "A. Call list"). Leads section 2: one list in place of HQ's two
+/* HQ next, Leads (PLAN-HQ-REBUILD.md, the owner's pick "A. Call list"). Leads section 2: one list in place of HQ's two
    screens over the same leads (Leads and the CRM Pipeline, which use two sets of words, P93). Grouped by where each
    lead is: Not contacted yet (oldest waiting first), Contacted, Assessment booked, then Closed folded (Became a client,
    Lost). A lead opens in place.
@@ -25055,7 +25270,7 @@ if ('serviceWorker' in navigator) {
 })();
 </script>
 <script id="nx-billing">
-/* HQ next, Billing (PLAN-HQ-REBUILD.md, Revenue R6, Lance's pick "B. What to do next"). Section R6a: one list in
+/* HQ next, Billing (PLAN-HQ-REBUILD.md, Revenue R6, the owner's pick "B. What to do next"). Section R6a: one list in
    place of HQ's Revenue screen, grouped by what is due: Waiting to be paid (oldest first; an invoice opens in place),
    Next invoices when the pay period ends, Paid this month, and Last period in one line.
    It reads only what HQ is sent, the way HQ reads it:
@@ -25074,7 +25289,7 @@ if ('serviceWorker' in navigator) {
    statement sheet (openClientStatement); Mark paid asks for a second tap while money is owed (BUILD_PLAN 10083) and
    then runs markInvoicePaid; Preview opens the invoice picker (openInvoicePicker) on this pay period to today, with
    the unfinished visits left out (_invExcluded), and runs its preview, so the picker shows the row's own figures.
-   Section R6c, the client page's Money (Lance's pick "A. Her money, here"): the same rows and actions, drawn for one
+   Section R6c, the client page's Money (the owner's pick "A. Her money, here"): the same rows and actions, drawn for one
    client by NXBilling.forClient(client, box), titled by the invoice's dates instead of the client's name: what is
    owed, Waiting to be paid, This period so far (with Preview), Paid. NXBilling.invoice(client) opens HQ's invoice
    picker on this pay period to today, unfinished visits left out, in place of HQ's Last Month (P107).
@@ -25389,7 +25604,7 @@ if ('serviceWorker' in navigator) {
 })();
 </script>
 <script id="nx-psws">
-/* NX PSWs, list A "Today first" (Lance's pick, 2026-12-15). Section PSW2a. It takes HQ's PSWs section; HQ's own list
+/* NX PSWs, list A "Today first" (the owner's pick, 2026-12-15). Section PSW2a. It takes HQ's PSWs section; HQ's own list
    still draws underneath, hidden, and every button here calls the function HQ's own card calls (hq.html 6330 to 6352):
    openPSWDetail (Open, and Upload papers on its Documents tab), openPSWMsg (Message), openAddShift on the schedule
    (Add a shift), approvePSW (Approve), openInvitePSWSheet (Invite a PSW).
@@ -25404,7 +25619,7 @@ if ('serviceWorker' in navigator) {
       manual_hours_override ?? hours_worked, the server's own rule (GET /hq/overtime-flags, server.js 90ea4692 20129),
       in place of the old Revenue's 160 h utilization (hq.html 11089 to 11093), which measured nothing.
    Every expiry shows its year (P115). Text goes in through textContent only. The words are Claude's drafts.
-   Section PSW2b-1, the caregiver's own page (Lance's pick C, as the client page): Open leads to it. Work (this pay
+   Section PSW2b-1, the caregiver's own page (the owner's pick C, as the client page): Open leads to it. Work (this pay
    period by the rule above, her clients by assigned_psw, the last and next visit), Papers (the vault's seven, each
    with its state and year), Availability (the availability HQ's Status tab writes: label, dates, note), Details (what
    HQ's Edit tab holds; pay as resolveRates reads it, psw_rate then hourly_rate, server.js 90ea4692 882), Notes (HQ's

@@ -268,7 +268,7 @@
   var VISIT_NULLS = ['original_time_in', 'original_time_out', 'entry_type', 'manual_entry_reason', 'task_photos', 'voice_note_url', 'incident_notes', 'incident_report_url', 'not_home_at', 'not_home_note',
     'satisfaction_rating', 'satisfaction_comment', 'checkout_distance_m', 'checkout_geofence_status', 'geofence_override_reason', 'geofence_override_by', 'checkout_override_reason', 'eta', 'travel_distance_m', 'travel_duration_s',
     'arrival_variance_min', 'variance_reason', 'agreed_time', 'agreed_with', 'agreed_method', 'agreed_by', 'agreed_note', 'hq_edited_by', 'hq_edited_at', 'hq_notes', 'psw_observations', 'verified_by', 'verified_at', 'joint_visit_id', 'booking_id', 'agreement_id', 'shift_type'];
-  // hours_worked is GENERATED ALWAYS in the database (Lance's SQL on information_schema, 2026-12-10): null when either
+  // hours_worked is GENERATED ALWAYS in the database (the owner's SQL on information_schema, 2026-12-10): null when either
   // time is null; when time_out >= time_in, (time_out - time_in) in hours; otherwise the same plus 24 hours; exact, not
   // rounded. Here it is a read only property computed from the row's own times, so no route and no seed can write it,
   // as no statement can write the column (Visits section 3c; the seed and the caregiver checkout used to write it

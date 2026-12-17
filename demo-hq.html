@@ -266,7 +266,7 @@
   var VISIT_NULLS = ['original_time_in', 'original_time_out', 'entry_type', 'manual_entry_reason', 'task_photos', 'voice_note_url', 'incident_notes', 'incident_report_url', 'not_home_at', 'not_home_note',
     'satisfaction_rating', 'satisfaction_comment', 'checkout_distance_m', 'checkout_geofence_status', 'geofence_override_reason', 'geofence_override_by', 'checkout_override_reason', 'eta', 'travel_distance_m', 'travel_duration_s',
     'arrival_variance_min', 'variance_reason', 'agreed_time', 'agreed_with', 'agreed_method', 'agreed_by', 'agreed_note', 'hq_edited_by', 'hq_edited_at', 'hq_notes', 'psw_observations', 'verified_by', 'verified_at', 'joint_visit_id', 'booking_id', 'agreement_id', 'shift_type'];
-  // hours_worked is GENERATED ALWAYS in the database (Lance's SQL on information_schema, 2026-12-10): null when either
+  // hours_worked is GENERATED ALWAYS in the database (the owner's SQL on information_schema, 2026-12-10): null when either
   // time is null; when time_out >= time_in, (time_out - time_in) in hours; otherwise the same plus 24 hours; exact, not
   // rounded. Here it is a read only property computed from the row's own times, so no route and no seed can write it,
   // as no statement can write the column (Visits section 3c; the seed and the caregiver checkout used to write it
@@ -1085,11 +1085,11 @@
       last_updated_by: 'demo-op', created_at: c.created_at, updated_at: c.created_at };
   }
 
-  // SECTION 5, VISITS: CHECK, VERIFY AND PAY. Lance 2026-12-10: "Yes, add them first". The rules of server.js 0505b4f4
+  // SECTION 5, VISITS: CHECK, VERIFY AND PAY. The owner, 2026-12-10: "Yes, add them first". The rules of server.js 0505b4f4
   // PATCH /hq/visit/:id (11278), PATCH /hq/visit/:id/verify (11437), POST /hq/timesheet/preview (32435), POST
   // /hq/timesheet/approve (32560), POST and DELETE /hq/timesheet/lock (32621, 32643). Copied as they are, faults
   // included: verify stamps 'lance' (FINDINGS P60) and the preview flags every visit whose tasks are text (P27, P61).
-  // hours_worked is a generated column (BUILD_PLAN 4.24; its expression measured by Lance's SQL, 2026-12-10): every visit
+  // hours_worked is a generated column (BUILD_PLAN 4.24; its expression measured by the owner's SQL, 2026-12-10): every visit
   // row computes it from its own times (PX.generated, data.js), so these routes change the times and never the hours.
   // The demo has no email and no invoices, so the family email and the invoice review do nothing here.
   db.payLocks = db.payLocks || [];
@@ -3324,6 +3324,221 @@
     psw.status = 'active'; psw.approved_at = new Date().toISOString();
     // The activation email carries the caregiver's PIN; the demo has no mail and shows no PIN.
     return { success: true, psw_name: psw_name, status: 'active' };
+  });
+}());
+
+/* HQ, SECTION 21, A CAREGIVER'S EMPLOYMENT AGREEMENT (PSWs section PSW1d). POST /hq/generate-employment-agreement as
+   server.js answers it on main 8aa445f (b43de980 15034; the masked extract psw1-routes.txt af9deb1f, block 7, equal line
+   for line), faults kept. operator_id and psw_name required (400); the session's agency only (403); the caregiver found
+   by name and agency with .single() (404 "PSW not found"); pay from psw_rate, else $19 (as the server: the same $19 as
+   P113); the PDF drawn by the server's own lines (pasted below, server.js 0505b4f4 14887 to 14924, unchanged in
+   b43de980 15061 to 15098; the gate compares them), with pdfkit 0.18.0, the server's pinned version; stored in
+   psw-documents at <name with underscores, lower case>/employment_agreement_<time>.pdf, the path written to
+   employment_agreement_url. employment_agreement_signed_at is not touched, as the server (P119: the portal then reads
+   any older signature as this agreement's). Left out: the email (the demo has no mail, so the answer gives the reason the
+   service agreement gives, 'suppressed', or 'no_recipient' with no email), the server's log line.
+
+   SECTION 22, A WARNING OR PERFORMANCE NOTICE. POST /hq/generate-warning-notice as main answers it (b43de980 15225, the
+   extract's block 8, equal line for line). Its checks in the server's order and words; the PDF drawn by the server's
+   own lines (0505b4f4 15125 to 15203, unchanged in b43de980 15299 to 15377) and stored in psw-documents at
+   <folder>/warning_<notice_type>_<time>.pdf; then the server's next line, a psw_documents insert with .catch on a
+   supabase 2.103.2 builder, throws, and the route answers 500 "supabase.from(...).insert(...).catch is not a function"
+   (P118, measured on the pinned library). So, as live: the file is stored and nothing is recorded, no note, no email. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  function one(operator_id, psw_name) { return db.psws.filter(function (p) { return (p.operator_id || OP) === operator_id && p.full_name === psw_name; }); }
+  function opConfig() { var op = db.agency || {}; return op; }
+  function stamp(now) { return now.toLocaleString('en-CA', { timeZone: 'America/Toronto', dateStyle: 'long', timeStyle: 'short' }); }
+  function drawEmploymentAgreement(doc, p, agencyName, ownerName, province, hourlyRate, startDate, generatedStr, docRef) {
+// BEGIN server.js 0505b4f4 lines 14887 to 14924
+      const W = doc.page.width, L = 56, R = W - 56, CW = R - L; let y = 0;
+      doc.rect(0,0,W,90).fill('#07090c');
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(13).text(agencyName.toUpperCase(),L,22,{width:CW-100});
+      doc.fillColor('#6dbdd4').font('Helvetica').fontSize(8.5).text(`Home Care Employer  ·  ${province}  ·  proximitycares.ca`,L,40);
+      doc.fillColor('#c9a96e').font('Helvetica-Bold').fontSize(11).text('EMPLOYMENT AGREEMENT, PERSONAL SUPPORT WORKER',L,60);
+      doc.fillColor('#a8bfc4').font('Helvetica').fontSize(8).text('REF:',R-110,24,{width:110,align:'right'});
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(9).text(docRef,R-110,36,{width:110,align:'right'});
+      y=106; doc.rect(L,y,CW,60).strokeColor('#dde1e7').lineWidth(0.5).stroke(); doc.rect(L,y,CW,16).fill('#f5f7fa');
+      doc.fillColor('#555').font('Helvetica-Bold').fontSize(7.5).text('PARTIES TO THIS AGREEMENT',L+8,y+5,{characterSpacing:1});
+      doc.fillColor('#1a1a1a').font('Helvetica-Bold').fontSize(10).text(`Employer: ${agencyName}`,L+8,y+22);
+      doc.fillColor('#1a1a1a').font('Helvetica').fontSize(10).text(`Employee: ${p.full_name}  ·  Role: Personal Support Worker`,L+8,y+36);
+      doc.fillColor('#888').font('Helvetica').fontSize(8.5).text(`Agreement Date: ${generatedStr}  ·  Employment Start: ${startDate}`,L+8,y+50);
+      const section = (title, body, sy) => {
+        doc.moveTo(L,sy).lineTo(R,sy).strokeColor('#dde1e7').lineWidth(0.4).stroke();
+        doc.rect(L,sy+1,CW,15).fill('#f5f7fa');
+        doc.fillColor('#444').font('Helvetica-Bold').fontSize(8).text(title,L+8,sy+5,{characterSpacing:0.8});
+        doc.fillColor('#2c2c2c').font('Helvetica').fontSize(9.5).text(body,L+8,sy+20,{width:CW-16,lineGap:3});
+        return sy+20+doc.heightOfString(body,{width:CW-16})+14;
+      };
+      y=176;
+      y=section('1. POSITION AND DUTIES',`${p.full_name} is employed as a Personal Support Worker (PSW). Duties include assisting clients with activities of daily living, personal hygiene, meal preparation, medication reminders, mobility assistance, and documentation as directed by the coordinator.`,y);
+      y=section('2. COMPENSATION',`The hourly rate of pay is $${hourlyRate.toFixed(2)} CAD per hour. Pay is issued per the agency pay schedule. All statutory deductions (CPP, EI, income tax) will be applied as required by the Canada Revenue Agency.`,y);
+      y=section('3. HOURS OF WORK',`Hours are variable and based on client scheduling needs. There is no guarantee of a minimum number of hours per week. Overtime pay applies to hours worked beyond 44 hours in a work week in accordance with the ${province} Employment Standards Act.`,y);
+      y=section('4. VACATION AND STATUTORY HOLIDAYS',`Employees are entitled to a minimum of 2 weeks vacation per year (4% vacation pay) as required by the ${province} ESA, increasing to 3 weeks after 5 years of service. Statutory holiday pay will be provided in accordance with the ESA.`,y);
+      y=section('5. CONFIDENTIALITY',`The employee agrees to maintain strict confidentiality of all client personal health information in accordance with PHIPA. Client information must not be shared with third parties or posted on social media. This obligation continues after employment ends.`,y);
+      y=section('6. CONDUCT AND PROFESSIONALISM',`The employee is expected to maintain professional conduct at all times, arrive on time for scheduled visits, follow care plans, complete documentation accurately, and report any incidents to the coordinator immediately.`,y);
+      y=section('7. TERMINATION',`Either party may terminate this agreement with 2 weeks written notice (or pay in lieu) as required by the ${province} ESA. The employer reserves the right to terminate immediately for cause including client abuse, breach of confidentiality, theft, or falsification of records.`,y);
+      if(y>doc.page.height-120){doc.addPage();y=40;} y+=8;
+      doc.rect(L,y,CW,80).strokeColor('#dde1e7').lineWidth(0.5).stroke();
+      doc.fillColor('#444').font('Helvetica-Bold').fontSize(8).text('SIGNATURES',L+10,y+8);
+      doc.fillColor('#555').font('Helvetica').fontSize(9).text('Both parties acknowledge they have read and understood this agreement. The employee confirms they have received a copy.',L+10,y+20,{width:CW-20});
+      const sigY=y+52;
+      doc.moveTo(L+10,sigY).lineTo(L+210,sigY).strokeColor('#aaa').lineWidth(0.5).stroke();
+      doc.moveTo(L+250,sigY).lineTo(R-10,sigY).strokeColor('#aaa').lineWidth(0.5).stroke();
+      doc.fillColor('#888').font('Helvetica').fontSize(8).text(`${ownerName}  ·  ${agencyName}`,L+10,sigY+4).text(`${p.full_name}  ·  PSW`,L+250,sigY+4);
+      const footY=doc.page.height-32;
+      doc.moveTo(L,footY-8).lineTo(R,footY-8).strokeColor('#dde1e7').lineWidth(0.3).stroke();
+      doc.fillColor('#aaa').font('Helvetica').fontSize(7.5).text(`${docRef}  ·  Generated by Proximity Systems  ·  ${generatedStr}`,L,footY,{width:CW,align:'center'});
+// END server.js lines 14887 to 14924
+  }
+  R('POST', '/hq/generate-employment-agreement', function (q) {   // b43de980 15034
+    var b = q.body || {}, _auth = OP, operator_id = b.operator_id, psw_name = b.psw_name;
+    if (!operator_id || !psw_name) return err(400, { error: 'operator_id and psw_name required' });
+    if (_auth !== operator_id) return err(403, { error: 'Token does not match operator' });
+    var found = one(operator_id, psw_name);
+    if (found.length !== 1) return err(404, { error: 'PSW not found' });   // .single(): none, or more than one, is an error
+    var p = found[0], op = opConfig();
+    var agencyName = op.agency_name || 'Proximity Care Services Inc.';
+    var ownerName = op.owner_name || 'Demo Office';   // CLAUDE: the server falls back to one real owner's name; the invented agency has its own (db.agency)
+    var province = op.province || 'Ontario';
+    var hourlyRate = parseFloat(p.psw_rate) || 19;
+    var startDate = p.start_date || new Date().toISOString().slice(0, 10);
+    var now = new Date(), generatedStr = stamp(now);
+    var docRef = 'EA-' + now.getUTCFullYear() + '-' + String(p.id).slice(-6).toUpperCase();   // the server's clock is UTC
+    return PX.loadPdfKit().then(function (PDFDocument) {
+      var doc = new PDFDocument({ margin: 0, size: 'A4' }); var bytes = PX.pdfBytes(doc);
+      drawEmploymentAgreement(doc, p, agencyName, ownerName, province, hourlyRate, startDate, generatedStr, docRef);
+      doc.end(); return bytes;
+    }).then(function (pdf) {
+      var folder = psw_name.replace(/\s+/g, '_').toLowerCase();
+      var filePath = folder + '/employment_agreement_' + Date.now() + '.pdf';
+      PX.putFile('psw-documents', filePath, pdf, 'application/pdf');   // upsert
+      var pdfUrl = filePath;   // PSW1b: the path, not a public address
+      db.psws.forEach(function (x) { if (x.full_name === psw_name && (x.operator_id || OP) === operator_id) x.employment_agreement_url = pdfUrl; });
+      var mail = { sent: false, reason: p.email ? 'suppressed' : 'no_recipient' };
+      return { success: true, doc_ref: docRef, pdf_url: pdfUrl, emailed: mail.sent === true, email_result: mail.sent ? 'sent' : mail.reason };
+    }, function (e) { return err(500, { error: e && e.message || String(e) }); });
+  });
+
+  function drawWarningNotice(doc, p, agencyName, issuerName, province, now, generatedStr, docRef, noticeLabel, headerColor, accentColor, infraction_date, infraction_type, description, corrective_action, consequences) {
+// BEGIN server.js 0505b4f4 lines 15125 to 15203
+      const W = doc.page.width, L = 56, R = W - 56, CW = R - L;
+      let y = 0;
+
+      // Header
+      doc.rect(0, 0, W, 90).fill(headerColor);
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(13)
+        .text(agencyName.toUpperCase(), L, 22, { width: CW - 110 });
+      doc.fillColor(accentColor).font('Helvetica').fontSize(8.5)
+        .text(`Employer Record  ·  ${province}  ·  proximitycares.ca`, L, 40);
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(11)
+        .text(noticeLabel, L, 60);
+      doc.fillColor('#a8bfc4').font('Helvetica').fontSize(8)
+        .text('REF:', R - 110, 24, { width: 110, align: 'right' });
+      doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(9)
+        .text(docRef, R - 110, 36, { width: 110, align: 'right' });
+      doc.fillColor(accentColor).font('Helvetica').fontSize(8)
+        .text('CONFIDENTIAL', R - 110, 50, { width: 110, align: 'right' });
+
+      // Employee box
+      y = 106;
+      doc.rect(L, y, CW, 60).strokeColor('#dde1e7').lineWidth(0.5).stroke();
+      doc.rect(L, y, CW, 16).fill('#f5f7fa');
+      doc.fillColor('#555').font('Helvetica-Bold').fontSize(7.5)
+        .text('EMPLOYEE DETAILS', L + 8, y + 5, { characterSpacing: 1 });
+      doc.fillColor('#1a1a1a').font('Helvetica-Bold').fontSize(10)
+        .text(p.full_name, L + 8, y + 22);
+      doc.fillColor('#555').font('Helvetica').fontSize(9)
+        .text(`Personal Support Worker  ·  ${agencyName}`, L + 8, y + 36);
+      doc.fillColor('#888').font('Helvetica').fontSize(8.5)
+        .text(`Notice Date: ${generatedStr}  ·  Issued by: ${issuerName}`, L + 8, y + 50);
+
+      const section = (title, body, sy, highlight = false) => {
+        doc.moveTo(L, sy).lineTo(R, sy).strokeColor('#dde1e7').lineWidth(0.4).stroke();
+        if (highlight) {
+          doc.rect(L, sy + 1, CW, 15).fill('rgba(224,85,85,.08)');
+          doc.fillColor('#c0392b').font('Helvetica-Bold').fontSize(8)
+            .text(title, L + 8, sy + 5, { characterSpacing: 0.8 });
+        } else {
+          doc.rect(L, sy + 1, CW, 15).fill('#f5f7fa');
+          doc.fillColor('#444').font('Helvetica-Bold').fontSize(8)
+            .text(title, L + 8, sy + 5, { characterSpacing: 0.8 });
+        }
+        doc.fillColor('#2c2c2c').font('Helvetica').fontSize(9.5)
+          .text(body, L + 8, sy + 20, { width: CW - 16, lineGap: 3 });
+        return sy + 20 + doc.heightOfString(body, { width: CW - 16 }) + 14;
+      };
+
+      y = 176;
+
+      // Infraction details
+      y = section('INFRACTION DATE', infraction_date, y);
+      if (infraction_type) y = section('TYPE OF INFRACTION', infraction_type, y);
+      y = section('DESCRIPTION OF INCIDENT', description, y, true);
+      y = section('CORRECTIVE ACTION REQUIRED', corrective_action, y);
+      if (consequences) y = section('CONSEQUENCES OF FURTHER INCIDENTS', consequences, y, true);
+
+      // ESA rights notice
+      y = section('EMPLOYEE RIGHTS', `This notice is issued in accordance with the ${province} Employment Standards Act. The employee has the right to respond to this notice in writing within 5 business days. A copy of this record will be placed in the employee file. This notice does not constitute termination of employment.`, y);
+
+      // Acknowledgement
+      if (y > doc.page.height - 140) { doc.addPage(); y = 40; }
+      y += 8;
+      doc.rect(L, y, CW, 90).strokeColor('#dde1e7').lineWidth(0.5).stroke();
+      doc.fillColor('#444').font('Helvetica-Bold').fontSize(8)
+        .text('ACKNOWLEDGEMENT', L + 10, y + 8);
+      doc.fillColor('#555').font('Helvetica').fontSize(9)
+        .text('The employee acknowledges receipt of this notice. Signature does not necessarily indicate agreement with the contents, it confirms that the employee has received and read this document.', L + 10, y + 20, { width: CW - 20 });
+
+      const sigY = y + 58;
+      doc.moveTo(L + 10, sigY).lineTo(L + 210, sigY).strokeColor('#aaa').lineWidth(0.5).stroke();
+      doc.moveTo(L + 250, sigY).lineTo(R - 10, sigY).strokeColor('#aaa').lineWidth(0.5).stroke();
+      doc.fillColor('#888').font('Helvetica').fontSize(8)
+        .text(`${issuerName}  ·  ${agencyName}  ·  ${now.toLocaleDateString('en-CA', { timeZone: 'America/Toronto' })}`, L + 10, sigY + 4)
+        .text(`${p.full_name}  ·  Date: ___________`, L + 250, sigY + 4);
+
+      const footY = doc.page.height - 32;
+      doc.moveTo(L, footY - 8).lineTo(R, footY - 8).strokeColor('#dde1e7').lineWidth(0.3).stroke();
+      doc.fillColor('#aaa').font('Helvetica').fontSize(7.5)
+        .text(`${docRef}  ·  ${noticeLabel}  ·  CONFIDENTIAL  ·  Generated by Proximity Systems  ·  ${generatedStr}`, L, footY, { width: CW, align: 'center' });
+// END server.js lines 15125 to 15203
+  }
+  R('POST', '/hq/generate-warning-notice', function (q) {   // b43de980 15225
+    var b = q.body || {}, _auth = OP;
+    var operator_id = b.operator_id, psw_name = b.psw_name, notice_type = b.notice_type === undefined ? 'written_warning' : b.notice_type;
+    var infraction_date = b.infraction_date, infraction_type = b.infraction_type, description = b.description, corrective_action = b.corrective_action,
+      consequences = b.consequences, issued_by = b.issued_by;
+    if (!operator_id || !psw_name) return err(400, { error: 'operator_id and psw_name required' });
+    if (!infraction_date || !description || !corrective_action) return err(400, { error: 'infraction_date, description, and corrective_action required' });
+    if (_auth !== operator_id) return err(403, { error: 'Token does not match operator' });
+    var validTypes = ['verbal_warning', 'written_warning', 'final_warning', 'performance_improvement'];
+    if (validTypes.indexOf(notice_type) < 0) return err(400, { error: 'notice_type must be one of: ' + validTypes.join(', ') });
+    var found = one(operator_id, psw_name);
+    if (found.length !== 1) return err(404, { error: 'PSW not found' });
+    var p = found[0], op = opConfig();
+    var agencyName = op.agency_name || 'Proximity Care Services Inc.';
+    var issuerName = issued_by || op.owner_name || 'Demo Office';   // CLAUDE: the server's last fallback is one real owner's name; the invented agency has its own
+    var province = op.province || 'Ontario';
+    var now = new Date(), generatedStr = stamp(now);
+    var docRef = 'WN-' + now.getUTCFullYear() + '-' + String(p.id).slice(-6).toUpperCase();
+    var noticeLabels = { verbal_warning: 'VERBAL WARNING RECORD', written_warning: 'WRITTEN WARNING', final_warning: 'FINAL WRITTEN WARNING', performance_improvement: 'PERFORMANCE IMPROVEMENT NOTICE' };
+    var noticeLabel = noticeLabels[notice_type] || 'WARNING NOTICE';
+    var headerColor = { verbal_warning: '#2a3a4a', written_warning: '#07090c', final_warning: '#3a0a0a', performance_improvement: '#1a2a1a' }[notice_type] || '#07090c';
+    var accentColor = { verbal_warning: '#6dbdd4', written_warning: '#c9a96e', final_warning: '#e05555', performance_improvement: '#6dbdd4' }[notice_type] || '#c9a96e';
+    return PX.loadPdfKit().then(function (PDFDocument) {
+      var doc = new PDFDocument({ margin: 0, size: 'A4' }); var bytes = PX.pdfBytes(doc);
+      drawWarningNotice(doc, p, agencyName, issuerName, province, now, generatedStr, docRef, noticeLabel, headerColor, accentColor, infraction_date, infraction_type, description, corrective_action, consequences);
+      doc.end(); return bytes;
+    }).then(function (pdf) {
+      var folder = psw_name.replace(/\s+/g, '_').toLowerCase();
+      var fileName = 'warning_' + notice_type + '_' + Date.now() + '.pdf';
+      PX.putFile('psw-documents', folder + '/' + fileName, pdf, 'application/pdf');   // upsert false; the name carries the time, so it is new
+      // The server's next line: await supabase.from('psw_documents').insert({...}).catch(...). On @supabase/supabase-js 2.103.2 a
+      // builder has no catch, so it throws into the route's catch (P118). Nothing after it runs on live: no row, no note, no audit, no email.
+      return err(500, { error: 'supabase.from(...).insert(...).catch is not a function' });
+    }, function (e) { return err(500, { error: e && e.message || String(e) }); });
   });
 }());
 /* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
