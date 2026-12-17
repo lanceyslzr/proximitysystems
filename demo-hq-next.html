@@ -24670,7 +24670,29 @@ if ('serviceWorker' in navigator) {
   var TWO = ['Hoyer Lift', 'Transfer Assist', 'Bariatric Care', 'Fall Risk', 'Wound Care', 'Behavioural, Cognitive', 'Shower Assist', 'Other'];
   var withCur = function (list, cur) { return cur && !list.some(function (o) { return o[0] === cur; }) ? list.concat([[cur, cur]]) : list; };
 
+  // The open part's typed values, picks and focus, carried across a redraw (a return to the browser tab reloads HQ's
+  // lists and redrew the page under an open form, losing what was typed; found 2026-12-16 in PSW2b-2).
+  // Focus inside the page, by id or label, put back after a redraw rebuilds the control (HQ's reload after a save
+  // redrew the page and left focus on nothing; found 2026-12-16 in PSW2b-2).
+  function focusKey() { var a = document.activeElement, pg = $('nx-c-pagev'); if (!a || !pg || !pg.contains(a)) return null; return a.id ? '#' + a.id : a.getAttribute('aria-label') ? '[aria-label="' + a.getAttribute('aria-label').replace(/"/g, '') + '"]' : null; }
+  function refocus(k) { if (!k) return; var pg = $('nx-c-pagev'), f = pg && pg.querySelector(k); if (f && document.activeElement !== f) f.focus({ preventScroll: true }); }
+  function keepForm() {
+    var sec = state.edit && $('nx-c-s-' + state.edit); if (!sec) return null;
+    var k = { v: {}, picks: [], focus: null, sel: null };
+    [].forEach.call(sec.querySelectorAll('input, select, textarea'), function (i) { if (i.id) k.v[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
+    [].forEach.call(sec.querySelectorAll('[role="radiogroup"]'), function (g, n) { var r = g.querySelector('[aria-checked="true"]'); k.picks[n] = r ? r.getAttribute('data-s') : null; });
+    var a = document.activeElement; if (a && sec.contains(a)) { k.focus = a.id || (a.getAttribute('data-s') ? '[data-s="' + a.getAttribute('data-s') + '"]' : null); try { k.sel = [a.selectionStart, a.selectionEnd]; } catch (e) {} }
+    return k;
+  }
+  function putForm(k) {
+    var sec = k && state.edit && $('nx-c-s-' + state.edit); if (!sec) return;
+    Object.keys(k.v).forEach(function (id) { var i = $(id); if (!i || !sec.contains(i)) return; if (i.type === 'checkbox') i.checked = k.v[id]; else i.value = k.v[id]; });
+    [].forEach.call(sec.querySelectorAll('[role="radiogroup"]'), function (g, n) { var pk = k.picks[n]; if (pk == null) return; [].forEach.call(g.querySelectorAll('[role="radio"]'), function (x) { x.setAttribute('aria-checked', String(x.getAttribute('data-s') === pk)); }); });
+    var f = k.focus && (k.focus.charAt(0) === '[' ? sec.querySelector(k.focus) : $(k.focus));
+    if (f) { f.focus({ preventScroll: true }); if (k.sel && k.sel[0] != null) try { f.setSelectionRange(k.sel[0], k.sel[1]); } catch (e) {} }
+  }
   function renderPage() {
+    var kept = keepForm(), fk = focusKey();
     state.keep = {}; ['lc_status', 'lc_reason', 'fc_name', 'fc_email', 'fc_phone', 'fc_rel'].forEach(function (k) { var i = $('nx-c-f-' + k); if (i) state.keep[k] = i.value; });
     var c = clients().filter(function (x) { return x.id === state.open; })[0];
     if (!c) { state.open = null; render(); return; }
@@ -24853,6 +24875,7 @@ if ('serviceWorker' in navigator) {
         s.appendChild(r); });
       if (vs.length > 5) s.appendChild(el('p', 'nx-muted', (vs.length - 5) + ' more in the last 90 days, in Visits.'));
     }));
+    putForm(kept); if (!kept || !kept.focus) refocus(fk);
   }
 
   function render() {
@@ -25387,7 +25410,15 @@ if ('serviceWorker' in navigator) {
    HQ's Edit tab holds; pay as resolveRates reads it, psw_rate then hourly_rate, server.js 90ea4692 882), Notes (HQ's
    file notes for her, the call HQ's loadFileNotes makes, 18086), HR. Each Edit and button opens HQ's own sheet on the
    tab that does it (the panes ppt-docs, ppt-status, ppt-edit, ppt-notes, ppt-hr of openPSWDetail 12092); the More menu
-   adds Approve, the employment agreement, an HR notice and the full record. Saving in place is PSW2b-2. */
+   adds Approve, the employment agreement, an HR notice and the full record.
+   Section PSW2b-2: Details and Availability save in place. Details sends PATCH /hq/psw/:name with only the fields that
+   changed (the route writes a field only when the body carries it, server.js 90ea4692 22899; an emptied box is stored
+   null), so it never writes the $19 pay or the Active status HQ's Edit tab sends with every save (P113, P114); pay must
+   be above $0 (the route stores an unreadable pay as null). Availability sends HQ's own POST /hq/psw/availability body
+   with the status picked here, starting on her own status, never one left from another caregiver (P116); it is offered
+   only while her status is one of the five availability states, because the route writes the pick into psws.status and
+   would make an invited, inactive or on leave caregiver active without Approve (P117). While a part is open for
+   editing, a redraw keeps what was typed, the pick and the focus (a return to the browser tab reloads HQ's lists). */
 (function () {
   var TZ = 'America/Toronto', MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var $ = function (id) { return document.getElementById(id); };
@@ -25398,7 +25429,7 @@ if ('serviceWorker' in navigator) {
   var initials = function (n) { return String(n || '').split(/\s+/).map(function (w) { return w[0] || ''; }).join('').toUpperCase().slice(0, 2); };
   var hrs = function (v) { return parseFloat(v.manual_hours_override != null ? v.manual_hours_override : (v.hours_worked != null ? v.hours_worked : 0)) || 0; };
   var oneDec = function (h) { return (Math.round(h * 10) / 10).toLocaleString('en-CA', { maximumFractionDigits: 1 }); };
-  var state = { pp: null, seq: 0, open: null, notes: {} };
+  var state = { pp: null, seq: 0, open: null, notes: {}, edit: null, msg: {}, busy: false };
   function btn(cls, text, fn, label) { var x = el('button', 'nx-btn ' + cls, text); x.type = 'button'; if (label) x.setAttribute('aria-label', label); x.addEventListener('click', fn); return x; }
   function group(title, count) { var g = el('section', 'nx-b-grp'), h = el('h2', null, title); if (count != null) { h.appendChild(document.createTextNode(' ')); h.appendChild(el('span', 'nx-b-n', String(count))); } g.appendChild(h); return g; }
 
@@ -25496,9 +25527,9 @@ if ('serviceWorker' in navigator) {
   }
   // ── PSW2b-1, the caregiver's own page ──
   function recOf(id) { return (D.psws || []).filter(function (p) { return p.id === id || p.full_name === id; })[0] || null; }
-  function openPage(id) { var r0 = recOf(id); if (r0) state.notes[r0.id] = undefined; state.open = id; render(); window.scrollTo(0, 0); var h = $('nx-p-name'); if (h) h.focus(); loadNotes(id); }
+  function openPage(id) { var r0 = recOf(id); if (r0) state.notes[r0.id] = undefined; state.open = id; state.edit = null; state.msg = {}; render(); window.scrollTo(0, 0); var h = $('nx-p-name'); if (h) h.focus(); loadNotes(id); }
   function backToList() {   // as the client page's Back (nx-clients.js 378): focus returns to her row's Open
-    var rec = recOf(state.open); state.open = null; render(); window.scrollTo(0, 0);
+    var rec = recOf(state.open); state.open = null; state.edit = null; state.msg = {}; render(); window.scrollTo(0, 0);
     var b = rec && [].slice.call(document.querySelectorAll('#nx-p-groups button')).filter(function (x) { return x.getAttribute('aria-label') === 'Open ' + rec.full_name; })[0]; if (b) b.focus();
   }
   function sheetTab(rec, pane) {   // HQ's own sheet, on the tab that does this
@@ -25520,8 +25551,82 @@ if ('serviceWorker' in navigator) {
   function part(key, title, editPane, rec, fill, editLabel) {
     var sec = el('section', 'nx-c-sec'); sec.id = 'nx-p-s-' + key; sec.setAttribute('aria-labelledby', 'nx-p-h-' + key);
     var hd = el('div', 'nx-c-hd'), h = el('h2', null, title); h.id = 'nx-p-h-' + key; hd.appendChild(h);
-    if (editPane) hd.appendChild(btn('nx-btn-t', editLabel || 'Edit', function () { sheetTab(rec, editPane); }, (editLabel || 'Edit') + ' ' + title.toLowerCase()));
-    sec.appendChild(hd); fill(sec); return sec;
+    var editing = state.edit === key;
+    if (editPane === 'here') { if (!editing) hd.appendChild(btn('nx-btn-t', 'Edit', function () { startEdit(key); }, 'Edit ' + title.toLowerCase())); }
+    else if (editPane) hd.appendChild(btn('nx-btn-t', editLabel || 'Edit', function () { sheetTab(rec, editPane); }, (editLabel || 'Edit') + ' ' + title.toLowerCase()));
+    if (editing) sec.classList.add('nx-c-ed');
+    sec.appendChild(hd); fill(sec, editing);
+    var m = state.msg[key]; if (m) { var mp = el('p', 'nx-c-msg' + (m.err ? ' nx-c-err' : ''), m.t); mp.setAttribute('role', m.err ? 'alert' : 'status'); sec.appendChild(mp); }
+    return sec;
+  }
+  // ── PSW2b-2, editing in place (the client page's way, nx-clients.js 112 to 154) ──
+  var v0 = function (x) { return x == null ? '' : String(x); };
+  var d10 = function (x) { return x ? String(x).slice(0, 10) : ''; };
+  function startEdit(key) { state.edit = key; state.msg = {}; renderPage();
+    var f = document.querySelector('#nx-p-s-' + key + ' [role="radio"][aria-checked="true"], #nx-p-s-' + key + ' input, #nx-p-s-' + key + ' textarea'); if (f) f.focus(); }
+  function focusEdit(k) { var e = k && document.querySelector('#nx-p-s-' + k + ' .nx-c-hd button'); if (e) e.focus(); }
+  function field(s, label, key, val, kind) {
+    var w = el('div', 'nx-c-fld'), id = 'nx-p-f-' + key, l = el('label', null, label); l.setAttribute('for', id); w.appendChild(l);
+    var i = el('input', 'nx-c-inp'); i.type = kind || 'text'; i.value = v0(val); if (kind === 'number') { i.step = '0.01'; i.min = '0'; i.inputMode = 'decimal'; }
+    i.id = id; w.appendChild(i); s.appendChild(w); return i;
+  }
+  function grid(s) { var g = el('div', 'nx-c-grid'); s.appendChild(g); return g; }
+  function bar(s, save, label) {
+    var b = el('div', 'nx-c-bar'), sv = btn('nx-btn-p', label || 'Save', save); sv.disabled = state.busy; b.appendChild(sv);
+    b.appendChild(btn('nx-btn-t', 'Cancel', function () { var k = state.edit; state.edit = null; state.msg = {}; renderPage(); focusEdit(k); })); s.appendChild(b);
+  }
+  function stay(key, text) { state.msg = {}; state.msg[key] = { t: text, err: true }; renderPage(); var f = document.querySelector('#nx-p-s-' + key + ' input'); if (f) f.focus(); }
+  function send(key, url, method, body, ok) {
+    state.busy = true; state.msg = {}; state.msg[key] = { t: 'Saving\u2026' }; renderPage();
+    return hqFetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) throw new Error(j.error || 'The save did not go through (' + r.status + ').'); return j; }); })
+      .then(function () { state.busy = false; state.edit = null; state.msg = {}; state.msg[key] = { t: ok }; renderPage(); focusEdit(key); return loadAll(false); })
+      .catch(function (e) { state.busy = false; state.msg = {}; state.msg[key] = { t: e.message || 'The save did not go through.', err: true }; renderPage(); });
+  }
+  // The open part's typed values, pick and focus, carried across a redraw.
+  // Focus inside the page, by id or label, put back after a redraw rebuilds the control (HQ's reload after a save
+  // redrew the page and left focus on nothing; found 2026-12-16 in PSW2b-2).
+  function focusKey() { var a = document.activeElement, pg = $('nx-p-pagev'); if (!a || !pg || !pg.contains(a)) return null; return a.id ? '#' + a.id : a.getAttribute('aria-label') ? '[aria-label="' + a.getAttribute('aria-label').replace(/"/g, '') + '"]' : null; }
+  function refocus(k) { if (!k) return; var pg = $('nx-p-pagev'), f = pg && pg.querySelector(k); if (f && document.activeElement !== f) f.focus({ preventScroll: true }); }
+  function keepForm() {
+    var sec = state.edit && $('nx-p-s-' + state.edit); if (!sec) return null;
+    var k = { v: {}, pick: null, focus: null, sel: null };
+    [].forEach.call(sec.querySelectorAll('input, textarea'), function (i) { k.v[i.id] = i.value; });
+    var r = sec.querySelector('[role="radio"][aria-checked="true"]'); if (r) k.pick = r.getAttribute('data-s');
+    var a = document.activeElement; if (a && sec.contains(a)) { k.focus = a.id || (a.getAttribute('data-s') ? '[data-s="' + a.getAttribute('data-s') + '"]' : null); try { k.sel = [a.selectionStart, a.selectionEnd]; } catch (e) {} }
+    return k;
+  }
+  function putForm(k) {
+    var sec = k && state.edit && $('nx-p-s-' + state.edit); if (!sec) return;
+    Object.keys(k.v).forEach(function (id) { var i = $(id); if (i && sec.contains(i)) i.value = k.v[id]; });
+    if (k.pick) [].forEach.call(sec.querySelectorAll('[role="radio"]'), function (x) { x.setAttribute('aria-checked', String(x.getAttribute('data-s') === k.pick)); x.tabIndex = x.getAttribute('data-s') === k.pick ? 0 : -1; });
+    var f = k.focus && (k.focus.charAt(0) === '[' ? sec.querySelector(k.focus) : $(k.focus));
+    if (f) { f.focus({ preventScroll: true }); if (k.sel && k.sel[0] != null) try { f.setSelectionRange(k.sel[0], k.sel[1]); } catch (e) {} }
+  }
+  var AV = [['active', 'Available'], ['not_available', 'Not available'], ['sick', 'Sick'], ['away', 'Away'], ['vacation', 'Vacation']];
+  var AVK = AV.map(function (a) { return a[0]; });
+  function availOk(rec) { return AVK.indexOf(rec.status || 'active') >= 0; }
+  var DET = [['phone', 'Phone', 'tel'], ['email', 'Email', 'email'], ['address', 'Address', 'text'], ['emergency_contact', 'Emergency contact', 'text'],
+    ['start_date', 'Started', 'date'], ['psw_rate', 'Pay, dollars an hour', 'number'], ['probation_end', 'Probation until', 'date']];
+  function detOrig(rec, k) { return k === 'start_date' || k === 'probation_end' ? d10(rec[k]) : v0(rec[k]); }
+  function saveDetails(rec) {
+    var u = {};
+    DET.forEach(function (d) { var i = $('nx-p-f-' + d[0]); if (!i) return; var nv = i.value.trim(), ov = detOrig(rec, d[0]);
+      if (d[0] === 'psw_rate') { if (nv === '' ? rec.psw_rate != null && rec.psw_rate !== '' : +nv !== +rec.psw_rate) u.psw_rate = nv; }
+      else if (nv !== ov) u[d[0]] = nv; });
+    if ('psw_rate' in u && !(isFinite(+u.psw_rate) && +u.psw_rate > 0 && u.psw_rate !== '')) return stay('details', 'Pay needs an amount above $0.');
+    if ('psw_rate' in u) u.psw_rate = +u.psw_rate;
+    if (u.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.email)) return stay('details', 'That email is not complete.');
+    if (!Object.keys(u).length) { state.edit = null; state.msg = { details: { t: 'Nothing changed.' } }; renderPage(); focusEdit('details'); return; }
+    u.operator_id = currentOp;
+    send('details', API + '/hq/psw/' + encodeURIComponent(rec.full_name), 'PATCH', u, 'Saved.');
+  }
+  function saveAvail(rec, seg) {
+    var pick = seg.querySelector('[aria-checked="true"]').getAttribute('data-s'), from = $('nx-p-f-av_from').value, until = $('nx-p-f-av_until').value;
+    if (from && until && until < from) return stay('avail', 'Until is before From.');
+    // The status picked here, for this caregiver only (HQ's own carries the last pick over, P116).
+    send('avail', API + '/hq/psw/availability', 'POST', { operator_id: currentOp, psw_id: rec.id, psw_name: rec.full_name, status: pick, from_date: from, until_date: until,
+      note: $('nx-p-f-av_note').value.trim() }, 'Availability saved: ' + AV[AVK.indexOf(pick)][1] + '.');
   }
   var PAGE = [['work', 'Work'], ['papers', 'Papers'], ['avail', 'Availability'], ['details', 'Details'], ['notes', 'Notes'], ['hr', 'HR']];
   var PAPERS = [['psw_cert', 'PSW certificate', 'psw_cert_expiry'], ['police_check', 'Police check', 'police_check_expiry'], ['cpr_cert', 'CPR', 'cpr_cert_expiry'], ['first_aid', 'First Aid', 'first_aid_expiry'],
@@ -25540,7 +25645,7 @@ if ('serviceWorker' in navigator) {
     PAGE.forEach(function (x) { var a = el('a', null, x[1]); a.href = '#nx-p-s-' + x[0];
       a.addEventListener('click', function (ev) { ev.preventDefault(); var s2 = $('nx-p-s-' + x[0]); if (s2) { s2.scrollIntoView({ block: 'start' }); var h2 = s2.querySelector('h2'); h2.setAttribute('tabindex', '-1'); h2.focus({ preventScroll: true }); } });
       idx.appendChild(a); });
-    var body = $('nx-p-body'); body.textContent = '';
+    var kept = keepForm(), fk = focusKey(), body = $('nx-p-body'); body.textContent = '';
     // Work
     body.appendChild(part('work', 'Work', null, rec, function (s2) {
       if (ppOk) {
@@ -25573,7 +25678,23 @@ if ('serviceWorker' in navigator) {
       s2.appendChild(list);
     }));
     // Availability
-    body.appendChild(part('avail', 'Availability', 'ppt-status', rec, function (s2) {
+    body.appendChild(part('avail', 'Availability', availOk(rec) ? 'here' : null, rec, function (s2, ed) {
+      if (ed) {
+        var cur = rec.status || 'active', seg = el('div', 'nx-seg nx-c-wrap'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', 'Availability');
+        AV.forEach(function (a) { var b = el('button', null, a[1]); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(a[0] === cur)); b.setAttribute('data-s', a[0]); b.tabIndex = a[0] === cur ? 0 : -1;
+          b.addEventListener('click', function () { [].forEach.call(seg.children, function (x) { x.setAttribute('aria-checked', String(x === b)); x.tabIndex = x === b ? 0 : -1; }); });
+          b.addEventListener('keydown', function (ev) { var d = ev.key === 'ArrowRight' || ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' ? -1 : 0; if (!d) return; ev.preventDefault();
+            var all = [].slice.call(seg.children), n = all[(all.indexOf(b) + d + all.length) % all.length]; n.click(); n.focus(); });
+          seg.appendChild(b); });
+        s2.appendChild(seg);
+        var g = grid(s2); field(g, 'From', 'av_from', '', 'date'); field(g, 'Until', 'av_until', '', 'date'); field(s2, 'Note', 'av_note', '');
+        s2.appendChild(el('p', 'nx-muted', 'Not available, Sick, Away and Vacation also stop her signing in to her portal until she is set Available again (P111).'));
+        bar(s2, function () { saveAvail(rec, seg); }, 'Save availability');
+        return;
+      }
+      if (!availOk(rec)) s2.appendChild(el('p', 'nx-muted', rec.status === 'invited' || rec.status === 'pending_review'
+        ? 'Set once she is approved. Saving availability now would make her active without Approve (P117).'
+        : 'She is ' + (STATUS[rec.status] || rec.status).toLowerCase() + '. Saving availability would make her active again (P117), so it is not offered here.'));
       var a = rec.availability && typeof rec.availability === 'object' ? rec.availability : null;
       if (a && a.status) {
         var line = (a.label || AVAIL[a.status] || a.status) + (a.from_date ? ' from ' + dayYear(a.from_date) : '') + (a.until_date ? ' until ' + dayYear(a.until_date) : '') + '.';
@@ -25582,7 +25703,13 @@ if ('serviceWorker' in navigator) {
       else s2.appendChild(el('p', 'nx-muted', 'Not set. Available, sick, away or on vacation, with dates.'));
     }));
     // Details
-    body.appendChild(part('details', 'Details', 'ppt-edit', rec, function (s2) {
+    body.appendChild(part('details', 'Details', 'here', rec, function (s2, ed) {
+      if (ed) {
+        var g = grid(s2); DET.forEach(function (d) { field(g, d[1], d[0], d[0] === 'psw_rate' ? v0(rec.psw_rate) : detOrig(rec, d[0]), d[2]); });
+        s2.appendChild(el('p', 'nx-muted', 'Only what you change is sent. The PSW code is not changed here.'));
+        bar(s2, function () { saveDetails(rec); }, 'Save details');
+        return;
+      }
       var pay = rec.psw_rate != null && rec.psw_rate !== '' ? parseFloat(rec.psw_rate) : rec.hourly_rate != null && rec.hourly_rate !== '' ? parseFloat(rec.hourly_rate) : null;
       s2.appendChild(dl([['Phone', rec.phone], ['Email', rec.email], ['Address', rec.address], ['Emergency contact', rec.emergency_contact],
         ['Started', rec.start_date ? dayYear(rec.start_date) : ''], ['Pay', pay != null && !isNaN(pay) ? money2(pay) + ' an hour' : ''],
@@ -25603,6 +25730,7 @@ if ('serviceWorker' in navigator) {
     body.appendChild(part('hr', 'HR', 'ppt-hr', rec, function (s2) {
       s2.appendChild(el('p', 'nx-muted', 'Written warnings and performance notices are issued from HQ\u2019s HR form.'));
     }, 'Issue a notice'));
+    putForm(kept); if (!kept || !kept.focus) refocus(fk);
   }
   function menu(b0, box, items) {   // as the client page's menu
     var made = items.map(function (x) { var b = el('button', null, x[0]); b.type = 'button'; b.setAttribute('role', 'menuitem');
@@ -25626,8 +25754,8 @@ if ('serviceWorker' in navigator) {
     $('nx-p-shift').addEventListener('click', function () { var r = recOf(state.open); if (r) addShift(r.full_name); });
     $('nx-p-msg').addEventListener('click', function () { var r = recOf(state.open); if (r) openPSWMsg(r.full_name); });
     menu($('nx-p-morebtn'), $('nx-p-more'), [
-      ['Set status', function (r) { sheetTab(r, 'ppt-status'); }],
-      ['Edit details', function (r) { sheetTab(r, 'ppt-edit'); }],
+      ['Set availability', function () { startEdit('avail'); }, availOk],
+      ['Edit details', function () { startEdit('details'); }],
       ['Employment agreement', function (r) { sheetTab(r, 'ppt-docs'); }],
       ['Issue an HR notice', function (r) { sheetTab(r, 'ppt-hr'); }],
       ['Approve', function (r) { approvePSW(r.full_name); }, function (r) { return r.status === 'invited' || r.status === 'pending_review'; }],   // as the card, 6349
