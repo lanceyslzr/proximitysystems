@@ -833,8 +833,9 @@
     var b = q.body, note = b.note && String(b.note).trim(); if (!note) return err(400, { error: 'note required' });
     var now = new Date().toISOString(), row = { id: uuid(), operator_id: OP, client_slug: q.params.slug, note: note, created_by: b.created_by || 'lance', created_at: now, note_type: 'hq_internal' };
     db.familyNotes.push(row);
-    if (b.notify_psw) { var c = bySlug(q.params.slug); if (c && c.assigned_psw) PX.notify('psw_notes', 'INSERT', db.notes[db.notes.push({ id: uuid(), operator_id: OP, psw_name: c.assigned_psw, sender: 'HQ', message: 'New care note for ' + (c.first_name || q.params.slug) + ': ' + note,
-      direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null, created_at: now }) - 1]); }
+    // notify_psw (live 14423): psw_notes gets operator_id, psw_name, sender 'HQ', the message and created_at; read and direction take the
+    // table's defaults (section M2; it stored read false and columns live does not have).
+    if (b.notify_psw) { var c = bySlug(q.params.slug); if (c && c.assigned_psw) PX.pswNoteRow({ operator_id: OP, psw_name: c.assigned_psw, sender: 'HQ', message: 'New care note for ' + (c.first_name || q.params.slug) + ': ' + note, created_at: now }); }
     return { success: true, note: copy(row) };
   });
   R('GET', '/hq/file-notes', function (q) {

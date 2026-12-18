@@ -833,8 +833,9 @@
     var b = q.body, note = b.note && String(b.note).trim(); if (!note) return err(400, { error: 'note required' });
     var now = new Date().toISOString(), row = { id: uuid(), operator_id: OP, client_slug: q.params.slug, note: note, created_by: b.created_by || 'lance', created_at: now, note_type: 'hq_internal' };
     db.familyNotes.push(row);
-    if (b.notify_psw) { var c = bySlug(q.params.slug); if (c && c.assigned_psw) PX.notify('psw_notes', 'INSERT', db.notes[db.notes.push({ id: uuid(), operator_id: OP, psw_name: c.assigned_psw, sender: 'HQ', message: 'New care note for ' + (c.first_name || q.params.slug) + ': ' + note,
-      direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null, created_at: now }) - 1]); }
+    // notify_psw (live 14423): psw_notes gets operator_id, psw_name, sender 'HQ', the message and created_at; read and direction take the
+    // table's defaults (section M2; it stored read false and columns live does not have).
+    if (b.notify_psw) { var c = bySlug(q.params.slug); if (c && c.assigned_psw) PX.pswNoteRow({ operator_id: OP, psw_name: c.assigned_psw, sender: 'HQ', message: 'New care note for ' + (c.first_name || q.params.slug) + ': ' + note, created_at: now }); }
     return { success: true, note: copy(row) };
   });
   R('GET', '/hq/file-notes', function (q) {
@@ -5970,6 +5971,34 @@ html:has(#sect-psws.active),body:has(#sect-psws.active){background:#faf8f4!impor
 .nx-psws #nx-p-listv,.nx-psws #nx-p-pagev{display:flex;flex-direction:column;gap:24px}.nx-p-note{display:flex;flex-direction:column;gap:4px;padding:8px 0}
 @media (max-width:599px){.nx-psws{padding:16px 16px 16px}.nx-psws h1{font-size:22px;line-height:28px}}
 @media (max-width:599px){.nx-billing{padding:16px 16px 16px}.nx-billing h1{font-size:22px;line-height:28px}.nx-b-amt{flex:1 1 100%;align-items:flex-start;text-align:left;min-width:0}}
+/* M2 Messages, list A "Waiting on you" */
+#sect-messages.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
+#sect-messages > :not(#nx-msgs){display:none!important}
+html:has(#sect-messages.active),body:has(#sect-messages.active){background:#faf8f4!important}
+.nx-msgs{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px;color:#1e2420}
+.nx-msgs h1{margin:0;font-size:28px;line-height:36px;font-weight:600;color:#1e2420}
+.nx-msgs h2{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#1e2420}
+.nx-msgs p{margin:0}.nx-msgs [hidden]{display:none!important}.nx-msgs .nx-c-w span.nx-p-warntext{color:#8a4b0f}
+.nx-m-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.nx-msgs:not(.nx-m-reading) .nx-m-split{grid-template-columns:minmax(0,880px)}
+.nx-m-list{display:flex;flex-direction:column;gap:24px;min-width:0}
+.nx-msgs .nx-c-w span.nx-m-q{color:#1e2420;font-size:16px;line-height:24px;overflow-wrap:anywhere}
+.nx-m-on{border-color:#3d7a8a}
+.nx-m-thr{position:sticky;top:24px;display:flex;flex-direction:column;background:#ffffff;border:1px solid rgba(30,36,32,.12);border-radius:16px;min-width:0;max-height:calc(100vh - 48px)}
+.nx-m-th{display:flex;align-items:center;gap:8px;padding:16px 24px;border-bottom:1px solid rgba(30,36,32,.1)}
+.nx-m-th h2{flex:1 1 auto;min-width:0;font-size:18px;line-height:28px;outline-offset:4px}
+.nx-m-tb{display:flex;flex-direction:column;gap:16px;padding:24px;overflow-y:auto;min-height:96px}
+.nx-m-bub{align-self:flex-start;max-width:80%;display:flex;flex-direction:column;gap:4px;padding:12px 16px;border-radius:16px;border:1px solid rgba(30,36,32,.12);background:#faf8f4;font-size:16px;line-height:24px;overflow-wrap:anywhere;white-space:pre-wrap}
+.nx-m-bub.nx-m-me{align-self:flex-end;background:#e9f1f3;border-color:#e9f1f3}
+.nx-m-t{font-size:13px;line-height:18px;color:#2c5d6b;white-space:normal}
+.nx-m-tc{display:flex;flex-direction:column;gap:8px;padding:16px 24px 24px;border-top:1px solid rgba(30,36,32,.1)}
+.nx-m-lbl{font-size:14px;line-height:20px;font-weight:600}
+.nx-m-tc textarea{box-sizing:border-box;width:100%;min-height:88px;padding:10px 12px;border-radius:12px;border:1px solid rgba(30,36,32,.24);font:inherit;font-size:16px;line-height:24px;resize:vertical;background:#ffffff;color:#1e2420}
+.nx-m-send{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+.nx-m-out{flex:1 1 200px;min-width:0;font-size:14px;line-height:20px;color:#2c5d6b}
+.nx-m-cap{font-size:14px;line-height:20px}
+@media (max-width:899px){.nx-m-split{grid-template-columns:minmax(0,1fr)}.nx-m-reading .nx-m-list{display:none}.nx-m-thr{position:static;max-height:none}}
+@media (max-width:599px){.nx-msgs{padding:16px}.nx-msgs h1{font-size:22px;line-height:28px}.nx-m-th{padding:8px 16px}.nx-m-tb{padding:16px}.nx-m-tc{padding:16px}.nx-m-bub{max-width:90%}}
 </style>
 </head>
 <body>
@@ -6772,6 +6801,21 @@ html:has(#sect-psws.active),body:has(#sect-psws.active){background:#faf8f4!impor
 
 <!-- MESSAGES -->
 <div class="section" id="sect-messages">
+<div class="nx nx-msgs" id="nx-msgs">
+<div class="nx-s-bar">
+<div class="nx-s-head"><h1>Messages</h1><p class="nx-muted" id="nx-m-sum" aria-live="polite"></p></div>
+<button type="button" class="nx-btn nx-btn-s" id="nx-m-all" aria-expanded="false" aria-controls="nx-m-thr">Message all caregivers</button>
+</div>
+<div class="nx-m-split">
+<div class="nx-m-list" id="nx-m-list" aria-live="polite"></div>
+<section class="nx-m-thr" id="nx-m-thr" aria-labelledby="nx-m-tname" hidden>
+<div class="nx-m-th"><h2 id="nx-m-tname" tabindex="-1"></h2><button type="button" class="nx-btn nx-btn-t" id="nx-m-back" aria-label="Close this conversation">Close</button></div>
+<div class="nx-m-tb" id="nx-m-tb"></div>
+<div class="nx-m-tc" id="nx-m-tc"><label class="nx-m-lbl" for="nx-m-in" id="nx-m-inl"></label><textarea id="nx-m-in" rows="3"></textarea><div class="nx-m-send"><p class="nx-m-out" id="nx-m-out" role="status"></p><button type="button" class="nx-btn nx-btn-p" id="nx-m-go">Send</button></div></div>
+</section>
+</div>
+</div>
+
   <div class="section-header"><span class="section-title">Messages</span></div>
 
   <!-- PSW Threads row -->
@@ -26302,6 +26346,274 @@ if ('serviceWorker' in navigator) {
     if ($('psws-list')) new MutationObserver(soon).observe($('psws-list'), { childList: true });   // HQ redrew its list: D changed
     var sh = $('psw-detail-sheet');   // HQ's add note (hq.html 15066) refreshes only its own sheet: when that sheet closes, her page reads her notes again
     if (sh) new MutationObserver(function () { if (!sh.classList.contains('open') && state.open && sect.classList.contains('active')) loadNotes(state.open); }).observe(sh, { attributes: true, attributeFilter: ['class'] });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+}());
+</script>
+<script id="nx-msgs">
+/* NX Messages, list A "Waiting on you" (the owner's pick, 2026-12-17). Section M2. It takes HQ's Messages section; HQ's own
+   rows still draw underneath, hidden. Data, each from the call or the rule HQ itself uses, as server.js main f365d32
+   (b43de980) answers it (extract2-routes.txt, 2026-12-17):
+    Caregivers: HQ's caregiver list (getMergedPSWList, the rule of its thread row, renderPSWThreadRow: live or with an
+      email), each thread read with GET /psw/notes/:name, HQ's own read (openThread). Waiting on you: her last message is
+      hers. Sent: the office wrote last. No caregiver row says read or not read: the office's notes are stored read (P123).
+      A family's message is also copied into its caregiver's thread (sender family): it shows as the family's.
+      Opening a thread marks her unread messages read with PATCH /hq/messages/:id/read, what HQ's bell inbox does when it
+      opens (openPSWInbox), and refreshes the bell (fetchPSWInboxCount).
+    Families: the family_message activity rows /hq/overview sends (D.messages: the agency's last 10, server.js 10145),
+      the list HQ draws from (renderMessages). One row per client: the family's own rows say "Family of First Last", the
+      office's say "First Last" (POST /family/message 8367, POST /hq/family-reply 23752), both matched to D.clients the
+      way HQ matches (first and last name) (P124). Waiting on you: the family's row is the newest; Sent: the office's is.
+      The thread is GET /family/portal/:slug with the session, HQ's own read (openFamilyThread); the office's messages say
+      read or not read from read_at.
+    Private notes from families: GET /hq/family-notes, HQ's own call (loadFamilyNotes), without the office's own internal
+      notes (note_type hq_internal, POST /hq/client/:slug/note 14423), which HQ shows here as the families' (P125).
+    Sending: a caregiver, POST /psw/note with HQ's own body (sendThreadMsg); a family, POST /hq/family-reply with HQ's own
+      body (sendFamilyReply). Message all caregivers sends HQ's broadcast body (sendBroadcast) to each caregiver named on
+      screen: those whose status is not invited, waiting for approval or inactive (HQ's own sends to every caregiver of
+      any status while it says "all active PSWs": P128).
+   Text goes in through textContent only (P122). The words are Claude's drafts. */
+(function () {
+  var TZ = 'America/Toronto', NOPE = { invited: 1, pending_review: 1, inactive: 1 };
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  var initials = function (n) { return String(n || '').split(/\s+/).map(function (w) { return w[0] || ''; }).join('').toUpperCase().slice(0, 2); };
+  var FMT = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  function when(iso) {   // Dec 8, 10:40 a.m.
+    var p = {}; FMT.formatToParts(new Date(iso)).forEach(function (x) { p[x.type] = x.value; });
+    var ap = /p/i.test(p.dayPeriod || '') ? 'p.m.' : 'a.m.';
+    return p.month + ' ' + p.day + ', ' + p.hour + ':' + p.minute + ' ' + ap;
+  }
+  function dot(t) { return /\.$/.test(t) ? t : t + '.'; }   // when() already ends in a.m. or p.m.
+  function listOf(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  function btn(cls, text, fn, label) { var x = el('button', 'nx-btn ' + cls, text); x.type = 'button'; if (label) x.setAttribute('aria-label', label); x.addEventListener('click', fn); return x; }
+  function group(title, count) { var g = el('section', 'nx-b-grp'), h = el('h2', null, title); if (count != null) { h.appendChild(document.createTextNode(' ')); h.appendChild(el('span', 'nx-b-n', String(count))); } g.appendChild(h); return g; }
+  function row(key, name, lines, buttons, isNew) {
+    var r = el('div', 'nx-b-row'), h = el('div', 'nx-b-head'), w = el('div', 'nx-b-who'), t = el('span', 'nx-c-w'), b = el('b', null, name);
+    r.setAttribute('data-thread', key);
+    w.appendChild(el('span', 'nx-s-av nx-b-av', initials(name.replace(/\u2019s family$/, '')))).setAttribute('aria-hidden', 'true');
+    if (isNew) { b.appendChild(document.createTextNode(' ')); b.appendChild(el('span', 'nx-pill nx-p-next', 'New')); }
+    t.appendChild(b); lines.forEach(function (l) { if (l) t.appendChild(el('span', l.cls || null, l.text != null ? l.text : l)); });
+    w.appendChild(t); h.appendChild(w); buttons.forEach(function (x) { h.appendChild(x); }); r.appendChild(h); return r;
+  }
+
+  var state = { cg: {}, notes: null, open: null, seq: 0, drafts: {}, busy: false, out: '', fam: {}, wide: true, lastKey: null };
+
+  function caregivers() { return getMergedPSWList().filter(function (p) { return p.source === 'live' || p.email; }); }
+  function clientOf(contact) {   // renderMessages' rule: "Family of " dropped, then first and last name
+    var parts = String(contact || '').replace('Family of ', '').split(' ');
+    return ((typeof D !== 'undefined' && D && D.clients) || []).filter(function (c) { return c.first_name === parts[0] && (c.last_name || '') === (parts[1] || ''); })[0] || null;
+  }
+  function families() {   // one entry per client, from HQ's own D.messages
+    var by = {};
+    ((typeof D !== 'undefined' && D && D.messages) || []).forEach(function (m) {
+      var c = clientOf(m.contact_name), key = c ? 'f:' + (c.portal_slug || c.id) : 'u:' + String(m.contact_name || '').replace('Family of ', '');
+      var fromFamily = m.event_source === '/family/message' || /^Family of /.test(m.contact_name || '');
+      var x = by[key] || (by[key] = { key: key, c: c, name: c ? (c.first_name + ' ' + (c.last_name || '')).trim() : String(m.contact_name || 'A family').replace('Family of ', ''), last: null, fromFamily: false });
+      if (!x.last || m.created_at > x.last.created_at) { x.last = m; x.fromFamily = fromFamily; }
+    });
+    return Object.keys(by).map(function (k) { return by[k]; });
+  }
+  function lastOf(name) { var t = state.cg[name]; return t && t.ok && t.list.length ? t.list[t.list.length - 1] : null; }
+  function isMine(n) { return n.sender_type === 'office'; }
+  var WHO = { office: 'You', family: 'Family', system: 'System' };   // resolveSenderType's four kinds; a family message is copied into its caregiver's thread (POST /family/message 8367)
+
+  // ── the list ──
+  function render() {
+    var box = $('nx-m-list'); if (!box) return;
+    var people = caregivers(), fams = families(), wait = [], sent = [], none = [], failed = [];
+    people.forEach(function (p) {
+      var t = state.cg[p.name];
+      if (!t || t.loading) return; if (!t.ok) { failed.push(p.name); return; }
+      var last = lastOf(p.name);
+      if (!last) { none.push({ p: p }); return; }
+      var unread = t.list.filter(function (n) { return n.direction === 'psw_to_hq' && n.read === false; }).length;
+      (last.sender_type === 'caregiver' ? wait : sent).push({ kind: 'cg', key: 'c:' + p.name, name: p.name, last: last, unread: unread, at: last.created_at });
+    });
+    fams.forEach(function (f) { (f.fromFamily ? wait : sent).push({ kind: 'fam', key: f.key, f: f, name: f.name + '\u2019s family', last: f.last, at: f.last.created_at }); });
+    var newest = function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; }; wait.sort(newest); sent.sort(newest);
+    var notes = (state.notes && state.notes.ok ? state.notes.list : []);
+    $('nx-m-sum').textContent = (wait.length === 0 ? 'Nothing is waiting on you.' : wait.length === 1 ? '1 conversation is waiting on you.' : wait.length + ' conversations are waiting on you.')
+      + (notes.length ? ' ' + notes.length + (notes.length === 1 ? ' private note from a family.' : ' private notes from families.') : '');
+    var kept = document.activeElement && box.contains(document.activeElement) ? document.activeElement.getAttribute('data-focus') : null;
+    box.textContent = '';
+    var g1 = group('Waiting on you', wait.length);
+    if (!wait.length) g1.appendChild(el('p', 'nx-b-empty', 'No one is waiting on a reply.'));
+    wait.forEach(function (x) { g1.appendChild(convRow(x, true)); });
+    box.appendChild(g1);
+    var g2 = group('Sent', sent.length);
+    if (!sent.length) g2.appendChild(el('p', 'nx-b-empty', 'Nothing sent yet.'));
+    sent.forEach(function (x) { g2.appendChild(convRow(x, false)); });
+    box.appendChild(g2);
+    if (none.length || failed.length) {
+      var g3 = group('Everyone else');
+      none.forEach(function (x) { var n = x.p.name;
+        g3.appendChild(row('c:' + n, n, ['Caregiver. No messages yet.'], [mk(btn('nx-btn-s', 'Message', function () { openThread({ kind: 'cg', key: 'c:' + n, name: n }); }, 'Message ' + n), 'c:' + n)])); });
+      failed.forEach(function (n) {
+        g3.appendChild(row('c:' + n, n, [{ text: 'Caregiver. The messages did not load.', cls: 'nx-p-warntext' }], [mk(btn('nx-btn-t', 'Try again', function () { loadOne(n); }, 'Try loading ' + n + '\u2019s messages again'), 'r:' + n)])); });
+      box.appendChild(g3);
+    }
+    if ((typeof D !== 'undefined' && D && D.messages || []).length >= 10) box.appendChild(el('p', 'nx-muted nx-m-cap', 'Families: only the ten newest family messages reach this page, so an older conversation may not be listed. Open it from the client\u2019s page.'));
+    var g4 = group('Private notes from families', state.notes && state.notes.ok ? notes.length : null);
+    if (!state.notes) g4.appendChild(el('p', 'nx-b-empty', 'Loading.'));
+    else if (!state.notes.ok) { var f = el('p', 'nx-b-fail', 'The private notes did not load. '); f.appendChild(btn('nx-btn-t', 'Try again', loadNotes)); g4.appendChild(f); }
+    else if (!notes.length) g4.appendChild(el('p', 'nx-b-empty', 'None yet. A family can leave a note that only the office sees.'));
+    else notes.forEach(function (n) {
+      var r = row('n:' + n.id, n.client_name || 'A client', [n.from_name ? 'From ' + n.from_name + ', ' + dot(when(n.created_at)) : dot(when(n.created_at)), { text: n.note || '', cls: 'nx-m-q' }], []);
+      g4.appendChild(r);
+    });
+    box.appendChild(g4);
+    if (kept) { var k = box.querySelector('[data-focus="' + kept.replace(/"/g, '') + '"]'); if (k) k.focus(); }
+    markOpen();
+  }
+  function mk(b, key) { b.setAttribute('data-focus', key); return b; }
+  function convRow(x, waiting) {
+    var lines = [], q = x.last.payload ? x.last.payload.message : x.last.message;
+    if (x.kind === 'cg') {
+      lines.push({ text: (WHO[x.last.sender_type] ? WHO[x.last.sender_type] + ': ' : '') + (x.last.message || ''), cls: 'nx-m-q' });
+      lines.push('Caregiver. ' + (waiting ? when(x.last.created_at) : dot(when(x.last.created_at))) + (waiting ? (x.unread ? ', not opened yet.' : ', not answered.') : ''));
+    } else {
+      lines.push({ text: (x.f.fromFamily ? '' : 'You: ') + (q || ''), cls: 'nx-m-q' });
+      lines.push('Family. ' + (waiting ? when(x.last.created_at) + ', not answered.' : dot(when(x.last.created_at))) + (x.f.c && x.f.c.portal_slug ? '' : ' This family has no portal link yet, so the conversation cannot be opened.'));
+    }
+    var can = x.kind === 'cg' || (x.f.c && x.f.c.portal_slug);
+    var b = can ? [mk(btn(waiting ? 'nx-btn-p' : 'nx-btn-t', waiting ? 'Reply' : 'Open', function () { openThread(x); }, (waiting ? 'Reply to ' : 'Open the conversation with ') + x.name), x.key)] : [];
+    return row(x.key, x.name, lines, b, waiting && x.kind === 'cg' && x.unread > 0);
+  }
+  function markOpen() { [].slice.call(document.querySelectorAll('#nx-m-list .nx-b-row')).forEach(function (r) { r.classList.toggle('nx-m-on', !!state.open && r.getAttribute('data-thread') === state.open.key); }); }
+
+  // ── the conversation ──
+  function openThread(x) {
+    var prev = state.open; if (prev) saveDraft();
+    state.open = x; state.out = ''; state.lastKey = x.key;
+    $('nx-msgs').classList.add('nx-m-reading');
+    var s = $('nx-m-thr'); s.hidden = false; $('nx-m-all').setAttribute('aria-expanded', String(x.kind === 'all'));
+    drawThread(); markOpen();
+    var h = $('nx-m-tname'); if (h) h.focus();
+    if (x.kind === 'cg') readCg(x.name, true);
+    else if (x.kind === 'fam') readFam(x);
+  }
+  function closeThread() {
+    if (state.open) saveDraft();
+    var key = state.lastKey; state.open = null; $('nx-m-thr').hidden = true; $('nx-msgs').classList.remove('nx-m-reading'); $('nx-m-all').setAttribute('aria-expanded', 'false'); markOpen();
+    var b = key && document.querySelector('#nx-m-list [data-focus="' + key.replace(/"/g, '') + '"]'); (b || $('nx-m-all')).focus();
+  }
+  function saveDraft() { var t = $('nx-m-in'); if (t && state.open) state.drafts[state.open.key] = t.value; }
+  function bubble(text, who, mine, extra) {
+    var b = el('div', 'nx-m-bub' + (mine ? ' nx-m-me' : '')); b.appendChild(el('span', null, text)); b.appendChild(el('span', 'nx-m-t', who + (extra ? ' ' + extra : ''))); return b;
+  }
+  function drawThread() {
+    var x = state.open; if (!x) return;
+    var tb = $('nx-m-tb'), first = x.name.split(' ')[0];
+    $('nx-m-tname').textContent = x.kind === 'all' ? 'Message all caregivers' : x.name;
+    tb.textContent = '';
+    if (x.kind === 'cg') {
+      var t = state.cg[x.name];
+      if (!t || t.loading) tb.appendChild(el('p', 'nx-b-empty', 'Loading.'));
+      else if (!t.ok) { var f = el('p', 'nx-b-fail', 'The messages did not load. '); f.appendChild(btn('nx-btn-t', 'Try again', function () { readCg(x.name, true); })); tb.appendChild(f); }
+      else if (!t.list.length) tb.appendChild(el('p', 'nx-b-empty', 'No messages yet. What you send shows in the caregiver app, under Messages.'));
+      else t.list.forEach(function (n) { tb.appendChild(bubble(n.message || '', dot((WHO[n.sender_type] || first) + ', ' + when(n.created_at)), isMine(n))); });
+      $('nx-m-inl').textContent = 'Message to ' + x.name; $('nx-m-in').placeholder = ''; $('nx-m-tc').hidden = false;
+    } else if (x.kind === 'fam') {
+      var ft = state.fam[x.key];
+      if (!ft || ft.loading) tb.appendChild(el('p', 'nx-b-empty', 'Loading.'));
+      else if (!ft.ok) { var g = el('p', 'nx-b-fail', ft.status === 401 || ft.status === 403 ? 'Your HQ session has ended, so this conversation cannot be shown. Sign in again.' : 'This conversation did not load. '); if (!(ft.status === 401 || ft.status === 403)) g.appendChild(btn('nx-btn-t', 'Try again', function () { readFam(x); })); tb.appendChild(g); }
+      else if (!ft.list.length) tb.appendChild(el('p', 'nx-b-empty', 'No messages yet.'));
+      else ft.list.forEach(function (m) {
+        var mine = m.sender_type === 'office' || m.sender === 'hq', fam = m.sender === 'family';
+        var who = mine ? 'You' : fam ? 'Family' : (m.sender || 'Caregiver');
+        tb.appendChild(bubble(m.message || '', dot(who + ', ' + when(m.created_at)), mine, mine ? (m.read_at ? dot('Read ' + when(m.read_at)) : 'Not read yet.') : ''));
+      });
+      $('nx-m-inl').textContent = 'Reply to ' + x.name; $('nx-m-tc').hidden = false;
+    } else {   // all caregivers
+      var to = caregivers().filter(function (p) { return !NOPE[p.status]; }).map(function (p) { return p.name; }), left = caregivers().filter(function (p) { return NOPE[p.status]; }).map(function (p) { return p.name; });
+      tb.appendChild(el('p', null, to.length ? 'Goes to ' + listOf(to) + ', one message in each conversation.' : 'No caregiver can be messaged: everyone is invited, waiting for approval or inactive.'));
+      if (left.length) tb.appendChild(el('p', 'nx-muted', 'Not sent to ' + listOf(left) + ': invited, waiting for approval or inactive.'));
+      $('nx-m-inl').textContent = 'Message to all caregivers'; $('nx-m-tc').hidden = !to.length;
+    }
+    var inp = $('nx-m-in'); inp.value = state.drafts[x.key] || ''; $('nx-m-go').disabled = state.busy;
+    $('nx-m-out').textContent = state.out;
+    tb.scrollTop = tb.scrollHeight;
+  }
+
+  // ── reads ──
+  async function readCg(name, mark) {
+    var t = state.cg[name] = Object.assign(state.cg[name] || {}, { loading: true }); if (state.open && state.open.name === name) drawThread();
+    var r = await hqLoad(API + '/psw/notes/' + encodeURIComponent(name));
+    state.cg[name] = { ok: r.ok, status: r.status, list: r.ok ? (r.d.notes || []) : [] };
+    if (mark && r.ok) {
+      var un = state.cg[name].list.filter(function (n) { return n.direction === 'psw_to_hq' && n.read === false; });
+      if (un.length) {
+        await Promise.all(un.map(function (n) { return hqFetch(API + '/hq/messages/' + encodeURIComponent(n.id) + '/read', { method: 'PATCH' }).then(function (x) { if (x.ok) n.read = true; }).catch(function () {}); }));
+        if (typeof fetchPSWInboxCount === 'function') fetchPSWInboxCount();
+      }
+    }
+    render(); if (state.open && state.open.name === name) drawThread();
+  }
+  function loadOne(name) { readCg(name, false); }
+  async function readFam(x) {
+    state.fam[x.key] = { loading: true }; drawThread();
+    var r = await hqLoad(API + '/family/portal/' + encodeURIComponent(x.f.c.portal_slug));
+    state.fam[x.key] = { ok: r.ok, status: r.status, list: r.ok ? (r.d.messages || []) : [] };
+    if (state.open && state.open.key === x.key) drawThread();
+  }
+  async function loadNotes() {
+    var mine = ++state.seq;
+    var r = await hqLoad(API + '/hq/family-notes?operator_id=' + encodeURIComponent(currentOp) + '&limit=30');
+    if (mine !== state.seq) return;
+    state.notes = { ok: r.ok, list: r.ok ? (r.d.notes || []).filter(function (n) { return n.note_type !== 'hq_internal'; }) : [] };
+    render();
+  }
+  async function load() {
+    var people = caregivers();
+    state.cg = {}; state.notes = null; render();
+    await Promise.all(people.map(function (p) { return readCg(p.name, false); }).concat([loadNotes()]));
+  }
+  async function refresh() {   // HQ redrew (its 30 s poll): one inbox read finds caregivers with something newer
+    var r = await hqLoad(API + '/hq/messages/inbox?operator_id=' + encodeURIComponent(currentOp));
+    if (r.ok) (r.d.messages || []).forEach(function (m) { var last = lastOf(m.psw_name); if (m.direction === 'psw_to_hq' && (!last || m.created_at > last.created_at) && state.cg[m.psw_name]) readCg(m.psw_name, !!(state.open && state.open.name === m.psw_name)); });
+    var known = caregivers().filter(function (p) { return !state.cg[p.name]; }); known.forEach(function (p) { readCg(p.name, false); });
+    render();
+  }
+
+  // ── sending ──
+  async function send() {
+    var x = state.open, inp = $('nx-m-in'), msg = inp.value.trim(); if (!x || state.busy) return;
+    if (!msg) { state.out = 'Write a message first.'; $('nx-m-out').textContent = state.out; inp.focus(); return; }
+    state.busy = true; $('nx-m-go').disabled = true; state.out = 'Sending.'; $('nx-m-out').textContent = state.out;
+    var body = function (name) { return JSON.stringify({ psw_name: name, sender: 'lance', message: msg, operator_id: currentOp }); };   // sendThreadMsg's body
+    var post = function (url, b) { return hqFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: b }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return r.ok && d.success !== false; }); }).catch(function () { return false; }); };
+    try {
+      if (x.kind === 'cg') {
+        var ok = await post(API + '/psw/note', body(x.name));
+        state.out = ok ? 'Sent to ' + x.name + '. It shows in the caregiver app, under Messages.' : 'Not sent. Check the connection and try again; what you wrote is still here.';
+        if (ok) { state.drafts[x.key] = ''; inp.value = ''; await readCg(x.name, false); }
+      } else if (x.kind === 'fam') {
+        var ok2 = await post(API + '/hq/family-reply', JSON.stringify({ slug: x.f.c.portal_slug, message: msg, operator_id: currentOp }));   // sendFamilyReply's body
+        state.out = ok2 ? 'Sent to ' + x.name + '. It shows in their family portal.' : 'Not sent. Check the connection and try again; what you wrote is still here.';
+        if (ok2) { state.drafts[x.key] = ''; inp.value = ''; await readFam(x); if (typeof loadAll === 'function') loadAll(false); }
+      } else {
+        var to = caregivers().filter(function (p) { return !NOPE[p.status]; }), done = [], miss = [];
+        for (var i = 0; i < to.length; i++) { (await post(API + '/psw/note', body(to[i].name)) ? done : miss).push(to[i].name); }
+        state.out = miss.length === 0 ? 'Sent to ' + listOf(done) + '.' : done.length === 0 ? 'Not sent to anyone. Check the connection and try again; what you wrote is still here.'
+          : 'Sent to ' + listOf(done) + '. Not sent to ' + listOf(miss) + ': message them one by one.';
+        if (!miss.length) { state.drafts[x.key] = ''; inp.value = ''; }
+        await Promise.all(done.map(function (n) { return readCg(n, false); }));
+      }
+    } finally { state.busy = false; $('nx-m-go').disabled = false; $('nx-m-out').textContent = state.out; }
+  }
+
+  function start() {
+    var sect = $('sect-messages'); if (!sect || !$('nx-msgs')) return;
+    $('nx-m-all').addEventListener('click', function () { if (state.open && state.open.kind === 'all') closeThread(); else openThread({ kind: 'all', key: 'all', name: 'All caregivers' }); });
+    $('nx-m-back').addEventListener('click', closeThread);
+    $('nx-m-go').addEventListener('click', send);
+    $('nx-m-in').addEventListener('input', function () { saveDraft(); });
+    $('nx-m-thr').addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeThread(); });
+    var t = null, soon = function (full) { clearTimeout(t); t = setTimeout(function () { if (!sect.classList.contains('active')) return; if (full) load(); else refresh(); }, 150); };
+    new MutationObserver(function () { if (sect.classList.contains('active')) soon(true); }).observe(sect, { attributes: true, attributeFilter: ['class'] });
+    if ($('messages-list')) new MutationObserver(function () { soon(false); }).observe($('messages-list'), { childList: true });   // HQ redrew its family list: D changed
+    if (sect.classList.contains('active')) soon(true);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 }());
