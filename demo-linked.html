@@ -763,7 +763,7 @@
   R('GET', '/hq/cancellation-requests', function () { return { success: true, requests: [], pending_count: 0 }; });
   db.timeOff = db.timeOff || [];   // no leave is seeded; POST /hq/booking checks against this list as the server checks psw_time_off
   R('GET', '/hq/psw-time-off', function () { return { success: true, time_off: copy(db.timeOff) }; });
-  R('GET', '/hq/psw-forms', function () { return { success: true, forms: [], total: 0, unacknowledged: 0 }; });
+  // GET /hq/psw-forms is in forms.js (section F1), with the forms themselves.
   // GET /hq/ar is answered from the invoices in section 14 (Revenue R1b); it was an empty list here.
   // GET /hq/messages/inbox is in msgs.js (section M1): live also lists system_to_hq, takes psw_name and stops at 100.
   R('GET', '/hq/sentiment/:operator', function () {
@@ -3880,7 +3880,380 @@
     v.visit_notes = String(b.note_text).trim(); v.updated_at = new Date().toISOString(); PX.notify('visits', 'UPDATE', v);
     return { success: true };
   });
-}());/* FAMILY. The family portal of Isolde Varga, the invented agency's client. The page picks its client from ?c=<slug>
+}());/* FORMS (section F1). The caregivers' forms and the office's answers, as the server answers them.
+   POST /psw/form/submit as main f365d32 has it (server.js b43de980 24892 to 25297, the masked extract extract2-routes.txt
+   2026-12-17, block 5): the eleven form types, the PIN, the attachments to psw-forms-attachments at
+   <agency>/<name>/<type>_<time>_<file> (5 MB, seven types), the row (status submitted), the caregiver's receipt note
+   (sender System, read false), the family's notice for seven types when asked (matched by the client's last name alone,
+   P132), the psw_form_<type> log, the PDF drawn by the server's own lines (pasted below, b43de980 25144 to 25265; one line
+   replaced, the agency's street address and phone, which the server prints for every agency: P131) and stored on the row
+   as base64 with its reference (INC-2026-XXXX). Left out: the push, the server's log lines.
+   From server.js 0505b4f4 (de3dc2d; extract 3B checks each is unchanged on main): GET /hq/psw-forms (25157, select * so
+   every form's PDF travels in the list: P133), PATCH /hq/psw-form/:id (25195: acknowledged or resolved, acknowledged_at
+   and acknowledged_by written again on resolve, so the first acknowledgement's time is lost: P134; the caregiver's note,
+   sender HQ, read false), GET /hq/psw-form/:id/pdf (25121), GET /hq/form-attachment (24676) and GET /psw/form-attachment
+   (24636), POST /hq/generate-incident-investigation (15297) and POST /hq/generate-performance-review (15432): their checks
+   in the server's order and words, then the psw_documents insert with .catch throws on the pinned library and both answer
+   500 (P118, as the warning notice); their PDFs, stored where nobody can reach them, are not drawn here.
+   Two demo ways, said here: the PDF route answers with the stored file's address (a redirect) where the server sends the
+   bytes, and the seed's three forms carry a short stand in for pdf_data until their PDF is first opened, when it is drawn
+   with the date each was submitted (so the page does not load pdfkit, 2.4 MB, on every visit). */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  function copy(o) { return JSON.parse(JSON.stringify(o)); }
+  function hqOK(q) { var h = q.headers || {}; return PX.hqToken && h['x-hq-token'] === PX.hqToken ? OP : null; }
+  function pinOf(q) { var h = q.headers || {}; return h['x-psw-pin'] || (q.body && q.body.pin) || q.query.pin || null; }
+  function verifyPSW(name, pin, operator_id) { return !!(name && pin && PX.pswPin && pin === PX.pswPin && db.psws.some(function (p) { return p.full_name === name && (p.operator_id || OP) === operator_id; })); }
+  var Buffer = { from: function (s, enc) { var bin = atob(s), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; } };   // the drawing's Buffer.from(base64) for the signature
+  function b64(bytes) { var s = ''; for (var i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
+  db.forms = db.forms || [];
+  var LAZY = 'demo:drawn-when-first-opened';
+
+  var formLabels = {
+    incident: 'Incident Report', critical_incident: 'Critical Incident Report',
+    careplan: 'Care Plan Update Request', timeoff: 'Time Off Request',
+    vacation: 'Vacation Request', concern: 'Client Concern',
+    latearrival: 'Late Arrival / Early Departure Notice', equipment: 'Equipment / Supply Issue',
+    medication_discrepancy: 'Medication Discrepancy Report',
+    refusal_of_care: 'Refusal of Care Record', workplace_injury: 'Workplace Injury / Near Miss Report'
+  };
+  var formLabels2 = {
+    incident: 'Incident Report', critical_incident: 'Critical Incident Report',
+    careplan: 'Care Plan Update Request', timeoff: 'Time Off / Book-Off Request',
+    vacation: 'Vacation Request', concern: 'Client Concern Report',
+    latearrival: 'Late Arrival / Early Departure Notice', equipment: 'Equipment & Supply Issue Report',
+    medication_discrepancy: 'Medication Discrepancy Report',
+    refusal_of_care: 'Refusal of Care Record', workplace_injury: 'Workplace Injury & Near Miss Report'
+  };
+  var formCodes = { incident: 'INC', critical_incident: 'CRI', careplan: 'CPU', timeoff: 'TOF', vacation: 'VAC', concern: 'CCR', latearrival: 'LAD', equipment: 'EQP', medication_discrepancy: 'MED', refusal_of_care: 'ROC', workplace_injury: 'WPI' };
+  var fieldLabels = {
+    f_date: 'Date / Time', f_client: 'Client Name', f_location: 'Location',
+    f_type: 'Type', f_desc: 'Description', f_action: 'Immediate Action Taken',
+    f_911: '911 Called?', f_witness: 'Witness', f_change: 'Requested Change',
+    f_reason: 'Reason', f_urgency: 'Urgency', f_obs: 'Observations',
+    f_from: 'From Date / Address', f_to: 'To Date / Address', f_notes: 'Notes',
+    f_pay: 'Vacation Pay', f_ltype: 'Type', f_time: 'Expected Arrival Time',
+    f_cover: 'Cover Needed?', f_equip: 'Equipment / Supply', f_issue: 'Issue Type',
+    f_duration: 'Duration Observed', f_family: 'Family Aware?',
+    f_critical_type: 'Critical Incident Type', f_emergency_response: 'Emergency Response',
+    f_911_critical: '911 / Emergency Services Called?', f_other_agencies: 'Other Agencies Notified',
+    f_med_name: 'Medication Name', f_med_error: 'Error Type', f_med_dose: 'Dose / Amount',
+    f_med_action: 'Action Taken', f_pharmacy: 'Pharmacy Notified?',
+    f_refused_task: 'Task Refused', f_refused_reason: 'Reason Given by Client',
+    f_capacity: 'Client Appeared to Have Capacity?', f_family_notified: 'Family Notified?',
+    f_injury_type: 'Injury Type', f_injury_body: 'Body Part / Location',
+    f_wsib_required: 'WSIB Report Required?', f_near_miss: 'Was This a Near Miss?',
+    f_treatment: 'Treatment Received',
+    f_attachments: 'Attached Files',
+    f_signature: 'PSW Signature'
+  };
+
+  // The PDF, b43de980 25097 to 25269 around the pasted lines: the reference from the form's id, the date in Toronto.
+  function drawForm(doc, form, psw_name, operator_id, client_name, fields, pdfRef, formTitle, submittedStr) {
+// BEGIN server.js b43de980 lines 25144 to 25265
+        const W = doc.page.width;   // 595
+        const L = 48, R = W - 48;
+        let y = 0;
+
+        // ── HEADER BAND ──
+        doc.rect(0, 0, W, 88).fill('#07090c');
+        doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(13)
+          .text('PROXIMITY CARE SERVICES INC.', L, 20, { width: R - L - 120 });
+        doc.fillColor('#6dbdd4').font('Helvetica').fontSize(8.5)
+          .text('Mississauga, ON  ·  proximitycares.ca', L, 38);   // CLAUDE: the server prints the owner agency's street address and phone here, for every agency (P131); the demo shows neither
+        doc.fillColor('#c9a96e').font('Helvetica-Bold').fontSize(10.5)
+          .text(formTitle.toUpperCase(), L, 58);
+        // Ref number top right
+        doc.fillColor('#a8bfc4').font('Helvetica').fontSize(8)
+          .text('REF:', R - 100, 22, { width: 100, align: 'right' });
+        doc.fillColor('#f0ede8').font('Helvetica-Bold').fontSize(10)
+          .text(pdfRef, R - 100, 34, { width: 100, align: 'right' });
+
+        // ── SUBMITTED BY BOX ──
+        y = 104;
+        doc.rect(L, y, R - L, 52).strokeColor('#dde1e7').lineWidth(0.5).stroke();
+        doc.rect(L, y, R - L, 18).fill('#f5f7fa');
+        doc.fillColor('#555').font('Helvetica-Bold').fontSize(7.5)
+          .text('SUBMITTED BY', L + 8, y + 6, { characterSpacing: 1 });
+        doc.fillColor('#1a1a1a').font('Helvetica-Bold').fontSize(10)
+          .text(psw_name, L + 8, y + 24);
+        doc.fillColor('#555').font('Helvetica').fontSize(9)
+          .text(`Personal Support Worker  ·  ${operator_id}`, L + 8, y + 38);
+        doc.fillColor('#888').font('Helvetica').fontSize(8.5)
+          .text(`Submitted: ${submittedStr}`, R - 8, y + 24, { width: 180, align: 'right' });
+        if (client_name) {
+          doc.fillColor('#888').font('Helvetica').fontSize(8.5)
+            .text(`Client: ${client_name}`, R - 8, y + 38, { width: 180, align: 'right' });
+        }
+
+        // ── FORM FIELDS ──
+        y = 176;
+        doc.moveTo(L, y).lineTo(R, y).strokeColor('#dde1e7').lineWidth(0.5).stroke();
+        y += 8;
+        doc.rect(L, y, R - L, 16).fill('#f5f7fa');
+        doc.fillColor('#444').font('Helvetica-Bold').fontSize(8)
+          .text('FORM DETAILS', L + 8, y + 5, { characterSpacing: 1 });
+        y += 24;
+
+        const formFields = Object.entries(fields || {});
+        for (const [key, val] of formFields) {
+          if (key === 'f_signature') continue; // signature handled separately below
+          // Attachments, print count + filenames, not raw base64
+          if (key === 'f_attachments') {
+            const attachList = Array.isArray(val) ? val : [];
+            if (!attachList.length) continue;
+            doc.fillColor('#888').font('Helvetica').fontSize(8)
+              .text('ATTACHED FILES', L + 8, y, { characterSpacing: 0.8 });
+            y += 12;
+            doc.fillColor('#1a1a1a').font('Helvetica').fontSize(10)
+              .text(`${attachList.length} file(s) attached, view in HQ Forms inbox`, L + 8, y, { width: R - L - 16 });
+            y += 16;
+            doc.moveTo(L + 8, y - 4).lineTo(R - 8, y - 4).strokeColor('#eee').lineWidth(0.3).stroke();
+            if (y > doc.page.height - 180) { doc.addPage(); y = 40; }
+            continue;
+          }
+          const label = fieldLabels[key] || key;
+          const value = String(val || '').trim();
+          if (!value) continue;
+
+          // Label
+          doc.fillColor('#888').font('Helvetica').fontSize(8)
+            .text(label.toUpperCase(), L + 8, y, { characterSpacing: 0.8 });
+          y += 12;
+
+          // Value, may be multiline
+          const textHeight = doc.heightOfString(value, { width: R - L - 16, font: 'Helvetica', size: 10 });
+          doc.fillColor('#1a1a1a').font('Helvetica').fontSize(10)
+            .text(value, L + 8, y, { width: R - L - 16 });
+          y += textHeight + 12;
+
+          // Light separator
+          doc.moveTo(L + 8, y - 4).lineTo(R - 8, y - 4).strokeColor('#eee').lineWidth(0.3).stroke();
+
+          // Page break if needed
+          if (y > doc.page.height - 180) {
+            doc.addPage();
+            y = 40;
+          }
+        }
+
+        // ── DECLARATION ──
+        y += 8;
+        doc.rect(L, y, R - L, 44).strokeColor('#dde1e7').lineWidth(0.5).stroke();
+        doc.fillColor('#444').font('Helvetica-Bold').fontSize(8.5)
+          .text('DECLARATION', L + 10, y + 8);
+        doc.fillColor('#555').font('Helvetica').fontSize(9)
+          .text('I declare that the information provided in this form is accurate and complete to the best of my knowledge. This form was submitted electronically via Proximity Systems.', L + 10, y + 20, { width: R - L - 20 });
+        y += 56;
+
+        // ── SIGNATURE ──
+        const sigBase64 = fields && fields.f_signature;
+        if (sigBase64 && sigBase64.startsWith('data:image')) {
+          doc.fillColor('#888').font('Helvetica').fontSize(8)
+            .text('PSW SIGNATURE', L + 8, y, { characterSpacing: 1 });
+          y += 12;
+          try {
+            const sigBuf = Buffer.from(sigBase64.replace(/^data:image\/png;base64,/, ''), 'base64');
+            doc.image(sigBuf, L + 8, y, { width: 200, height: 60 });
+          } catch (_) {
+            doc.fillColor('#888').font('Helvetica').fontSize(9).text('[Signature embedded]', L + 8, y + 20);
+          }
+          y += 72;
+        }
+
+        // Printed name + timestamp
+        doc.moveTo(L + 8, y).lineTo(L + 220, y).strokeColor('#aaa').lineWidth(0.5).stroke();
+        y += 4;
+        doc.fillColor('#555').font('Helvetica').fontSize(8.5)
+          .text(`${psw_name}  ·  ${submittedStr}`, L + 8, y);
+
+        // ── FOOTER ──
+        const footY = doc.page.height - 36;
+        doc.moveTo(L, footY - 8).lineTo(R, footY - 8).strokeColor('#dde1e7').lineWidth(0.3).stroke();
+        doc.fillColor('#aaa').font('Helvetica').fontSize(7.5)
+          .text(`Record ID: ${form.id}  ·  Generated by Proximity Systems  ·  proximitysystems.ca`, L, footY, { width: R - L, align: 'center' });
+
+// END server.js lines 25144 to 25265
+  }
+  function makePdf(form) {
+    var nowDate = new Date(form.submitted_at), yr = nowDate.getFullYear(), seq = form.id.slice(-4).toUpperCase();
+    var pdfRef = (formCodes[form.form_type] || 'FRM') + '-' + yr + '-' + seq;
+    var formTitle = formLabels2[form.form_type] || form.form_type;
+    var submittedStr = nowDate.toLocaleString('en-CA', { timeZone: 'America/Toronto', dateStyle: 'long', timeStyle: 'short' });
+    return PX.loadPdfKit().then(function (PDFDocument) {
+      var doc = new PDFDocument({ margin: 0, size: 'A4' }), bytes = PX.pdfBytes(doc);
+      drawForm(doc, form, form.psw_name, form.operator_id, form.client_name, form._fieldsAsSent || form.fields, pdfRef, formTitle, submittedStr);
+      doc.end(); return bytes;
+    }).then(function (pdf) { form.pdf_data = b64(pdf); form.pdf_ref = pdfRef; delete form._fieldsAsSent; return form; });
+  }
+  function note(o) { return PX.pswNoteRow(o); }
+  function logIt(o) { db.logs.push(Object.assign({ id: PX.uuid(), contact_email: null }, o)); }
+
+  // The submit, shared by the route and the seed. now is the submit time; draw false leaves the PDF for its first opening.
+  function submit(b, now, draw) {
+    var psw_name = b.psw_name, operator_id = b.operator_id || 'proximity-care', form_type = b.form_type, client_name = b.client_name || null,
+      fields = b.fields || {}, notify_family = !!b.notify_family;
+    var sanitizedFields = Object.assign({}, fields), warnings = [];
+    if (Array.isArray(fields.f_attachments) && fields.f_attachments.length > 0) {
+      var up = [];
+      fields.f_attachments.forEach(function (attach) {
+        if (!attach || !attach.data || String(attach.data).indexOf('data:') !== 0) { up.push(attach); return; }
+        var parts = String(attach.data).split(','), header = parts[0], data = parts[1];
+        if (!data) { up.push(attach); return; }
+        var mime = (header.match(/:(.*?);/) || [])[1] || attach.type || 'application/octet-stream', bytes;
+        try { bytes = Buffer.from(data, 'base64'); } catch (e) { up.push(attach); return; }
+        if (bytes.length > 5 * 1024 * 1024) { up.push({ name: attach.name, type: attach.type, error: 'File too large, max 5MB' }); return; }
+        var allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+        if (allowed.indexOf(mime) < 0) { up.push({ name: attach.name, type: attach.type, error: 'File type not allowed' }); return; }
+        var safeFormType = form_type.replace(/[^a-z0-9_]/g, ''), safePSW = psw_name.replace(/\s+/g, '_').toLowerCase();
+        var filePath = operator_id + '/' + safePSW + '/' + safeFormType + '_' + now.getTime() + '_' + String(attach.name).replace(/[^a-z0-9._-]/gi, '_');
+        PX.putFile('psw-forms-attachments', filePath, bytes, mime);
+        up.push({ name: attach.name, type: mime, url: filePath, path: filePath, size: bytes.length });
+      });
+      sanitizedFields.f_attachments = up;
+    }
+    var at = now.toISOString();
+    var form = { id: PX.uuid(), operator_id: operator_id, psw_name: psw_name, form_type: form_type, client_name: client_name || null, fields: sanitizedFields,
+      status: 'submitted', notify_family: notify_family && !!client_name, submitted_at: at, created_at: at, hq_response: null, acknowledged_at: null, acknowledged_by: null,
+      pdf_data: null, pdf_ref: null, _fieldsAsSent: fields };
+    db.forms.push(form);
+    note({ operator_id: operator_id, psw_name: psw_name, sender: 'System', read: false, created_at: at,
+      message: 'Your ' + (formLabels[form_type] || form_type) + ' has been received by HQ and is under review. You will be notified when it is acknowledged.' });
+    if (notify_family && client_name) {
+      var last = (client_name.split(' ').pop() || '').toLowerCase();
+      var rows = db.clients.filter(function (c) { return (c.operator_id || OP) === operator_id && String(c.last_name || '').toLowerCase() === last; });
+      var clientRow = rows.length === 1 ? rows[0] : null;   // maybeSingle: two clients with that last name is an error, swallowed
+      var familyMsgs = {
+        incident: 'An incident involving ' + client_name + ' has been reported by their care team. Proximity Care is reviewing and will follow up shortly.',
+        critical_incident: 'An urgent incident involving ' + client_name + ' has been reported. Your coordinator will contact you shortly. Please check your phone.',
+        careplan: 'A care plan update has been requested for ' + client_name + '. Your care coordinator is reviewing the request.',
+        concern: 'A concern regarding ' + client_name + '\'s wellbeing has been submitted by their care team and is being reviewed by your coordinator.',
+        latearrival: 'Your care team member will be arriving late or departing early for ' + client_name + '\'s visit today. Your coordinator has been notified.',
+        medication_discrepancy: 'A medication concern has been reported during ' + client_name + '\'s care visit. Your coordinator is reviewing and will follow up.',
+        refusal_of_care: client_name + ' declined a scheduled care task during today\'s visit. This has been documented and your coordinator has been notified.'
+      };
+      var msg = familyMsgs[form_type];
+      if (clientRow && clientRow.portal_slug && msg) { var fm = { id: PX.uuid(), operator_id: operator_id, client_slug: clientRow.portal_slug, sender: 'hq', message: msg, created_at: at, read_at: null };
+        db.famMessages.push(fm); PX.notify('family_messages', 'INSERT', fm); }
+    }
+    logIt({ operator_id: operator_id, event_type: 'psw_form_' + form_type, event_source: '/psw/form/submit', contact_name: psw_name,
+      payload: { form_id: form.id, form_type: form_type, client_name: client_name, notify_family: notify_family }, status: 'success', created_at: at });
+    PX.notify('psw_forms', 'INSERT', form);
+    var done = function () { return { success: true, form_id: form.id, submitted_at: at, pdf_ref: form.pdf_ref,
+      attachment_warnings: (function () { var w = (sanitizedFields.f_attachments || []).filter(function (a) { return a && a.error; }).map(function (a) { return a.name + ': ' + a.error; }); return w.length ? w : undefined; }()) }; };
+    if (!draw) { form.pdf_data = LAZY; var d0 = new Date(at); form.pdf_ref = (formCodes[form_type] || 'FRM') + '-' + d0.getFullYear() + '-' + form.id.slice(-4).toUpperCase(); return done(); }
+    return makePdf(form).then(done, function () { delete form._fieldsAsSent; return done(); });   // the PDF failing leaves the form submitted, as the server
+  }
+
+  R('POST', '/psw/form/submit', function (q) {
+    var b = q.body || {};
+    if (!b.psw_name || !b.pin) return err(400, { error: 'psw_name and pin required' });
+    if (!b.form_type) return err(400, { error: 'form_type required' });
+    var validTypes = ['incident', 'critical_incident', 'careplan', 'timeoff', 'vacation', 'concern', 'latearrival', 'equipment', 'medication_discrepancy', 'refusal_of_care', 'workplace_injury'];
+    if (validTypes.indexOf(b.form_type) < 0) return err(400, { error: 'form_type must be one of: ' + validTypes.join(', ') });
+    if (!verifyPSW(b.psw_name, b.pin, b.operator_id || 'proximity-care')) return err(401, { error: 'Invalid PIN' });
+    return submit(b, new Date(), true);
+  });
+
+  function listRow(f) { var o = copy(f); delete o._fieldsAsSent; return o; }
+  R('GET', '/hq/psw-forms', function (q) {   // 0505b4f4 25157
+    var _auth = hqOK(q); if (!_auth) return err(401, { error: 'HQ session required' });
+    var operator_id = q.query.operator_id || _auth; if (_auth !== operator_id) return err(403, { error: 'Token does not match operator' });
+    var lim = Math.min(parseInt(q.query.limit || '200', 10) || 200, 500);
+    var rows = db.forms.filter(function (f) { return f.operator_id === operator_id
+        && (!q.query.status || f.status === q.query.status) && (!q.query.form_type || f.form_type === q.query.form_type) && (!q.query.psw_name || f.psw_name === q.query.psw_name)
+        && (!q.query.from_date || f.created_at >= q.query.from_date) && (!q.query.to_date || f.created_at <= q.query.to_date + 'T23:59:59'); })
+      .sort(function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0; }).slice(0, lim).map(listRow);
+    return { success: true, forms: rows, total: rows.length, unacknowledged: rows.filter(function (f) { return f.status === 'submitted'; }).length };
+  });
+  R('PATCH', '/hq/psw-form/:id', function (q) {   // 0505b4f4 25195
+    var _auth = hqOK(q); if (!_auth) return err(401, { error: 'HQ session required' });
+    var b = q.body || {}, operator_id = b.operator_id || _auth, status = b.status, hq_response = b.hq_response === undefined ? '' : b.hq_response;
+    if (_auth !== operator_id) return err(403, { error: 'Token does not match operator' });
+    if (['acknowledged', 'resolved'].indexOf(status) < 0) return err(400, { error: 'status must be acknowledged or resolved' });
+    var form = db.forms.filter(function (f) { return f.id === q.params.id && f.operator_id === operator_id; })[0];
+    if (!form) return err(500, { error: 'Cannot coerce the result to a single JSON object' });   // .single() on no row
+    var now = new Date().toISOString(), old = copy(form);
+    form.status = status; form.hq_response = hq_response || null; form.acknowledged_at = now; form.acknowledged_by = _auth;
+    PX.notify('psw_forms', 'UPDATE', form, old);
+    var statusLabels = { acknowledged: 'acknowledged and is being actioned', resolved: 'resolved' };
+    note({ operator_id: operator_id, psw_name: form.psw_name, sender: 'HQ', read: false, created_at: now,
+      message: 'Your ' + (formLabels[form.form_type] || form.form_type) + ' has been ' + (statusLabels[status] || status) + ' by HQ.' + (hq_response ? ' Message from coordinator: ' + hq_response : '') });
+    return { success: true, form: listRow(form) };
+  });
+  R('GET', '/hq/psw-form/:id/pdf', function (q) {   // 0505b4f4 25121
+    var _auth = hqOK(q) || (PX.hqToken && (q.query.token === PX.hqToken || q.query._hqt === PX.hqToken) ? OP : null);   // validateHQToken also reads ?token and ?_hqt
+    if (!_auth) return err(401, { error: 'HQ session required' });
+    var operator_id = q.query.operator_id || _auth; if (_auth !== operator_id) return err(403, { error: 'Token does not match operator' });
+    var form = db.forms.filter(function (f) { return f.id === q.params.id && f.operator_id === operator_id; })[0];
+    if (!form) return err(404, { error: 'Form not found' });
+    if (!form.pdf_data) return err(404, { error: 'PDF not yet generated for this form' });
+    var send = function () { var bytes = Buffer.from(form.pdf_data, 'base64'), key = 'psw_forms.pdf_data/' + form.id;
+      PX.files[key] = { blob: new Blob([bytes], { type: 'application/pdf' }), url: null, at: Date.now() };
+      return { status: 302, json: { location: PX.signedUrl('psw_forms.pdf_data', form.id) } }; };
+    return form.pdf_data === LAZY ? makePdf(form).then(send) : send();
+  });
+  function pathBad(p) { return p.indexOf('..') >= 0 || p.charAt(0) === '/' || p.indexOf('\\') >= 0; }
+  R('GET', '/hq/form-attachment', function (q) {   // 0505b4f4 24676
+    var operatorId = hqOK(q) || (PX.hqToken && (q.query.token === PX.hqToken || q.query._hqt === PX.hqToken) ? OP : null);
+    if (!operatorId) return err(401, { error: 'HQ session required' });
+    var path = q.query.path; if (!path) return err(400, { error: 'path required' });
+    if (pathBad(path)) return err(400, { error: 'Invalid path' });
+    if (String(path).indexOf(operatorId + '/') !== 0) return err(403, { error: 'Attachment not found for this operator' });
+    var url = PX.signedUrl('psw-forms-attachments', path); if (!url) return err(404, { error: 'That attachment is not available.' });
+    return { status: 302, json: { location: url } };
+  });
+  R('GET', '/psw/form-attachment', function (q) {   // 0505b4f4 24636
+    var psw_name = q.query.psw_name, operator_id = q.query.operator_id || 'proximity-care', path = q.query.path, pin = pinOf(q);
+    if (!psw_name || !pin) return err(400, { error: 'psw_name and pin required' });
+    if (!path) return err(400, { error: 'path required' });
+    if (!verifyPSW(psw_name, pin, operator_id)) return err(401, { error: 'Invalid PIN' });
+    if (pathBad(path)) return err(400, { error: 'Invalid path' });
+    if (String(path).indexOf(String(operator_id) + '/' + String(psw_name).replace(/\s+/g, '_').toLowerCase() + '/') !== 0) return err(403, { error: 'Attachment not found for this caregiver' });
+    var url = PX.signedUrl('psw-forms-attachments', path); if (!url) return err(404, { error: 'That attachment is not available.' });
+    return { success: true, url: url, expires_in: 300 };
+  });
+  function psw1(operator_id, psw_name) { var f = db.psws.filter(function (p) { return (p.operator_id || OP) === operator_id && p.full_name === psw_name; }); return f.length === 1 ? f[0] : null; }
+  R('POST', '/hq/generate-incident-investigation', function (q) {   // 0505b4f4 15297
+    var _auth = hqOK(q); if (!_auth) return err(401, { error: 'HQ session required' });
+    var b = q.body || {};
+    if (!b.operator_id || !b.psw_name) return err(400, { error: 'operator_id and psw_name required' });
+    if (!b.incident_date || !b.investigation_findings || !b.corrective_measures) return err(400, { error: 'incident_date, investigation_findings, and corrective_measures required' });
+    if (_auth !== b.operator_id) return err(403, { error: 'Token does not match operator' });
+    if (!psw1(b.operator_id, b.psw_name)) return err(404, { error: 'PSW not found' });
+    return err(500, { error: 'supabase.from(...).insert(...).catch is not a function' });   // after the PDF is stored: the psw_documents insert's .catch (P118)
+  });
+  R('POST', '/hq/generate-performance-review', function (q) {   // 0505b4f4 15432
+    var _auth = hqOK(q); if (!_auth) return err(401, { error: 'HQ session required' });
+    var b = q.body || {}, rec = b.overall_recommendation === undefined ? 'Continue employment' : b.overall_recommendation;
+    if (!b.operator_id || !b.psw_name) return err(400, { error: 'operator_id and psw_name required' });
+    if (!b.review_period || !b.strengths || !rec) return err(400, { error: 'review_period, strengths, and overall_recommendation required' });
+    if (_auth !== b.operator_id) return err(403, { error: 'Token does not match operator' });
+    if (!psw1(b.operator_id, b.psw_name)) return err(404, { error: 'PSW not found' });
+    return err(500, { error: 'supabase.from(...).insert(...).catch is not a function' });   // P118
+  });
+
+  // THE SEED: three forms, submitted through the same code at their own times (CLAUDE: the words are invented).
+  if (!db._formsSeeded) {
+    db._formsSeeded = true;
+    var T = PX.today(), at = function (days, hm) { return new Date(PX.addDays(T, days) + 'T' + hm + ':00.000Z'); };
+    var px = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137,0,0,0,13,73,68,65,84,120,156,99,248,207,192,240,31,0,5,0,1,255,137,153,61,29,0,0,0,0,73,69,78,68,174,66,96,130]);
+    var am = submit({ psw_name: 'Amara Osei', operator_id: OP, form_type: 'timeoff', fields: { f_from: PX.addDays(T, 9), f_to: PX.addDays(T, 10), f_reason: 'Family wedding out of town.', f_cover: 'Yes' } }, at(-12, '16:05'), false);
+    var xa = submit({ psw_name: 'Xavier Boateng', operator_id: OP, form_type: 'medication_discrepancy', client_name: 'Rupert Lindqvist',
+      fields: { f_date: PX.addDays(T, -6) + ' 09:20', f_med_name: 'Metformin 500 mg', f_med_error: 'Missed dose', f_med_dose: 'One tablet', f_med_action: 'Called the pharmacy; told to skip and resume at supper.', f_pharmacy: 'Yes' } }, at(-6, '14:30'), false);
+    var yo = submit({ psw_name: 'Yolanda Ferreira', operator_id: OP, form_type: 'incident', client_name: 'Marguerite Sato',
+      fields: { f_date: PX.addDays(T, -1) + ' 13:40', f_location: 'Bathroom', f_type: 'Near fall', f_desc: 'Marguerite lost her footing stepping out of the shower. I caught her arm; she did not fall or hit anything.', f_action: 'Sat her down, checked for pain, none. Put the non slip mat back in place.', f_911: 'No', f_witness: 'None',
+        f_attachments: [{ name: 'bath-mat.png', type: 'image/png', data: 'data:image/png;base64,' + b64(px) }] } }, at(-1, '19:10'), false);
+    var ack = function (id, status, resp, when) { var f = db.forms.filter(function (x) { return x.id === id; })[0]; f.status = status; f.hq_response = resp; f.acknowledged_at = when.toISOString(); f.acknowledged_by = OP;
+      note({ operator_id: OP, psw_name: f.psw_name, sender: 'HQ', read: false, created_at: when.toISOString(),
+        message: 'Your ' + formLabels[f.form_type] + ' has been ' + (status === 'resolved' ? 'resolved' : 'acknowledged and is being actioned') + ' by HQ.' + (resp ? ' Message from coordinator: ' + resp : '') }); };
+    ack(am.form_id, 'acknowledged', 'Approved. Yolanda will cover your visits.', at(-11, '14:00'));
+    ack(xa.form_id, 'resolved', 'Thank you. The pharmacy blister pack starts Monday.', at(-5, '15:10'));
+  }
+}());
+/* FAMILY. The family portal of Isolde Varga, the invented agency's client. The page picks its client from ?c=<slug>
    and signs in through its own PIN pad: the engine puts the slug in the address before the page reads it, then types
    four digits, and /family/verify-pin answers as server.js does. The PIN exists only in this browser.
    Shapes: GET /family/portal/:slug as recorded from the demo agency on 2026-12-05 (layout only,
