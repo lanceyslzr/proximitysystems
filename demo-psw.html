@@ -303,13 +303,15 @@
   }());
   // Messages in the server's own formats (as recorded). The office writes as sender 'lance', the code the server
   // uses for the office (B65); the PSW app's unread badge counts only that sender. It is never shown on screen.
+  // M1: rows hold psw_notes' own columns only; sender_type is added by the notes route (withSenderType, msgs.js). An
+  // office note is stored read true, as POST /psw/note leaves it (the column's default), so none shows as unread (P123).
   (function seedNotes() {
     var first = db.visits.length ? db.visits.filter(function (v) { return v.psw_name === 'Amara Osei'; })[0].visit_date : TODAY;
-    db.notes.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Amara Osei', sender: 'lance', direction: 'hq_to_psw', read: true, sender_type: 'office',
+    db.notes.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Amara Osei', sender: 'lance', direction: 'hq_to_psw', read: true,
       message: 'New shift assigned: Isolde Varga on ' + first + ' at 08:00. Check your portal for details.', created_at: addDays(first, -2) + 'T14:00:00.000+00:00' });
-    db.notes.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Amara Osei', sender: 'lance', direction: 'hq_to_psw', read: false, sender_type: 'office',
+    db.notes.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Amara Osei', sender: 'lance', direction: 'hq_to_psw', read: true,
       message: 'Reminder: Isolde\u2019s family asked that the side gate stay closed for the dog.', created_at: addDays(TODAY, -1) + 'T21:15:00.000+00:00' });   // CLAUDE
-    db.notes.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Xavier Boateng', sender: 'Xavier Boateng', direction: 'psw_to_hq', read: false, sender_type: 'caregiver',
+    db.notes.push({ id: uuid(), operator_id: 'demo-op', psw_name: 'Xavier Boateng', sender: 'Xavier Boateng', direction: 'psw_to_hq', read: false,
       message: 'Rupert asked if we can move Friday to 10:00 this week.', created_at: addDays(TODAY, -1) + 'T15:40:00.000+00:00' });   // CLAUDE
   }());
 
@@ -399,10 +401,17 @@
     return { success: true, submitted_at: at, form_id: row.id };
   });
 
-  // family_messages: one office message to Isolde's family, so the thread is not empty.
-  db.famMessages = [{ id: uuid(), operator_id: 'demo-op', client_slug: 'isolde-varga-kgwt', sender: 'lance', read_at: null,
-    message: 'Hello Petra, this is the office. Amara will be with your mother on her usual days this week. Reply here any time.',   // CLAUDE
-    created_at: addDays(TODAY, -2) + 'T15:20:00.000+00:00' }];
+  // family_messages: one office message to Isolde's family, so the thread is not empty. Written as POST /hq/family-reply
+  // writes it (server.js 23752): the row with sender 'hq', and the family_message log beside it, which is what HQ's family
+  // list reads (/hq/overview messages). Before M1 the row said 'lance' and had no log, so the list was empty.
+  (function () {
+    var at = addDays(TODAY, -2) + 'T15:20:00.000+00:00', c = db.clients.filter(function (x) { return x.portal_slug === 'isolde-varga-kgwt'; })[0];
+    var text = 'Hello Petra, this is the office. Amara will be with your mother on her usual days this week. Reply here any time.';   // CLAUDE
+    db.famMessages = [{ id: uuid(), operator_id: 'demo-op', client_slug: 'isolde-varga-kgwt', sender: 'hq', read_at: null, message: text, created_at: at }];
+    db.logs = db.logs || [];
+    db.logs.push({ id: uuid(), operator_id: 'demo-op', event_type: 'family_message', event_source: '/hq/family-reply', contact_name: c.first_name + ' ' + c.last_name,
+      contact_email: c.family_email || null, payload: { message: text, sender: 'hq' }, status: 'success', created_at: at });
+  }());
 
   // A stand in for the Supabase library. The app's live channel registers its listeners with the server that answers this
   // page (its own, or in the linked demo the one in the page around it), and PX.notify calls them the way Supabase Realtime
@@ -510,16 +519,117 @@
   };
 
 }());
+/* MESSAGES (section M1), shared by every page that reads or writes caregiver notes: HQ, the caregiver app and the linked
+   demo load this one file, so the rule for who wrote a note cannot differ between them. As server.js main f365d32
+   (b43de980) has it, read from the masked extract extract2-routes.txt (2026-12-17) and psw1-routes.txt (af9deb1f):
+   resolveSenderType (2305) and withSenderType (2323), GET /psw/notes/:psw_name (9375 in psw1-routes.txt), POST /psw/note (9306) , GET /hq/messages/inbox
+   (9263) and PATCH /hq/messages/:id/read (9295). psw_notes as the live table holds it (the owner's query, 2026-12-17): eight columns, id, operator_id, psw_name,
+   sender, message, created_at, direction (default 'hq_to_psw') and read (default true); sender_type is not a column,
+   the notes route adds it. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  function copy(o) { return JSON.parse(JSON.stringify(o)); }
+
+  // resolveSenderType (2305): the office writes itself as the owner's server code, 'hq' or 'office'; 'system'; a family as
+  // 'family' or 'client'; anything else is a caregiver's name.
+  function resolveSenderType(sender) {
+    var v = String(sender == null ? '' : sender).trim();
+    if (!v) return 'system';
+    var lower = v.toLowerCase();
+    if (lower === 'lance' || lower === 'hq' || lower === 'office') return 'office';
+    if (lower === 'system') return 'system';
+    if (lower === 'family' || lower === 'client') return 'family';
+    return 'caregiver';
+  }
+  // withSenderType (2323): each row copied with its sender_type.
+  function withSenderType(rows) {
+    return (rows || []).map(function (r) { if (!r || typeof r !== 'object') return r; var o = {}; for (var k in r) o[k] = r[k]; o.sender_type = resolveSenderType(r.sender); return o; });
+  }
+  PX.resolveSenderType = resolveSenderType; PX.withSenderType = withSenderType;
+
+  // One psw_notes row with the table's own defaults; each route passes what its live insert sets.
+  PX.pswNoteRow = function (o) {
+    var row = { id: PX.uuid(), operator_id: OP, psw_name: null, sender: null, message: null, created_at: new Date().toISOString(), direction: 'hq_to_psw', read: true };
+    Object.keys(o || {}).forEach(function (k) { row[k] = o[k]; });
+    db.notes.push(row); PX.notify('psw_notes', 'INSERT', row); return row;
+  };
+
+  // GET /psw/notes/:psw_name (9375): an HQ session reads its own agency's notes; anyone else must give the caregiver's PIN
+  // (header, body or query, getPSWPin 373). The demo's PIN is the caregiver app's (PX.pswPin, psw.js); a page without the
+  // caregiver app knows none. Oldest first, system_to_hq left out, each with its sender_type.
+  R('GET', '/psw/notes/:psw_name', function (q) {
+    var name = q.params.psw_name, h = q.headers || {};
+    var session = PX.hqToken && h['x-hq-token'] === PX.hqToken ? OP : null;
+    var operator_id = session || q.query.operator_id || 'proximity-care';
+    if (!session) {
+      var pin = h['x-psw-pin'] || (q.body && q.body.pin) || q.query.pin || null;
+      if (!name || !pin || !PX.pswPin || pin !== PX.pswPin) return err(401, { error: 'Invalid PIN' });
+    }
+    var rows = db.notes.filter(function (n) { return (n.operator_id || OP) === operator_id && n.psw_name === name && (n.direction == null || n.direction !== 'system_to_hq'); })
+      .sort(function (a, b) { return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0; });
+    return { success: true, notes: withSenderType(copy(rows)) };
+  });
+
+  // POST /psw/note (9306). A caregiver (sender 'psw') gives her PIN; anyone else needs an HQ session, and an operator_id in
+  // the body must be the session's. Live inserts only operator_id, psw_name, sender and message, so every row takes the
+  // table's defaults, direction 'hq_to_psw' and read true, a caregiver's own note included (faults kept: P123). The push
+  // and the emails are not in the demo.
+  R('POST', '/psw/note', function (q) {
+    var b = q.body || {}, h = q.headers || {}, operator_id = b.operator_id || 'proximity-care';
+    if (!b.psw_name || !b.message || !b.sender) return err(400, { error: 'Missing fields' });
+    if (b.sender === 'psw') {
+      if (!b.pin || !PX.pswPin || b.pin !== PX.pswPin) return err(401, { error: 'Invalid PIN' });
+    } else {
+      if (!(PX.hqToken && h['x-hq-token'] === PX.hqToken)) return err(401, { error: 'HQ session required' });
+      if (b.operator_id && b.operator_id !== OP) return err(403, { error: 'Token does not match operator.' });
+      operator_id = OP;
+    }
+    var row = PX.pswNoteRow({ operator_id: operator_id, psw_name: b.psw_name, sender: b.sender, message: b.message });
+    db.logs.push({ id: PX.uuid(), operator_id: operator_id, event_type: 'psw_message', event_source: '/psw/note', contact_name: b.psw_name, contact_email: null,
+      status: 'success', payload: { sender: b.sender, message: b.message }, created_at: new Date().toISOString() });
+    return { success: true, note: copy(row) };
+  });
+
+  // The /hq guard (requireHQAuth, as the engine copies it from 0505b4f4): an agency named in the query or a JSON body that is
+  // not the session's is a 403, then the session's is put in. The route itself answers 401 without a session.
+  function hqSession(q) {
+    var h = q.headers || {};
+    if (!(PX.hqToken && h['x-hq-token'] === PX.hqToken)) return err(401, { error: 'HQ session required' });
+    var b = (q.body && typeof q.body === 'object' && !Array.isArray(q.body)) ? q.body : null;
+    var named = [q.query && q.query.operator_id, b && b.operator_id].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (named.some(function (v) { return v !== OP; })) return err(403, { error: 'Token does not match operator.' });
+    if (b) b.operator_id = OP; if (q.query) q.query.operator_id = OP; return null;
+  }
+
+  // GET /hq/messages/inbox (9263): what caregivers and the system sent the office (psw_to_hq and system_to_hq), newest
+  // first, at most 100, one caregiver's if psw_name is given, unread only if asked; unread_count counts the list returned.
+  R('GET', '/hq/messages/inbox', function (q) {
+    var stop = hqSession(q); if (stop) return stop;
+    var operator_id = q.query.operator_id || 'proximity-care', who = q.query.psw_name;
+    var m = db.notes.filter(function (n) { return (n.operator_id || OP) === operator_id && (n.direction === 'psw_to_hq' || n.direction === 'system_to_hq')
+        && (!who || n.psw_name === who) && (q.query.unread_only !== 'true' || n.read === false); })
+      .sort(function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0; }).slice(0, 100)
+      .map(function (n) { return { id: n.id, psw_name: n.psw_name, sender: n.sender, message: n.message, direction: n.direction, read: n.read, created_at: n.created_at }; });
+    return { success: true, messages: m, unread_count: m.filter(function (n) { return !n.read; }).length };
+  });
+
+  // PATCH /hq/messages/:id/read (9295): read true on that note of the session's agency; success either way.
+  R('PATCH', '/hq/messages/:id/read', function (q) {
+    var stop = hqSession(q); if (stop) return stop;
+    db.notes.forEach(function (n) { if (n.id === q.params.id && (n.operator_id || OP) === OP && !n.read) { var old = copy(n); n.read = true; PX.notify('psw_notes', 'UPDATE', n, old); } });
+    return { success: true };
+  });
+}());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
    out, the note), each ported from server.js 0505b4f4. */
 (function () {
   'use strict';
   var PX = window.PXDemo, R = PX.route, db = PX.db, TODAY = PX.today();
-  var PIN = 'DEMO';   // known only to this fake server; never a real PIN
+  var PIN = PX.pswPin = 'DEMO';   // known only to this fake server; never a real PIN (the shared notes route checks it, msgs.js)
   var addDays = PX.addDays, uuid = PX.uuid, fullName = PX.fullName, certStatusFor = PX.certStatusFor, psw = PX.pswByName, myClients = PX.myClients, periodFor = PX.periodFor, label = PX.payLabel;
-  R('GET', '/psw/notes/:psw_name', function (q) {
-    return { success: true, notes: db.notes.filter(function (n) { return n.psw_name === q.params.psw_name; }).sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }) };
-  });
+  // GET /psw/notes/:psw_name is in msgs.js (section M1), shared with HQ, as live has it.
   // As server.js: psw_notes has one read column, a boolean; the route sets it and answers { success }.
   R('PATCH', '/psw/note/:id/read', function (q) { db.notes.forEach(function (n) { if (n.id === q.params.id && !n.read) { var old = JSON.parse(JSON.stringify(n)); n.read = true; PX.notify('psw_notes', 'UPDATE', n, old); } }); return { success: true }; });
   R('GET', '/psw/incidents', function () { return { success: true, incidents: db.incidents.slice() }; });
