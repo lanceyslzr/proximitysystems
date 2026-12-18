@@ -6372,6 +6372,38 @@ html:has(#sect-messages.active),body:has(#sect-messages.active){background:#faf8
 .nx-m-cap{font-size:14px;line-height:20px}
 @media (max-width:899px){.nx-m-split{grid-template-columns:minmax(0,1fr)}.nx-m-reading .nx-m-list{display:none}.nx-m-thr{position:static;max-height:none}}
 @media (max-width:599px){.nx-msgs{padding:16px}.nx-msgs h1{font-size:22px;line-height:28px}.nx-m-th{padding:8px 16px}.nx-m-tb{padding:16px}.nx-m-tc{padding:16px}.nx-m-bub{max-width:90%}}
+/* F3 Forms, board A "Needs an answer first" */
+#sect-forms.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
+#sect-forms > :not(#nx-forms){display:none!important}
+html:has(#sect-forms.active),body:has(#sect-forms.active){background:#faf8f4!important}
+.nx-forms{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px;color:#1e2420}
+.nx-forms h1{margin:0;font-size:28px;line-height:36px;font-weight:600;color:#1e2420}
+.nx-forms h2{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#1e2420}
+.nx-forms p{margin:0}.nx-forms [hidden]{display:none!important}
+.nx-f-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.nx-forms:not(.nx-f-reading) .nx-f-split{grid-template-columns:minmax(0,880px)}
+.nx-f-list{display:flex;flex-direction:column;gap:24px;min-width:0}
+.nx-forms .nx-c-w span.nx-f-q{color:#1e2420;font-size:16px;line-height:24px;overflow-wrap:anywhere}
+.nx-f-on{border-color:#3d7a8a}
+.nx-f-rec{position:sticky;top:24px;display:flex;flex-direction:column;background:#ffffff;border:1px solid rgba(30,36,32,.12);border-radius:16px;min-width:0;max-height:calc(100vh - 48px)}
+.nx-f-th{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:16px 24px;border-bottom:1px solid rgba(30,36,32,.1)}
+.nx-f-th h2{flex:1 1 200px;min-width:0;font-size:18px;line-height:28px;outline-offset:4px}
+.nx-f-files{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.nx-f-warn{font-size:14px;line-height:20px;color:#8a4b0f}
+.nx-f-tb{display:flex;flex-direction:column;gap:16px;padding:24px;overflow-y:auto;min-height:96px}
+.nx-f-fl{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:8px 24px;margin:0}
+.nx-f-fl dt{color:#2c5d6b;font-size:14px;line-height:20px}.nx-f-fl dd{margin:0;font-size:16px;line-height:24px;overflow-wrap:anywhere;white-space:pre-wrap}
+.nx-f-said{display:flex;flex-direction:column;gap:4px;padding:12px 16px;border-radius:12px;background:#e9f1f3;font-size:16px;line-height:24px;overflow-wrap:anywhere}
+.nx-f-said b{font-size:14px;line-height:20px;color:#2c5d6b}
+.nx-f-tc{display:flex;flex-direction:column;gap:8px;padding:16px 24px 24px;border-top:1px solid rgba(30,36,32,.1)}
+.nx-f-lbl{font-size:14px;line-height:20px;font-weight:600}
+.nx-f-tc textarea{box-sizing:border-box;width:100%;min-height:88px;padding:10px 12px;border-radius:12px;border:1px solid rgba(30,36,32,.24);font:inherit;font-size:16px;line-height:24px;resize:vertical;background:#ffffff;color:#1e2420}
+.nx-f-hint{font-size:14px;line-height:20px}
+.nx-f-send{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+.nx-f-out{flex:1 1 200px;min-width:0;font-size:14px;line-height:20px;color:#2c5d6b}
+.nx-f-acts{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:899px){.nx-f-split{grid-template-columns:minmax(0,1fr)}.nx-f-reading .nx-f-list{display:none}.nx-f-rec{position:static;max-height:none}.nx-f-fl{grid-template-columns:1fr;gap:4px}.nx-f-fl dd{margin-bottom:8px}}
+@media (max-width:599px){.nx-forms{padding:16px}.nx-forms h1{font-size:22px;line-height:28px}.nx-f-th{padding:8px 16px}.nx-f-tb{padding:16px}.nx-f-tc{padding:16px}}
 </style>
 </head>
 <body>
@@ -7995,6 +8027,20 @@ html:has(#sect-messages.active),body:has(#sect-messages.active){background:#faf8
 </div>
 
 <div class="section" id="sect-forms">
+<div class="nx nx-forms" id="nx-forms">
+<div class="nx-s-bar">
+<div class="nx-s-head"><h1>Forms</h1><p class="nx-muted" id="nx-f-sum" aria-live="polite"></p></div>
+</div>
+<div class="nx-f-split">
+<div class="nx-f-list" id="nx-f-list" aria-live="polite"></div>
+<section class="nx-f-rec" id="nx-f-rec" aria-labelledby="nx-f-title" hidden>
+<div class="nx-f-th"><h2 id="nx-f-title" tabindex="-1"></h2><div class="nx-f-files" id="nx-f-files"></div><button type="button" class="nx-btn nx-btn-t" id="nx-f-close" aria-label="Close this form">Close</button></div>
+<div class="nx-f-tb" id="nx-f-tb"></div>
+<div class="nx-f-tc" id="nx-f-tc"><label class="nx-f-lbl" for="nx-f-in" id="nx-f-inl"></label><textarea id="nx-f-in" rows="3"></textarea><p class="nx-muted nx-f-hint" id="nx-f-hint"></p><div class="nx-f-send"><p class="nx-f-out" id="nx-f-out" role="status"></p><div class="nx-f-acts" id="nx-f-acts"></div></div></div>
+</section>
+</div>
+</div>
+
   <div style="display:flex;align-items:center;justify-content:space-between;padding:0 14px 12px;flex-wrap:wrap;gap:8px;">
     <div>
       <div style="font-family:var(--mono);font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--muted2);">PSW Forms</div>
@@ -26987,6 +27033,159 @@ if ('serviceWorker' in navigator) {
     new MutationObserver(function () { if (sect.classList.contains('active')) soon(true); }).observe(sect, { attributes: true, attributeFilter: ['class'] });
     if ($('messages-list')) new MutationObserver(function () { soon(false); }).observe($('messages-list'), { childList: true });   // HQ redrew its family list: D changed
     if (sect.classList.contains('active')) soon(true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+}());
+</script>
+<script id="nx-forms">
+/* NX Forms, board A "Needs an answer first" (the owner's pick, 2026-12-18). Section F3. It takes HQ's Forms section; HQ's
+   own cards still draw underneath, hidden. Data and actions, each HQ's own:
+    The forms: window._pswForms, which HQ's loadPSWForms fills from GET /hq/psw-forms when the section opens (showSect
+      11990) and its badge and label follow. Labels: HQ's _formTypeLabels and _fieldLabels.
+    Groups by the form's status: submitted (Needs an answer), acknowledged (Being handled), resolved (Resolved); newest
+      first in each, as the server sends them.
+    The answer: PATCH /hq/psw-form/:id with acknowledgePSWForm's body (operator_id, status, hq_response), typed on the
+      page instead of a browser prompt; then HQ's loadPSWForms reads the list again (badge and label included). The
+      server notes the caregiver (sender HQ) with the answer.
+    The files: HQ's _openFormAttachment (the signed attachment route) and downloadFormPDF (the PDF route), as its cards do.
+    The one time the server keeps (acknowledged_at) is shown as when it was acknowledged, or when it was resolved for a
+      resolved form; it is not shown as both (P134). "By" is left out: the server stores the agency's id there.
+   Text goes in through textContent only (P122 family). The words are Claude's drafts. */
+(function () {
+  var TZ = 'America/Toronto', SAFETY = { incident: 'Incident', critical_incident: 'Critical incident', medication_discrepancy: 'Medication', refusal_of_care: 'Refusal of care', workplace_injury: 'Injury' };
+  var OTHER = { careplan: 'Care plan', timeoff: 'Time off', vacation: 'Vacation', concern: 'Concern', latearrival: 'Late arrival', equipment: 'Equipment' };
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  var initials = function (n) { return String(n || '').split(/\s+/).map(function (w) { return w[0] || ''; }).join('').toUpperCase().slice(0, 2); };
+  var FMT = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  function when(iso) { var p = {}; FMT.formatToParts(new Date(iso)).forEach(function (x) { p[x.type] = x.value; }); return p.month + ' ' + p.day + ', ' + p.hour + ':' + p.minute + ' ' + (/p/i.test(p.dayPeriod || '') ? 'p.m.' : 'a.m.'); }
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function val(v) {   // the app's own date text (2026-12-18, 2026-12-08 13:40) read as the screen writes dates; anything else as typed
+    var s = String(v == null ? '' : v), m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?$/.exec(s.trim()); if (!m) return s;
+    var out = MON[+m[2] - 1] + ' ' + (+m[3]); if (m[4] == null) return out;
+    var h = +m[4]; return out + ', ' + (h % 12 || 12) + ':' + m[5] + ' ' + (h < 12 ? 'a.m.' : 'p.m.');
+  }
+  function dot(t) { return /\.$/.test(t) ? t : t + '.'; }
+  function ago(iso) { var m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 60 ? m + (m === 1 ? ' minute' : ' minutes') : m < 2880 ? Math.floor(m / 60) + (Math.floor(m / 60) === 1 ? ' hour' : ' hours') : Math.floor(m / 1440) + ' days'; }
+  function typeLabel(t) { return (typeof _formTypeLabels !== 'undefined' && _formTypeLabels[t]) || t; }
+  function fieldLabel(k) { return (typeof _fieldLabels !== 'undefined' && _fieldLabels[k]) || k; }
+  function first(n) { return String(n || '').split(' ')[0]; }
+  function summary(f) {
+    var x = f.fields || {};
+    if (x.f_from || x.f_to) return 'From ' + (val(x.f_from) || '?') + ' to ' + (val(x.f_to) || '?') + (x.f_reason ? '. ' + x.f_reason : '.');
+    if (x.f_med_error || x.f_med_name) return (x.f_med_error || 'Medication') + (x.f_med_name ? ', ' + x.f_med_name : '') + (x.f_med_action ? '. ' + x.f_med_action : '.');
+    var keys = ['f_desc', 'f_obs', 'f_change', 'f_issue', 'f_refused_task', 'f_injury_type', 'f_critical_type', 'f_equip', 'f_reason', 'f_notes'];
+    for (var i = 0; i < keys.length; i++) if (x[keys[i]]) return String(x[keys[i]]);
+    var any = Object.keys(x).filter(function (k) { return k !== 'f_signature' && k !== 'f_attachments' && x[k]; })[0];
+    return any ? String(x[any]) : 'No details written.';
+  }
+  function btn(cls, text, fn, label) { var b = el('button', 'nx-btn ' + cls, text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); b.addEventListener('click', fn); return b; }
+  function group(title, n) { var g = el('section', 'nx-b-grp'), h = el('h2', null, title); h.appendChild(document.createTextNode(' ')); h.appendChild(el('span', 'nx-b-n', String(n))); g.appendChild(h); return g; }
+
+  var state = { open: null, drafts: {}, busy: false, out: '', last: null };
+  function forms() { return window._pswForms || []; }
+
+  function row(f) {
+    var r = el('div', 'nx-b-row'), h = el('div', 'nx-b-head'), w = el('div', 'nx-b-who'), t = el('span', 'nx-c-w'), b = el('b', null, f.psw_name || 'A caregiver');
+    var safe = SAFETY[f.form_type]; r.setAttribute('data-form', f.id);
+    w.appendChild(el('span', 'nx-s-av nx-b-av', initials(f.psw_name))).setAttribute('aria-hidden', 'true');
+    b.appendChild(document.createTextNode(' ')); b.appendChild(el('span', 'nx-pill ' + (safe ? 'nx-p-alert' : 'nx-p-next'), safe || OTHER[f.form_type] || typeLabel(f.form_type)));
+    t.appendChild(b); t.appendChild(el('span', 'nx-f-q', summary(f)));
+    var line = typeLabel(f.form_type) + '.' + (f.client_name ? ' ' + f.client_name + '.' : '') + ' ';
+    if (f.status === 'submitted') line += 'Sent ' + dot(when(f.submitted_at || f.created_at));
+    else if (f.status === 'acknowledged') line += dot('Acknowledged ' + when(f.acknowledged_at)) + (f.hq_response ? ' You said: \u201c' + f.hq_response + '\u201d' : '');
+    else line += dot('Resolved ' + when(f.acknowledged_at));
+    t.appendChild(el('span', null, line));
+    w.appendChild(t); h.appendChild(w);
+    var who = f.psw_name + '\u2019s ' + typeLabel(f.form_type).toLowerCase();
+    if (f.status === 'submitted') h.appendChild(mk(btn('nx-btn-p', 'Answer', function () { openForm(f.id); }, 'Answer ' + who), f.id));
+    else h.appendChild(mk(btn('nx-btn-t', 'Open', function () { openForm(f.id); }, 'Open ' + who), f.id));
+    r.appendChild(h); return r;
+  }
+  function mk(b, id) { b.setAttribute('data-focus', id); return b; }
+  function render() {
+    var box = $('nx-f-list'); if (!box) return;
+    var all = forms(), need = all.filter(function (f) { return f.status === 'submitted'; }), doing = all.filter(function (f) { return f.status === 'acknowledged'; }), done = all.filter(function (f) { return f.status === 'resolved'; });
+    var n0 = need[need.length - 1];   // the oldest not answered
+    $('nx-f-sum').textContent = !window._pswForms ? 'Loading.' : !need.length ? 'Nothing needs an answer.'
+      : need.length === 1 ? '1 needs an answer: ' + n0.psw_name + '\u2019s ' + typeLabel(n0.form_type).toLowerCase() + ', ' + ago(n0.submitted_at || n0.created_at) + ' ago.'
+      : need.length + ' need an answer. The oldest is ' + n0.psw_name + '\u2019s ' + typeLabel(n0.form_type).toLowerCase() + ', ' + ago(n0.submitted_at || n0.created_at) + ' ago.';
+    var kept = document.activeElement && box.contains(document.activeElement) ? document.activeElement.getAttribute('data-focus') : null;
+    box.textContent = '';
+    [['Needs an answer', need, 'Nothing is waiting for an answer.'], ['Being handled', doing, 'Nothing acknowledged and still open.'], ['Resolved', done, 'Nothing resolved yet.']].forEach(function (g) {
+      var s = group(g[0], g[1].length); if (!g[1].length) s.appendChild(el('p', 'nx-b-empty', g[2])); g[1].forEach(function (f) { s.appendChild(row(f)); }); box.appendChild(s); });
+    if (kept) { var k = box.querySelector('[data-focus="' + kept.replace(/"/g, '') + '"]'); if (k) k.focus(); }
+    [].slice.call(box.querySelectorAll('.nx-b-row')).forEach(function (r) { r.classList.toggle('nx-f-on', r.getAttribute('data-form') === state.open); });
+    if (state.open) { if (forms().some(function (f) { return f.id === state.open; })) drawForm(); else closeForm(); }
+  }
+
+  function openForm(id) {
+    if (state.open) saveDraft();
+    state.open = id; state.last = id; state.out = '';
+    $('nx-forms').classList.add('nx-f-reading'); $('nx-f-rec').hidden = false;
+    render(); var h = $('nx-f-title'); if (h) h.focus();
+  }
+  function closeForm() {
+    if (state.open) saveDraft();
+    var id = state.last; state.open = null; $('nx-f-rec').hidden = true; $('nx-forms').classList.remove('nx-f-reading'); render();
+    var b = id && document.querySelector('#nx-f-list [data-focus="' + id.replace(/"/g, '') + '"]'); if (b) b.focus();
+  }
+  function saveDraft() { var t = $('nx-f-in'); if (t && state.open) state.drafts[state.open] = t.value; }
+  function drawForm() {
+    var f = forms().filter(function (x) { return x.id === state.open; })[0]; if (!f) return;
+    var tb = $('nx-f-tb'), files = $('nx-f-files'), x = f.fields || {}, fn = first(f.psw_name);
+    $('nx-f-title').textContent = typeLabel(f.form_type) + ', ' + f.psw_name;
+    files.textContent = '';
+    (Array.isArray(x.f_attachments) ? x.f_attachments : []).forEach(function (a, i) {
+      var img = /^image\//.test(a.type || '') || /\.(png|jpe?g|webp)$/i.test(a.name || '');
+      if (a.error) { files.appendChild(el('span', 'nx-f-warn', (a.name || 'A file') + ': ' + a.error)); return; }
+      files.appendChild(btn('nx-btn-t', (img ? 'Photo, ' : 'File, ') + (a.name || 'file ' + (i + 1)), function () { _openFormAttachment(f.id, i); }, 'Open ' + (a.name || 'the file')));
+    });
+    if (f.pdf_data) files.appendChild(btn('nx-btn-t', 'PDF', function () { downloadFormPDF(f.id); }, 'Open the PDF of this form'));
+    tb.textContent = '';
+    var meta = (f.client_name ? 'Client ' + f.client_name + '. ' : '') + 'Sent ' + when(f.submitted_at || f.created_at) + ', ' + ago(f.submitted_at || f.created_at) + ' ago. '
+      + (f.status === 'submitted' ? 'Not answered yet.' : f.status === 'acknowledged' ? dot('Acknowledged ' + when(f.acknowledged_at)) : dot('Resolved ' + when(f.acknowledged_at)));
+    tb.appendChild(el('p', 'nx-muted', meta));
+    var dl = el('dl', 'nx-f-fl');
+    Object.keys(x).filter(function (k) { return k !== 'f_signature' && k !== 'f_attachments' && String(x[k] == null ? '' : x[k]).trim(); }).forEach(function (k) {
+      dl.appendChild(el('dt', null, fieldLabel(k))); dl.appendChild(el('dd', null, val(x[k]))); });
+    if (!dl.childNodes.length) dl.appendChild(el('dd', null, 'No details written.'));
+    tb.appendChild(dl);
+    if (x.f_signature) tb.appendChild(el('p', 'nx-muted', 'Signed by ' + f.psw_name + ' in the app.'));
+    if (f.hq_response) { var y = el('div', 'nx-f-said'); y.appendChild(el('b', null, 'You said')); y.appendChild(el('span', null, f.hq_response)); tb.appendChild(y); }
+    var tc = $('nx-f-tc'), acts = $('nx-f-acts');
+    tc.hidden = f.status === 'resolved';
+    $('nx-f-inl').textContent = 'Your answer to ' + fn + ' (optional)';
+    $('nx-f-hint').textContent = 'It goes to ' + fn + ' in the caregiver app with what you chose.';
+    acts.textContent = '';
+    if (f.status === 'submitted') { acts.appendChild(btn('nx-btn-p', 'Acknowledge', function () { answer(f, 'acknowledged'); })); acts.appendChild(btn('nx-btn-s', 'Resolve', function () { answer(f, 'resolved'); })); }
+    else if (f.status === 'acknowledged') acts.appendChild(btn('nx-btn-p', 'Mark resolved', function () { answer(f, 'resolved'); }));
+    [].slice.call(acts.querySelectorAll('button')).forEach(function (b) { b.disabled = state.busy; });
+    var inp = $('nx-f-in'); if (document.activeElement !== inp) inp.value = state.drafts[f.id] || '';
+    $('nx-f-out').textContent = state.out;
+  }
+  async function answer(f, status) {
+    if (state.busy) return;
+    var inp = $('nx-f-in'), msg = inp.value.trim();
+    state.busy = true; state.out = 'Saving.'; drawForm();
+    var ok = false;
+    try {
+      var r = await hqFetch(API + '/hq/psw-form/' + encodeURIComponent(f.id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operator_id: currentOp, status: status, hq_response: msg || '' }) });   // acknowledgePSWForm's body
+      var d = await r.json().catch(function () { return {}; }); ok = r.ok && d.success !== false;
+    } catch (e) { ok = false; }
+    state.busy = false;
+    if (ok) { state.drafts[f.id] = ''; inp.value = ''; state.out = (status === 'resolved' ? 'Resolved. ' : 'Acknowledged. ') + first(f.psw_name) + ' is told in the caregiver app.'; if (typeof loadPSWForms === 'function') await loadPSWForms(); }
+    else state.out = 'Not saved. Check the connection and try again; what you wrote is still here.';
+    render(); if (!ok) drawForm(); $('nx-f-out').textContent = state.out;
+  }
+
+  function start() {
+    var sect = $('sect-forms'); if (!sect || !$('nx-forms')) return;
+    $('nx-f-close').addEventListener('click', closeForm);
+    $('nx-f-in').addEventListener('input', saveDraft);
+    $('nx-f-rec').addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeForm(); });
+    if ($('forms-list')) new MutationObserver(function () { render(); }).observe($('forms-list'), { childList: true });   // HQ drew its cards: _pswForms changed
+    render();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 }());
