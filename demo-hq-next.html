@@ -329,6 +329,7 @@
   function pinOk(q, b) { return true; }   // the demo has one signed in caregiver; the lock screen never shows
   PX.today = function () { return TODAY; }; PX.uuid = uuid; PX.addDays = addDays; PX.fullName = fullName;
   PX.certStatusFor = certStatusFor; PX.pswByName = psw; PX.myClients = myClients;
+  PX.fillRow = fill; PX.HQ_PSW_NULLS = HQ_PSW_NULLS;   // a new caregiver row with the columns HQ reads (Onboard O1)
 
   // Pay: periods end on the last Friday of each month (pay_schedule last_friday, as recorded).
   function lastFriday(y, m) { var d = new Date(Date.UTC(y, m + 1, 0, 12)); while (d.getUTCDay() !== 5) d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
@@ -769,27 +770,7 @@
   // SECTION 3, ONBOARD A CLIENT. The rules of server.js 0505b4f4 /client/onboard, /hq/client/:id and /client/onboard/init.
   // Nothing is emailed: the demo has no mail. The family PIN the server draws is never made here (nothing reads it).
   function err(status, e) { return { status: status, json: e }; }
-  R('POST', '/client/onboard', function (q) {
-    var b = q.body, slug = b.slug;
-    if (!slug) return err(400, { error: 'Slug is required' });
-    var client, createdNow = false;
-    if (b.client_name && b.family_email) {
-      var parts = String(b.client_name).trim().split(/\s+/);
-      // OB1: a slug any client holds is refused, with the lowest free numbered one to try.
-      if (bySlug(slug)) { var base = String(slug).trim().replace(/[0-9]+$/, '') || String(slug).trim(), free = null;
-        for (var n = 2; n <= 21 && !free; n++) if (!bySlug(base + n)) free = base + n;
-        return err(409, { error: 'That portal slug is already in use. ' + (free ? 'Try ' + free + '.' : 'Choose another.'), suggested_slug: free }); }
-      client = PX.newClientRow({ portal_slug: slug, first_name: parts[0], last_name: parts.slice(1).join(' ') || '', family_email: b.family_email,
-        family_contact_name: b.family_contact_name || null, assigned_psw: b.assigned_psw || null, client_rate: b.client_rate || 22, psw_rate: b.psw_rate || 19,
-        start_date: b.start_date || null, care_notes: b.care_notes || null, status: 'active' });
-      db.clients.push(client); createdNow = true;
-    } else {
-      client = bySlug(slug); if (!client) return err(404, { error: 'Client not found' });
-    }
-    var psw = client.assigned_psw ? PX.pswByName(client.assigned_psw) : null;
-    return { success: true, email_sent: true, message: 'Welcome email sent', portal_url: 'https://proximitycares.ca/family.html?c=' + encodeURIComponent(client.portal_slug),
-      psw_notified: !!(psw && psw.email), client_id: client.id || null };
-  });
+  // POST /client/onboard and POST /client/onboard/init are in onboard.js (section O1b), as the server answers them.
   var EDITABLE = ['assigned_psw', 'client_rate', 'psw_rate', 'care_notes', 'first_name', 'last_name', 'phone', 'family_email', 'family_contact_name', 'care_type', 'city', 'care_directives',
     'mobility_level', 'cognitive_status', 'medications', 'requires_two_psw', 'two_psw_reason', 'date_of_birth', 'address', 'physician_name', 'physician_phone', 'allergies', 'dnr_status',
     'poa_name', 'poa_phone', 'home_access_instructions', 'insurance_provider', 'insurance_policy', 'service_agreement_url', 'assessment_date', 'reassessment_due', 'client_photo_url',
@@ -970,12 +951,6 @@
     return { success: true };
   });
   // POST /psw/note is in msgs.js (section M1), both branches as live has them.
-  R('POST', '/client/onboard/init', function (q) {
-    var b = q.body, cn = [b.client_first_name, b.client_last_name].filter(Boolean).join(' ').trim(), email = b.family_email || b.client_email;
-    if (!email) return err(400, { error: 'family_email (or client_email) required' });
-    var token = 'demo' + uuid().replace(/-/g, '');
-    return { success: true, token: token, intake_url: 'https://proximitycares.ca/client-onboard.html?token=' + token, expires_at: new Date(Date.now() + 7 * 86400000).toISOString() };
-  });
   // SECTION 3b-1a. AN ENGAGEMENT: the agreement and its bookings. server.js 0505b4f4 POST /hq/engagement (7397) and GET
   // /hq/agreements/:slug (14450), rule for rule. The session is the demo's own (validateHQToken answers this agency), so
   // _auth is OP. Not kept here: the audit_log row the server writes (the demo keeps no audit table).
@@ -1624,6 +1599,7 @@
     if (!String((kind === 'psw' ? r.email : r.family_email) || '').trim()) return 'no email on file';
     return null;
   }
+  PX.portalSkip = portalSkip;   // onboard.js sends the family's welcome by the same rule
   R('GET', '/hq/portal-access', function (q) {
     var kind = q.query.kind === 'family' ? 'family' : q.query.kind === 'psw' ? 'psw' : null;
     if (!kind) return err(400, { error: 'kind must be psw or family' });
@@ -4015,6 +3991,121 @@
     ack(am.form_id, 'acknowledged', 'Approved. Yolanda will cover your visits.', at(-11, '14:00'));
     ack(xa.form_id, 'resolved', 'Thank you. The pharmacy blister pack starts Monday.', at(-5, '15:10'));
   }
+}());
+/* ONBOARD (section O1a). POST /psw/activate as server.js 0505b4f4 answers it (8383 to 8557; extract 4 checks it against main
+   89cfdad before this ships), faults kept:
+    requireOperatorSession (3124): no session 401 "HQ session required. Please log in.", an operator_id in the body or
+      the query that is not the session's 403 "Token does not match operator.".
+    The name and the email are required (400). The server draws the PIN (newStrongPIN, 8379: four digits that pass
+      isStrongPIN; the demo draws four digits that are not all one digit nor a run, its own simple stand in, and never
+      shows it). psw_code is the agency's first two letters, "-P" and the agency's caregiver count plus one.
+    The applicant record is matched by email OR phone, newest first, with an empty phone when none is typed, so any
+      applicant whose phone is empty matches (OUTSTANDING, part 9b, kept); its city, languages, vehicle, experience,
+      certificates and their status (certStatusFor) fill the row.
+    The row is upserted on (operator_id, full_name): a caregiver of that name is overwritten, PIN, status and all (kept).
+    Status active, onboarding complete now.
+    The answer: success, "PSW activated and welcome email sent", the name and the portal address; the PIN is not returned.
+   Left out: the welcome email (the demo sends no mail; the server says sent whether or not it went, kept in the words),
+   the three scheduled onboarding emails, the server's log lines.
+
+   SECTION O1b. POST /client/onboard (0505b4f4 7995 to 8182) and POST /client/onboard/init (15930 to 16008), the same way:
+    Both behind requireOperatorSession. /client/onboard: the slug required (400); with a name and a family email a new
+      client (portal_pin drawn, portal_pin_pending true, rates 22 and 19 by default, status active) unless any agency's
+      client holds the slug (409 with the lowest free numbered slug, freeSlugSuggestion); otherwise the session's own
+      client of that slug (404). The family's welcome is portalSendOne: in the demo, as its Portal Access does, it counts
+      as sent (portal_pin_pending false, portal_invited_at now). The caregiver's notice: psw_notified when she has an
+      email. /client/onboard/init: family_email or client_email required (400); a 64 character token kept for seven days
+      in client_onboard_tokens with the family's email and name and the client's name; its address on
+      proximitycares.ca/client-onboard.html (the intake page is not in the demo). */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  function copy(o) { return JSON.parse(JSON.stringify(o)); }
+  function session(q) {   // requireOperatorSession
+    var h = q.headers || {};
+    if (!(PX.hqToken && h['x-hq-token'] === PX.hqToken)) return { stop: err(401, { error: 'HQ session required. Please log in.' }) };
+    var b = (q.body && typeof q.body === 'object' && !Array.isArray(q.body)) ? q.body : null;
+    var named = [b && b.operator_id, q.query && q.query.operator_id].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (named.some(function (v) { return v !== OP; })) return { stop: err(403, { error: 'Token does not match operator.' }) };
+    if (b && !b.operator_id) b.operator_id = OP;
+    return { op: OP };
+  }
+  function pin4() {   // a stand in for newStrongPIN: never all one digit, never a run up or down
+    for (;;) { var s = String(1000 + Math.floor(Math.random() * 9000)), d = s.split('').map(Number);
+      var same = d.every(function (x) { return x === d[0]; }), up = d.every(function (x, i) { return !i || x === d[i - 1] + 1; }), down = d.every(function (x, i) { return !i || x === d[i - 1] - 1; });
+      if (!same && !up && !down) return s; }
+  }
+  db.applicants = db.applicants || [];
+
+  R('POST', '/psw/activate', function (q) {
+    var s = session(q); if (s.stop) return s.stop;
+    var b = q.body || {}, psw_name = b.psw_name, psw_email = b.psw_email, psw_phone = b.psw_phone;
+    if (!psw_name) return err(400, { error: 'PSW name is required' });
+    if (!psw_email) return err(400, { error: 'PSW email is required' });
+    var opId = s.op, pin = pin4();
+    var prefix = opId.replace(/-/g, '').toUpperCase().slice(0, 2);
+    var pswCount = db.psws.filter(function (p) { return (p.operator_id || OP) === opId; }).length;
+    var psw_code = prefix + '-P' + String(pswCount + 1).padStart(3, '0');
+    var applicantRec = db.applicants.filter(function (a) { return (a.operator_id || OP) === opId && (a.email === psw_email || a.phone === (psw_phone || '')); })
+      .sort(function (x, y) { return x.created_at < y.created_at ? 1 : -1; })[0] || null;
+    var A = applicantRec || {}, cert = PX.certStatusFor, avail = A.availability ? String(A.availability).split('|') : [];
+    var row = {
+      operator_id: opId, full_name: psw_name, email: psw_email, phone: psw_phone || null, pin: pin, status: 'active', psw_code: psw_code,
+      first_name: b.first_name || psw_name.split(' ')[0], last_name: b.last_name || psw_name.split(' ').slice(1).join(' ') || null,
+      city: b.city || A.city || null, languages: b.languages || A.languages || null, vehicle: b.vehicle || A.vehicle || null,
+      years_experience: A.years_experience || null, care_types: A.certifications || null,
+      availability_days: avail[1] ? avail[1].replace('Days:', '').trim() : null, availability_shifts: avail[2] ? avail[2].replace('Shifts:', '').trim() : null,
+      transfers: A.message && String(A.message).indexOf('Transfers:') >= 0 ? String(A.message).split('Transfers:')[1].trim().split('|')[0].trim() : null,
+      psw_cert_url: A.psw_cert_url || null, psw_cert_expiry: A.psw_cert_expiry || null, psw_cert_status: cert('psw_cert', A.psw_cert_url, A.psw_cert_expiry),
+      police_check_url: A.police_check_url || null, police_check_expiry: A.police_check_expiry || null, police_check_status: cert('police_check', A.police_check_url, A.police_check_expiry),
+      cpr_cert_url: A.cpr_cert_url || null, cpr_cert_expiry: A.cpr_cert_expiry || null, cpr_cert_status: cert('cpr_cert', A.cpr_cert_url, A.cpr_cert_expiry),
+      first_aid_url: A.first_aid_url || null, first_aid_expiry: A.first_aid_expiry || null, first_aid_status: cert('first_aid', A.first_aid_url, A.first_aid_expiry),
+      documents_complete: A.documents_complete || false, onboarding_complete: true, onboarding_completed_at: new Date().toISOString()
+    };
+    var old = db.psws.filter(function (p) { return (p.operator_id || OP) === opId && p.full_name === psw_name; })[0];
+    if (old) { var before = copy(old); Object.keys(row).forEach(function (k) { old[k] = row[k]; }); PX.notify('psws', 'UPDATE', old, before); }   // upsert onConflict operator_id,full_name
+    else { row.id = PX.uuid(); row.created_at = new Date().toISOString(); PX.fillRow(row, PX.HQ_PSW_NULLS); db.psws.push(row); PX.notify('psws', 'INSERT', row); }
+    return { success: true, message: 'PSW activated and welcome email sent', psw_name: psw_name, portal_url: 'https://psw.proximitycares.ca?op=' + encodeURIComponent(opId) };   // operatorPortalUrl(opId, 'psw'), PORTAL_DEFAULTS 3514
+  });
+  function bySlug(slug) { return db.clients.filter(function (c) { return c.portal_slug === slug; })[0]; }
+  function hex64() { var a = new Uint8Array(32); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  R('POST', '/client/onboard', function (q) {   // 0505b4f4 7995
+    var s = session(q); if (s.stop) return s.stop;
+    var b = q.body || {}, slug = b.slug, operator_id = s.op, client, createdNow = false;
+    if (!slug) return err(400, { error: 'Slug is required' });
+    if (b.client_name && b.family_email) {
+      var parts = String(b.client_name).trim().split(/\s+/);
+      if (bySlug(slug)) { var base = String(slug).trim().replace(/[0-9]+$/, '') || String(slug).trim(), free = null;   // freeSlugSuggestion
+        for (var n = 2; n <= 21 && !free; n++) if (!bySlug(base + n)) free = base + n;
+        return err(409, { error: 'That portal slug is already in use. ' + (free ? 'Try ' + free + '.' : 'Choose another.'), suggested_slug: free }); }
+      client = PX.newClientRow({ operator_id: operator_id, portal_slug: slug, portal_pin: pin4(), portal_pin_pending: true, first_name: parts[0], last_name: parts.slice(1).join(' ') || '',
+        family_email: b.family_email, family_contact_name: b.family_contact_name || null, assigned_psw: b.assigned_psw || null, client_rate: b.client_rate || 22,
+        psw_rate: b.psw_rate || 19, start_date: b.start_date || null, care_notes: b.care_notes || null, status: 'active' });
+      db.clients.push(client); PX.notify('clients', 'INSERT', client); createdNow = true;
+    } else {
+      client = db.clients.filter(function (c) { return c.portal_slug === slug && (c.operator_id || OP) === operator_id; })[0];
+      if (!client) return err(404, { error: 'Client not found' });
+    }
+    // portalSendOne('family'): its skip rule (Portal Access's), a PIN drawn if none, the waiting claim, then sent; the demo counts a send as sent
+    var why = PX.portalSkip('family', client), emailed = !why;
+    if (emailed) { if (!client.portal_pin) client.portal_pin = pin4(); if (client.portal_pin_pending) client.portal_pin_pending = false; client.portal_invited_at = new Date().toISOString(); }
+    var portalUrl = 'https://proximitycares.ca/family.html?c=' + encodeURIComponent(client.portal_slug);   // operatorPortalUrl(op, 'family', { c })
+    if (!createdNow && !emailed) return { success: false, error: 'The welcome email was not sent: ' + why + '.' };
+    var psw = client.assigned_psw ? db.psws.filter(function (p) { return p.full_name === client.assigned_psw && (p.operator_id || OP) === operator_id; })[0] : null;   // getPSWEmail
+    return { success: true, email_sent: emailed, message: emailed ? 'Welcome email sent' : 'Client saved. The welcome email was not sent (' + why + '); send it from Portal Access.',
+      portal_url: portalUrl, psw_notified: !!(psw && psw.email), client_id: client.id || null };
+  });
+  db.onboardTokens = db.onboardTokens || [];
+  R('POST', '/client/onboard/init', function (q) {   // 0505b4f4 15930
+    var s = session(q); if (s.stop) return s.stop;
+    var b = q.body || {}, constructed = [b.client_first_name, b.client_last_name].filter(Boolean).join(' ').trim();
+    var familyEmail = b.family_email || b.client_email, familyName = b.family_name || constructed || null, clientName = b.client_name || constructed || null;
+    if (!familyEmail) return err(400, { error: 'family_email (or client_email) required' });
+    var token = hex64(), expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    db.onboardTokens.push({ token: token, operator_id: s.op, family_email: familyEmail, family_name: familyName, client_name: clientName, expires_at: expiresAt });
+    return { success: true, token: token, intake_url: 'https://proximitycares.ca/client-onboard.html?token=' + token, expires_at: expiresAt };
+  });
 }());
 /* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
    for it, so the demo adds it to every map through Leaflet's own hooks (the app's code is untouched). The credit

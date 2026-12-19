@@ -331,6 +331,7 @@
   function pinOk(q, b) { return true; }   // the demo has one signed in caregiver; the lock screen never shows
   PX.today = function () { return TODAY; }; PX.uuid = uuid; PX.addDays = addDays; PX.fullName = fullName;
   PX.certStatusFor = certStatusFor; PX.pswByName = psw; PX.myClients = myClients;
+  PX.fillRow = fill; PX.HQ_PSW_NULLS = HQ_PSW_NULLS;   // a new caregiver row with the columns HQ reads (Onboard O1)
 
   // Pay: periods end on the last Friday of each month (pay_schedule last_friday, as recorded).
   function lastFriday(y, m) { var d = new Date(Date.UTC(y, m + 1, 0, 12)); while (d.getUTCDay() !== 5) d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
