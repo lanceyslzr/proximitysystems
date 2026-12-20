@@ -659,6 +659,11 @@
   'use strict';
   var PX = window.PXDemo, R = PX.route, db = PX.db;
   window._hqOperatorId = 'demo-op';
+  // R2 (2026-12-19). An agency opens HQ from its own link (?op=), and HQ keeps that agency (hq_operator_id) so its lock
+  // screen shows the PIN pad. The demo's address has no ?op=, so its lock screen said "No agency link detected" with no
+  // pad, and a visitor whose screen locked (15 minutes idle, armed at sign in since P9) could not get back in. The
+  // engine keeps the demo agency as HQ's first lines do with ?op=, before HQ's lock screen reads it.
+  try { sessionStorage.setItem('hq_operator_id', 'demo-op'); } catch (e) {}
   var TOKEN = PX.hqToken = 'demo-' + PX.uuid();   // known only to this fake server
   R('POST', '/hq/auth', function (q) {
     if (!PX.hqToken) PX.hqToken = 'demo-' + PX.uuid();   // R1: a sign in after a sign out starts a new session
