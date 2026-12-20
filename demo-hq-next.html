@@ -37,14 +37,31 @@
     log.push(entry);
     return new Promise(function (resolve) {
       setTimeout(function () {
+        var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
+        // SECTION G1. THE SERVER'S /hq GATE (0505b4f4 3028 to 3036, requireHQAuth 2676 to 2711): app.use('/hq') runs before every
+        // /hq handler, and no /hq route is registered ahead of it. Every /hq address but /hq/auth, /hq/logout and /hq/branding needs
+        // the session (x-hq-token, ?_hqt or ?token, validateHQToken): without it 401, before any route and before the not-in-the-demo
+        // answer. A query or a JSON body naming another agency is 403; then both are set to the session's agency. A form upload's
+        // fields are read after the gate on the server (multer), so the gate neither checks nor sets them here either.
+        if (u.origin === RAIL && /^\/hq(\/|$)/.test(u.pathname)) {
+          var OP = 'demo-op', sub = u.pathname.slice(3) || '/', hh = headers || {};
+          if (sub !== '/auth' && sub !== '/logout' && sub !== '/branding') {
+            var tok = hh['x-hq-token'] || query._hqt || query.token;
+            if (!(PX.hqToken && tok === PX.hqToken)) { entry.status = 401; return resolve({ status: 401, text: JSON.stringify({ error: 'HQ session required. Please log in.' }), entry: JSON.stringify(entry) }); }
+            var plain = body && typeof body === 'object' && !Array.isArray(body) && !(typeof FormData !== 'undefined' && body instanceof FormData);
+            var named = [query.operator_id, plain ? body.operator_id : undefined].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+            if (named.some(function (v) { return v !== OP; })) { entry.status = 403; return resolve({ status: 403, text: JSON.stringify({ error: 'Token does not match operator.' }), entry: JSON.stringify(entry) }); }
+            if (plain) body.operator_id = OP;
+            query.operator_id = OP;
+          }
+        }
         // Not the demo's server: an outside service (the OSRM routing service). The demo has none, so it answers the
         // way an unreachable service does, and the app takes its own fallback (a straight line, a default ETA).
         if (!hit && u.origin !== RAIL) { entry.status = 'unreachable'; return resolve({ unreachable: true, entry: JSON.stringify(entry) }); }
         // A read the demo does not know answers 200 with success false (the app shows its own empty state); a write answers 501, so an
         // app that checks only the status says it failed instead of claiming it worked (measured: HQ's onboardClientFull checks only r.ok).
         if (!hit) { entry.status = method === 'GET' ? 200 : 501; return resolve({ status: entry.status, text: JSON.stringify({ success: false, error: 'This part is not in the demo yet.' }), entry: JSON.stringify(entry) }); }
-        var params = {}; hit.keys.forEach(function (k, j) { params[k] = decodeURIComponent(m[j + 1]); });
-        var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
+        var params = {}; if (hit) hit.keys.forEach(function (k, j) { params[k] = decodeURIComponent(m[j + 1]); });
         var fail = function (e) { entry.status = 500; entry.error = String(e && e.message || e);
           resolve({ status: 500, text: JSON.stringify({ success: false, error: 'Demo engine error' }), entry: JSON.stringify(entry) }); };
         // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
@@ -329,6 +346,10 @@
   function pinOk(q, b) { return true; }   // the demo has one signed in caregiver; the lock screen never shows
   PX.today = function () { return TODAY; }; PX.uuid = uuid; PX.addDays = addDays; PX.fullName = fullName;
   PX.certStatusFor = certStatusFor; PX.pswByName = psw; PX.myClients = myClients;
+  // O1c. A live caregiver holds her own PIN (portalSendOne reads psw_pin, else pin, and refuses to send without one); the
+  // seed's caregivers are given one here, drawn, never shown (HQ's caregiver fields leave it out, PSW_KEYS). The demo's
+  // caregiver app still signs in with its own PIN (PX.pswPin, psw.js).
+  db.psws.forEach(function (p) { if (!p.pin && !p.psw_pin) p.pin = String(2000 + Math.floor(Math.random() * 7000)); });
   PX.fillRow = fill; PX.HQ_PSW_NULLS = HQ_PSW_NULLS;   // a new caregiver row with the columns HQ reads (Onboard O1)
 
   // Pay: periods end on the last Friday of each month (pay_schedule last_friday, as recorded).
@@ -630,7 +651,16 @@
   window._hqOperatorId = 'demo-op';
   var TOKEN = PX.hqToken = 'demo-' + PX.uuid();   // known only to this fake server
   R('POST', '/hq/auth', function (q) {
-    return { success: true, token: TOKEN, operator_id: 'demo-op', agency_name: db.agency.agency_name };
+    if (!PX.hqToken) PX.hqToken = 'demo-' + PX.uuid();   // R1: a sign in after a sign out starts a new session
+    return { success: true, token: PX.hqToken, operator_id: 'demo-op', agency_name: db.agency.agency_name };
+  });
+  // R1 (2026-12-19). POST /hq/logout (0505b4f4 9716 to 9725; let through by the /hq gate): the session named in
+  // x-hq-token is deleted, and the answer is success whatever happened. Live HQ (f2673d3e, P9) calls it when a session
+  // ends or the screen locks, so a sign in starts a new one.
+  R('POST', '/hq/logout', function (q) {
+    var t = (q.headers || {})['x-hq-token'];
+    if (t && t === PX.hqToken) PX.hqToken = null;
+    return { success: true };
   });
   if (!PX.serverOnly) window.addEventListener('load', function () {
     setTimeout(function () {
@@ -1600,13 +1630,17 @@
     return null;
   }
   PX.portalSkip = portalSkip;   // onboard.js sends the family's welcome by the same rule
+  PX.newPin = function () {   // a stand in for newStrongPIN: four digits, never all one digit, never a run up or down
+    for (;;) { var d = String(1000 + Math.floor(Math.random() * 9000)), a = d.split('').map(Number), same = a.every(function (x) { return x === a[0]; }),
+      up = a.every(function (x, i) { return !i || x === a[i - 1] + 1; }), dn = a.every(function (x, i) { return !i || x === a[i - 1] - 1; }); if (!same && !up && !dn) return d; } };
   R('GET', '/hq/portal-access', function (q) {
     var kind = q.query.kind === 'family' ? 'family' : q.query.kind === 'psw' ? 'psw' : null;
     if (!kind) return err(400, { error: 'kind must be psw or family' });
+    var mine = function (r) { return (r.operator_id || OP) === OP; };   // .eq('operator_id', op) (13149 and 13152)
     var people = kind === 'psw'
-      ? db.psws.slice().sort(function (a, b) { return (a.full_name || '') < (b.full_name || '') ? -1 : (a.full_name || '') > (b.full_name || '') ? 1 : 0; }).map(function (r) { var why = portalSkip('psw', r);
+      ? db.psws.filter(mine).sort(function (a, b) { return (a.full_name || '') < (b.full_name || '') ? -1 : (a.full_name || '') > (b.full_name || '') ? 1 : 0; }).map(function (r) { var why = portalSkip('psw', r);
           return { id: r.id, name: r.full_name || '', email: r.email || '', has_email: !!(r.email && String(r.email).trim()), status: r.status || '', sendable: !why, skip_reason: why, waiting: !!r.pin_pending, sent_at: r.invited_at || null }; })
-      : db.clients.slice().sort(function (a, b) { return (a.first_name || '') < (b.first_name || '') ? -1 : (a.first_name || '') > (b.first_name || '') ? 1 : 0; }).map(function (r) { var why = portalSkip('family', r);
+      : db.clients.filter(mine).sort(function (a, b) { return (a.first_name || '') < (b.first_name || '') ? -1 : (a.first_name || '') > (b.first_name || '') ? 1 : 0; }).map(function (r) { var why = portalSkip('family', r);
           return { id: r.id, name: ((r.first_name || '') + ' ' + (r.last_name || '')).trim(), email: r.family_email || '', has_email: !!(r.family_email && String(r.family_email).trim()), status: r.status || '', sendable: !why, skip_reason: why, waiting: !!r.portal_pin_pending, sent_at: r.portal_invited_at || null }; });
     var waiting = people.filter(function (p) { return p.waiting; }).length;
     return { success: true, kind: kind, people: people, counts: { total: people.length, waiting: waiting, waiting_sendable: people.filter(function (p) { return p.waiting && p.sendable; }).length, no_email: people.filter(function (p) { return !p.has_email; }).length }, send_max: PORTAL_MAX };
@@ -1617,7 +1651,7 @@
     var list = kind === 'psw' ? db.psws : db.clients, pend = kind === 'psw' ? 'pin_pending' : 'portal_pin_pending', sentCol = kind === 'psw' ? 'invited_at' : 'portal_invited_at', ids = [], nextAfter = null;
     if (b.all_waiting === true) {
       var after = typeof b.after === 'string' && UUIDRE.test(b.after.toLowerCase()) ? b.after.toLowerCase() : null;
-      ids = list.filter(function (r) { return r[pend] === true && (!after || String(r.id).toLowerCase() > after); }).map(function (r) { return Object.assign({}, r, { id: String(r.id).toLowerCase() }); })
+      ids = list.filter(function (r) { return (r.operator_id || OP) === OP && r[pend] === true && (!after || String(r.id).toLowerCase() > after); }).map(function (r) { return Object.assign({}, r, { id: String(r.id).toLowerCase() }); })
         .sort(function (x, y) { return x.id < y.id ? -1 : x.id > y.id ? 1 : 0; }).filter(function (r) { return !portalSkip(kind, r); }).slice(0, PORTAL_MAX).map(function (r) { return r.id; });
       if (ids.length === PORTAL_MAX) nextAfter = ids[ids.length - 1];
     } else if (Array.isArray(b.ids)) {
@@ -1626,15 +1660,19 @@
       if (ids.length > PORTAL_MAX) return err(400, { error: 'At most ' + PORTAL_MAX + ' at a time' });
     } else return err(400, { error: 'ids or all_waiting required' });
     var out = { sent: 0, skipped: [], failed: [] };
-    ids.forEach(function (id) {
+    ids.forEach(function (id) {   // portalSendOne (13188): found by id AND the session's agency, the skip rule, the PIN, the claim, sent
       var r = list.filter(function (x) { return String(x.id).toLowerCase() === id && (x.operator_id || OP) === OP; })[0];
       if (!r) { out.failed.push({ id: id, reason: 'not found' }); return; }
       var name = kind === 'psw' ? (r.full_name || '') : ((r.first_name || '') + ' ' + (r.last_name || '')).trim(), why = portalSkip(kind, r);
       if (why) { out.skipped.push({ id: id, name: name, reason: why }); return; }
-      if (r[pend]) r[pend] = false;   // the first send's claim
-      r[sentCol] = new Date().toISOString(); out.sent++;
+      var pin = kind === 'psw' ? ((r.psw_pin != null && r.psw_pin !== '') ? r.psw_pin : r.pin) : r.portal_pin;
+      if (!pin && kind === 'family') pin = r.portal_pin = PX.newPin();   // a family with no PIN is given one (newStrongPIN)
+      if (!pin) { out.failed.push({ id: id, name: name, reason: 'no PIN on file' }); return; }
+      if (r[pend]) r[pend] = false;   // the first send's claim (only one call runs at a time here, so it is never "already being sent")
+      r[sentCol] = new Date().toISOString(); out.sent++;   // the demo sends no mail: a send counts as sent
     });
-    return { success: true, kind: kind, asked: ids.length, sent: out.sent, skipped: out.skipped, failed: out.failed, waiting_left: list.filter(function (r) { return r[pend] === true; }).length, next_after: nextAfter };
+    return { success: true, kind: kind, asked: ids.length, sent: out.sent, skipped: out.skipped, failed: out.failed,
+      waiting_left: list.filter(function (r) { return r[pend] === true && (r.operator_id || OP) === OP; }).length, next_after: nextAfter };
   });
   // SECTION 11, THE CONSENT PDF AND DOCUMENT UPLOAD (Clients section 3b). As server.js 0505b4f4 answers them, faults kept
   // (FINDINGS P89). Nothing is emailed: the demo has no mail.
@@ -4106,6 +4144,130 @@
     db.onboardTokens.push({ token: token, operator_id: s.op, family_email: familyEmail, family_name: familyName, client_name: clientName, expires_at: expiresAt });
     return { success: true, token: token, intake_url: 'https://proximitycares.ca/client-onboard.html?token=' + token, expires_at: expiresAt };
   });
+  // SECTION O1d. THE TWO IMPORTS (0505b4f4 /operator/import-psws 12730 to 12905, /operator/import-clients 12907 to 13074,
+  // their helpers 12663 to 12728, validateFileMime 3298 with MIME_CSV 3295, insertClientFreeSlug 7983). Route by route,
+  // faults kept (FINDINGS P140): multer then requireHQAuth (these are not under /hq, so the route's own check; the form's
+  // operator_id is read after the upload, so another agency in it is 403); the file type by its MIME type; the header
+  // aliases and the refusal of two headers for one field; the dry run; a caregiver already on file left as they are; each
+  // new caregiver gets a PIN and waits (pin_pending) and the code counts on from the agency's caregivers, one number per
+  // row tried; each client gets a PIN, waits (portal_pin_pending), a code, a random slug, and rates 28 and 22 when the
+  // file has none. Nobody is emailed; the server's import notice to the agency is not sent here (the demo has no mail).
+  var MIME_CSV = ['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel'];
+  var CSV_HEADER_ALIASES = { firstname: 'first_name', givenname: 'first_name', forename: 'first_name', lastname: 'last_name', surname: 'last_name',
+    emailaddress: 'email', e_mail: 'email', phonenumber: 'phone', mobile: 'phone', telephone: 'phone', cellphone: 'phone', contactnumber: 'phone',
+    hourlyrate: 'psw_rate', payrate: 'psw_rate', wage: 'psw_rate', billrate: 'client_rate', chargerate: 'client_rate' };
+  function normaliseCSVHeader(h) {
+    var base = String(h || '').toLowerCase().replace(/[\s\-./\\]+/g, '_').replace(/[^a-z0-9_]/g, '').replace(/_+/g, '_').replace(/^_|_$/g, '');
+    var squashed = base.replace(/_/g, '');
+    return CSV_HEADER_ALIASES[base] || CSV_HEADER_ALIASES[squashed] || base;
+  }
+  function parseCSVLine(line) {
+    var result = [], current = '', inQuotes = false;
+    for (var i = 0; i < line.length; i++) { var ch = line[i];
+      if (ch === '"') { if (inQuotes && line[i + 1] === '"') { current += '"'; i++; } else { inQuotes = !inQuotes; } }
+      else if (ch === ',' && !inQuotes) { result.push(current.trim()); current = ''; } else { current += ch; } }
+    result.push(current.trim()); return result;
+  }
+  function csvHeaderCollisions(rawHeaders) {
+    var seen = {}, order = [];
+    (rawHeaders || []).forEach(function (raw) { var text = String(raw == null ? '' : raw).trim(); if (!text) return; var field = normaliseCSVHeader(text); if (!field) return;
+      if (!seen[field]) { seen[field] = []; order.push(field); } seen[field].push(text); });
+    return order.filter(function (f) { return seen[f].length > 1; }).map(function (f) { return { field: f, headers: seen[f] }; });
+  }
+  function csvCollisionError(c) { return c.map(function (x) { return x.headers.join(' and ') + ' both become ' + x.field + ', so one would silently overwrite the other. Keep one and remove the rest.'; }).join(' '); }
+  function uploadSession(q) {   // multer, then requireHQAuth (2676): the form's fields are read by then
+    var fd = q.body, get = function (k) { return fd && typeof fd.get === 'function' ? fd.get(k) : null; }, h = q.headers || {};
+    var tok = h['x-hq-token'] || q.query._hqt || q.query.token;
+    if (!(PX.hqToken && tok === PX.hqToken)) return { stop: err(401, { error: 'HQ session required. Please log in.' }) };
+    var named = [q.query.operator_id, get('operator_id')].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+    if (named.some(function (v) { return v !== OP; })) return { stop: err(403, { error: 'Token does not match operator.' }) };
+    var file = get('file'); if (!(file && typeof file === 'object' && 'size' in file)) file = null;
+    return { op: OP, file: file, dry: get('dry_run') === 'true' || get('dry_run') === true };
+  }
+  function readCSV(file) {   // validateFileMime(req.file, MIME_CSV); the buffer as UTF-8 with \r dropped, lines trimmed, empty ones dropped
+    var type = file.type || 'application/octet-stream';
+    if (MIME_CSV.indexOf(type) < 0) return Promise.resolve({ stop: err(400, { error: 'File type not allowed: ' + type + '. Allowed: ' + MIME_CSV.join(', ') }) });
+    return file.text().then(function (t) { return { lines: t.replace(/\r/g, '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean) }; });
+  }
+  function rowsOf(lines, headers, from, to) {
+    var out = []; for (var i = from; i < to; i++) { var vals = parseCSVLine(lines[i]); if (vals.length < 2) { out.push(null); continue; }
+      var row = {}; headers.forEach(function (h, idx) { row[h] = (vals[idx] || '').trim(); }); out.push(row); } return out;
+  }
+  function dryRun(lines, headers, importable, missing) {
+    var sample = rowsOf(lines, headers, 1, Math.min(lines.length, 6)).filter(Boolean), ignored = headers.filter(function (h) { return h && importable.indexOf(h) < 0; });
+    return { success: true, dry_run: true, rows_detected: lines.length - 1, headers_seen: headers.filter(Boolean),
+      columns_we_import: importable.filter(function (c) { return headers.indexOf(c) >= 0; }), columns_ignored: ignored, required_missing: missing, sample_rows: sample,
+      note: ignored.length ? ignored.length + ' column(s) in this file will NOT be imported.' : 'Every column in this file maps to a field we store. That is not the same as storing every value: see columns_we_import and sample_rows.' };
+  }
+  function prefixOf(op) { return op.replace(/-/g, '').toUpperCase().slice(0, 2); }
+  R('POST', '/operator/import-psws', function (q) {   // 0505b4f4 12730
+    var s = uploadSession(q); if (s.stop) return s.stop;
+    var operator_id = s.op;
+    if (!s.file) return err(400, { error: 'No CSV file uploaded' });
+    return readCSV(s.file).then(function (r) {
+      if (r.stop) return r.stop;
+      var lines = r.lines; if (lines.length < 2) return err(400, { error: 'CSV must have header row + at least one data row' });
+      var rawHeaders = parseCSVLine(lines[0]), headers = rawHeaders.map(normaliseCSVHeader), col = csvHeaderCollisions(rawHeaders);
+      if (col.length) return err(400, { error: 'Two columns in this file mean the same field. ' + csvCollisionError(col), collisions: col });
+      var missing = ['first_name', 'last_name'].filter(function (x) { return headers.indexOf(x) < 0; });
+      if (missing.length) return err(400, { error: 'Missing required columns: ' + missing.join(', ') });
+      var IMPORTABLE = ['first_name', 'last_name', 'email', 'phone', 'city', 'languages', 'psw_rate', 'rate'];
+      if (s.dry) return dryRun(lines, headers, IMPORTABLE, missing);
+      var results = { activated: [], failed: [], skipped: [] };
+      var pswIndex = db.psws.filter(function (p) { return (p.operator_id || OP) === operator_id; }).length;
+      rowsOf(lines, headers, 1, lines.length).forEach(function (row, k) {
+        var i = k + 1; if (!row) return;
+        var firstName = row.first_name || '', lastName = row.last_name || '', fullName = (firstName + ' ' + lastName).trim(), email = row.email || '', phone = row.phone || '';
+        var pswRate = parseFloat(row.psw_rate || row.rate || '') || null;
+        if (!fullName || fullName === ' ') { results.skipped.push('Row ' + i + ': empty name'); return; }
+        if (!email) { results.skipped.push('Row ' + i + ': ' + fullName + ', no email'); return; }
+        pswIndex++;
+        if (db.psws.some(function (p) { return (p.operator_id || OP) === operator_id && p.full_name === fullName; })) { results.skipped.push(fullName + ': already on file, unchanged'); return; }
+        var psw_code = prefixOf(operator_id) + '-P' + String(pswIndex).padStart(3, '0');
+        var row2 = { id: PX.uuid(), created_at: new Date().toISOString(), operator_id: operator_id, full_name: fullName, first_name: firstName, last_name: lastName, email: email, phone: phone || null,
+          pin: pin4(), pin_pending: true, status: 'active', psw_code: psw_code, city: row.city || null, languages: row.languages || null, onboarding_complete: true };
+        if (pswRate) row2.psw_rate = pswRate;
+        PX.fillRow(row2, PX.HQ_PSW_NULLS); db.psws.push(row2); PX.notify('psws', 'INSERT', row2);
+        results.activated.push({ name: fullName, email: email, psw_code: psw_code, has_email: !!email, waiting: true });
+      });
+      return Object.assign({ success: true, operator_id: operator_id }, results, { total: results.activated.length });
+    });
+  });
+  R('POST', '/operator/import-clients', function (q) {   // 0505b4f4 12907
+    var s = uploadSession(q); if (s.stop) return s.stop;
+    var operator_id = s.op;
+    if (!s.file) return err(400, { error: 'No CSV file uploaded' });
+    return readCSV(s.file).then(function (r) {
+      if (r.stop) return r.stop;
+      var lines = r.lines; if (lines.length < 2) return err(400, { error: 'CSV must have header + data rows' });
+      var rawHeaders = parseCSVLine(lines[0]), headers = rawHeaders.map(normaliseCSVHeader), col = csvHeaderCollisions(rawHeaders);
+      if (col.length) return err(400, { error: 'Two columns in this file mean the same field. ' + csvCollisionError(col), collisions: col });
+      var IMPORTABLE_C = ['first_name', 'client_first_name', 'last_name', 'client_last_name', 'family_email', 'email', 'family_phone', 'phone', 'family_name', 'family_contact',
+        'assigned_psw', 'care_notes', 'notes', 'client_rate', 'psw_rate', 'rate'];
+      if (s.dry) { var hasName = headers.indexOf('first_name') >= 0 || headers.indexOf('client_first_name') >= 0; return dryRun(lines, headers, IMPORTABLE_C, hasName ? [] : ['first_name']); }
+      var results = { onboarded: [], failed: [], skipped: [] };
+      var clientIndex = db.clients.filter(function (c) { return (c.operator_id || OP) === operator_id; }).length;
+      rowsOf(lines, headers, 1, lines.length).forEach(function (row, k) {
+        var i = k + 1; if (!row) return;
+        var firstName = row.first_name || row.client_first_name || '', lastName = row.last_name || row.client_last_name || '', familyEmail = row.family_email || row.email || '';
+        var familyPhone = row.family_phone || row.phone || '', familyName = row.family_name || row.family_contact || '', assignedPSW = row.assigned_psw || '', careNotes = row.care_notes || row.notes || '';
+        var clientRate = parseFloat(row.client_rate || row.rate || '28') || 28, pswRate = parseFloat(row.psw_rate || '22') || 22;
+        if (!firstName) { results.skipped.push('Row ' + i + ': empty name'); return; }
+        clientIndex++;
+        var client_code = prefixOf(operator_id) + '-C' + String(clientIndex).padStart(3, '0'), slug = null;
+        for (var t = 0; t < 5 && !slug; t++) {   // insertClientFreeSlug: a slug made by chance, drawn again on a clash
+          var c0 = firstName.toLowerCase().replace(/[^a-z]/g, '') + '-' + lastName.toLowerCase().replace(/[^a-z]/g, '') + '-' + Math.random().toString(36).slice(2, 6);
+          if (!db.clients.some(function (c) { return c.portal_slug === c0; })) slug = c0; }
+        if (!slug) { results.failed.push({ name: firstName + ' ' + lastName, error: 'duplicate key value violates unique constraint' }); return; }
+        var c = PX.newClientRow({ operator_id: operator_id, first_name: firstName, last_name: lastName, family_email: familyEmail || null, family_phone: familyPhone || null,
+          family_contact_name: familyName || null, assigned_psw: assignedPSW || null, care_notes: careNotes || null, client_rate: clientRate, psw_rate: pswRate,
+          portal_pin: pin4(), portal_pin_pending: true, client_code: client_code, status: 'active', portal_slug: slug });
+        db.clients.push(c); PX.notify('clients', 'INSERT', c);
+        results.onboarded.push({ name: firstName + ' ' + lastName, client_code: client_code, has_family_email: !!familyEmail, waiting: true });
+      });
+      return Object.assign({ success: true, operator_id: operator_id }, results, { total: results.onboarded.length });
+    });
+  });
 }());
 /* SECTION 4. The maps. The app creates both maps with the credit switched off; CARTO's and OpenStreetMap's terms ask
    for it, so the demo adds it to every map through Leaflet's own hooks (the app's code is untouched). The credit
@@ -4582,7 +4744,7 @@ input,select,textarea{font-family:var(--sans);font-size:16px;}
 a{color:inherit;text-decoration:none;}
 
 /* LOCK */
-#lock{position:fixed;inset:0;background:var(--bg);z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;text-align:center;padding:20px;}
+#lock{position:fixed;inset:0;background:var(--bg);z-index:5000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;text-align:center;padding:20px;}
 .lock-logo{font-family:var(--serif);font-size:30px;color:var(--text);font-weight:300;letter-spacing:2px;text-align:center;width:100%;max-width:320px;}
 .lock-logo em{color:var(--teal2);font-style:italic;}
 .lock-sub{font-family:var(--mono);font-size:12px;letter-spacing:3px;text-transform:uppercase;color:var(--muted2);}
@@ -6495,6 +6657,40 @@ html:has(#sect-forms.active),body:has(#sect-forms.active){background:#faf8f4!imp
 .nx-f-acts{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:899px){.nx-f-split{grid-template-columns:minmax(0,1fr)}.nx-f-reading .nx-f-list{display:none}.nx-f-rec{position:static;max-height:none}.nx-f-fl{grid-template-columns:1fr;gap:4px}.nx-f-fl dd{margin-bottom:8px}}
 @media (max-width:599px){.nx-forms{padding:16px}.nx-forms h1{font-size:22px;line-height:28px}.nx-f-th{padding:8px 16px}.nx-f-tb{padding:16px}.nx-f-tc{padding:16px}}
+#sect-onboard.active{height:auto!important;min-height:100vh;overflow:visible!important;background:#faf8f4;padding-top:0!important;padding-left:0!important;padding-right:0!important}
+#sect-onboard > :not(#nx-onboard){display:none!important}
+html:has(#sect-onboard.active),body:has(#sect-onboard.active){background:#faf8f4!important}
+.nx-onboard{display:flex;flex-direction:column;gap:24px;padding:32px 48px 24px;color:#1e2420}
+.nx-onboard h1{margin:0;font-size:28px;line-height:36px;font-weight:600;color:#1e2420}
+.nx-onboard h2{margin:0;font-size:18px;line-height:28px;font-weight:600;color:#1e2420}
+.nx-onboard p{margin:0}.nx-onboard [hidden]{display:none!important}
+.nx-o-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start;max-width:1104px}
+.nx-o-side,.nx-o-main{display:flex;flex-direction:column;gap:24px;min-width:0}
+.nx-o-pick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.nx-o-door{display:flex;flex-direction:column;gap:8px;min-height:44px;padding:16px 24px;text-align:left;background:#ffffff;border:1px solid rgba(30,36,32,.12);border-radius:16px;font:inherit;color:#1e2420;cursor:pointer}
+.nx-o-door b{font-size:18px;line-height:28px;font-weight:600}.nx-o-door span{font-size:14px;line-height:20px;color:#4a5550}
+.nx-o-door[aria-pressed="true"]{border-color:#2c5d6b;box-shadow:inset 0 0 0 1px #2c5d6b;background:#f3f8f9}
+.nx-o-door:focus-visible,.nx-o-lnk:focus-visible{outline:2px solid #2c5d6b;outline-offset:2px}
+.nx-o-logins,.nx-o-form{display:flex;flex-direction:column;gap:16px}
+.nx-o-stat{display:flex;gap:24px;flex-wrap:wrap}.nx-o-stat div{display:flex;flex-direction:column}
+.nx-o-stat b{font-size:22px;line-height:28px;font-weight:600;font-variant-numeric:tabular-nums}.nx-o-stat span{font-size:14px;line-height:20px;color:#4a5550}
+.nx-o-hint{font-size:14px;line-height:20px;color:#4a5550}
+.nx-o-sendrow{display:flex;flex-direction:column;gap:8px}.nx-o-sendrow:empty{display:none}
+.nx-o-confirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nx-o-confirm span{flex:1 1 160px;font-size:16px;line-height:24px}
+.nx-o-lnk{align-self:flex-start;min-height:44px;padding:0;background:none;border:0;font:inherit;font-size:16px;color:#2c5d6b;text-decoration:underline;cursor:pointer;text-align:left}
+.nx-o-lnk[aria-pressed="true"]{font-weight:600}
+.nx-o-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.nx-o-w2{grid-column:1 / -1}
+.nx-o-fld{display:flex;flex-direction:column;gap:4px;min-width:0}.nx-o-fld label{font-size:14px;line-height:20px;color:#2c5d6b}
+.nx-o-sub{font-size:13px;line-height:18px;color:#4a5550;overflow-wrap:anywhere}
+.nx-o-inp{width:100%;min-height:44px;box-sizing:border-box;padding:0 12px;border:1px solid rgba(30,36,32,.24);border-radius:12px;font:inherit;font-size:16px;color:#1e2420;background:#ffffff}
+textarea.nx-o-inp{min-height:88px;padding:10px 12px;line-height:24px;resize:vertical}
+.nx-o-file{min-height:44px;font:inherit;font-size:14px;max-width:100%}
+.nx-o-imp{display:flex;flex-direction:column;gap:8px;padding-top:16px;border-top:1px solid rgba(30,36,32,.1)}
+.nx-o-acts{display:flex;gap:8px;flex-wrap:wrap}
+.nx-o-out{font-size:14px;line-height:20px;color:#2c5d6b;white-space:pre-line;overflow-wrap:anywhere}.nx-o-out:empty{display:none}.nx-o-out.nx-o-bad{color:#8a1f11}
+@media (max-width:899px){.nx-o-split{grid-template-columns:minmax(0,1fr)}.nx-o-side{display:contents}.nx-o-pick{order:1}.nx-o-main{order:2}.nx-o-lnk{order:3}.nx-o-logins{order:4}}
+@media (max-width:599px){.nx-onboard{padding:16px}.nx-onboard h1{font-size:22px;line-height:28px}.nx-o-pick,.nx-o-fields{grid-template-columns:minmax(0,1fr)}.nx-o-door{padding:16px}.nx-o-seg-w{width:100%}}
+.nx-onboard #nx-o-how{align-self:flex-start;max-width:100%}
 </style>
 </head>
 <body>
@@ -7105,6 +7301,84 @@ html:has(#sect-forms.active),body:has(#sect-forms.active){background:#faf8f4!imp
 
 <!-- ONBOARD -->
 <div class="section" id="sect-onboard">
+<div class="nx nx-onboard" id="nx-onboard">
+<div class="nx-s-bar">
+<div class="nx-s-head"><h1>Onboard</h1><p class="nx-muted" id="nx-o-sum" aria-live="polite"></p></div>
+</div>
+<div class="nx-o-split">
+<div class="nx-o-side">
+<div class="nx-o-pick" role="group" aria-label="Who are you adding?">
+<button type="button" class="nx-o-door" id="nx-o-d-client" aria-pressed="true" aria-controls="nx-o-main"><b>A new client</b><span>Send the family the intake form, or fill it in yourself.</span></button>
+<button type="button" class="nx-o-door" id="nx-o-d-psw" aria-pressed="false" aria-controls="nx-o-main"><b>A new caregiver</b><span>Add them and send their login.</span></button>
+</div>
+<section class="nx-card nx-o-logins" aria-labelledby="nx-o-lh">
+<h2 id="nx-o-lh">Logins</h2>
+<div class="nx-o-stat" id="nx-o-stat"></div>
+<p class="nx-o-hint" id="nx-o-lt"></p>
+<div class="nx-o-sendrow" id="nx-o-send"></div>
+<p class="nx-o-out" id="nx-o-lout" role="status"></p>
+</section>
+<button type="button" class="nx-o-lnk" id="nx-o-d-import" aria-pressed="false" aria-controls="nx-o-main">Adding many people at once? Import a file.</button>
+</div>
+<div class="nx-o-main" id="nx-o-main">
+<div class="nx-seg" role="group" aria-label="How" id="nx-o-how"><button type="button" id="nx-o-h-family" aria-pressed="true">The family fills it in</button><button type="button" id="nx-o-h-me" aria-pressed="false">I&#8217;ll fill it in</button></div>
+<section class="nx-card nx-o-form" id="nx-o-intake" aria-labelledby="nx-o-ih">
+<h2 id="nx-o-ih">Send the family the intake form</h2>
+<p class="nx-o-hint">They fill in the client&#8217;s details and sign the agreement. The client is added when they send it. The link works for 7 days.</p>
+<div class="nx-o-fields">
+<div class="nx-o-fld nx-o-w2"><label for="nx-o-ie">Family email</label><input class="nx-o-inp" id="nx-o-ie" type="email" autocomplete="off" placeholder="name@example.com"></div>
+<div class="nx-o-fld"><label for="nx-o-if">Family member&#8217;s name</label><input class="nx-o-inp" id="nx-o-if" type="text" autocomplete="off" placeholder="e.g. John Williams"></div>
+<div class="nx-o-fld"><label for="nx-o-ic">Client&#8217;s name, if you know it</label><input class="nx-o-inp" id="nx-o-ic" type="text" autocomplete="off" placeholder="e.g. Margaret Williams"></div>
+</div>
+<div class="nx-o-acts"><button type="button" class="nx-btn nx-btn-p" id="nx-o-ib">Send the intake form</button></div>
+<p class="nx-o-out" id="nx-o-iout" role="status"></p>
+</section>
+<section class="nx-card nx-o-form" id="nx-o-client" aria-labelledby="nx-o-ch" hidden>
+<h2 id="nx-o-ch">Add a client yourself</h2>
+<p class="nx-o-hint">For when you took the details on the phone. The family gets their portal login by email.</p>
+<div class="nx-o-fields">
+<div class="nx-o-fld"><label for="nx-o-cn">Client&#8217;s name</label><input class="nx-o-inp" id="nx-o-cn" type="text" autocomplete="off" placeholder="First and last name"></div>
+<div class="nx-o-fld"><label for="nx-o-cs">Portal address</label><input class="nx-o-inp" id="nx-o-cs" type="text" autocomplete="off" placeholder="made from the name" aria-describedby="nx-o-csh"><span class="nx-o-sub" id="nx-o-csh"></span></div>
+<div class="nx-o-fld"><label for="nx-o-ce">Family email</label><input class="nx-o-inp" id="nx-o-ce" type="email" autocomplete="off" placeholder="name@example.com"></div>
+<div class="nx-o-fld"><label for="nx-o-cf">Family member&#8217;s name</label><input class="nx-o-inp" id="nx-o-cf" type="text" autocomplete="off" placeholder="Used to greet them"></div>
+<div class="nx-o-fld"><label for="nx-o-cr">Client rate, $ an hour</label><input class="nx-o-inp" id="nx-o-cr" type="number" inputmode="decimal" min="0" step="0.5" value="22"></div>
+<div class="nx-o-fld"><label for="nx-o-cp">Caregiver rate, $ an hour</label><input class="nx-o-inp" id="nx-o-cp" type="number" inputmode="decimal" min="0" step="0.5" value="19"></div>
+<div class="nx-o-fld"><label for="nx-o-cc">Caregiver</label><select class="nx-o-inp" id="nx-o-cc"></select></div>
+<div class="nx-o-fld"><label for="nx-o-cd">Start date</label><input class="nx-o-inp" id="nx-o-cd" type="date"></div>
+<div class="nx-o-fld nx-o-w2"><label for="nx-o-cx">Care notes</label><textarea class="nx-o-inp" id="nx-o-cx" rows="3" placeholder="Care needs, schedule, anything the caregiver should know"></textarea></div>
+</div>
+<div class="nx-o-acts"><button type="button" class="nx-btn nx-btn-p" id="nx-o-cb">Add the client and send the family&#8217;s login</button></div>
+<p class="nx-o-out" id="nx-o-cout" role="status"></p>
+</section>
+<section class="nx-card nx-o-form" id="nx-o-psw" aria-labelledby="nx-o-ah" hidden>
+<h2 id="nx-o-ah">Add a caregiver</h2>
+<p class="nx-o-hint">They get their own PIN by email with a link to the caregiver app. Nobody in the office sees the PIN.</p>
+<div class="nx-o-fields">
+<div class="nx-o-fld nx-o-w2"><label for="nx-o-an">Name</label><input class="nx-o-inp" id="nx-o-an" type="text" autocomplete="off" placeholder="First and last name"></div>
+<div class="nx-o-fld"><label for="nx-o-ae">Email</label><input class="nx-o-inp" id="nx-o-ae" type="email" autocomplete="off" placeholder="name@example.com"></div>
+<div class="nx-o-fld"><label for="nx-o-ap">Phone</label><input class="nx-o-inp" id="nx-o-ap" type="tel" autocomplete="off" placeholder="416 555 0100"></div>
+</div>
+<div class="nx-o-acts"><button type="button" class="nx-btn nx-btn-p" id="nx-o-ab">Add and send the login</button></div>
+<p class="nx-o-out" id="nx-o-aout" role="status"></p>
+</section>
+<section class="nx-card nx-o-form" id="nx-o-import" aria-labelledby="nx-o-mh" hidden>
+<h2 id="nx-o-mh">Add many at once</h2>
+<p class="nx-o-hint">Upload a spreadsheet saved as CSV. Nobody is emailed at import: each person waits under Logins until you send their login.</p>
+<div class="nx-o-imp">
+<div class="nx-o-fld"><label for="nx-o-mp">Caregivers</label><span class="nx-o-sub">Columns: first_name, last_name, email, phone, psw_rate</span><input class="nx-o-file" id="nx-o-mp" type="file" accept=".csv,text/csv"></div>
+<div class="nx-o-acts"><button type="button" class="nx-btn nx-btn-s" id="nx-o-mpb">Import caregivers</button></div>
+<p class="nx-o-out" id="nx-o-mpo" role="status"></p>
+</div>
+<div class="nx-o-imp">
+<div class="nx-o-fld"><label for="nx-o-mc">Clients</label><span class="nx-o-sub">Columns: first_name, last_name, family_email, family_name, assigned_psw, client_rate, psw_rate, care_notes</span><input class="nx-o-file" id="nx-o-mc" type="file" accept=".csv,text/csv"></div>
+<div class="nx-o-acts"><button type="button" class="nx-btn nx-btn-s" id="nx-o-mcb">Import clients</button></div>
+<p class="nx-o-out" id="nx-o-mco" role="status"></p>
+</div>
+</section>
+</div>
+</div>
+</div>
+
   <div class="section-header"><span class="section-title">Activate Staff + Onboard Clients</span></div>
 
   <!-- ── ONBOARDING GUIDE ─────────────────────────────────────────────── -->
@@ -9206,21 +9480,30 @@ function hqFetch(url, opts = {}) {
 // so there it means the session has ended. Other /hq routes also answer 401 to a wrong PIN typed
 // into a form, so nothing here treats every 401 as an ended session.
 async function hqLoad(url) {
+  // P9. The sign in count when the request went out (gen): a "Sign in" note drawn for its answer can end only that
+  // session, never one a sign in started while the request was out.
+  const gen = _hqSessGen;
   try {
     const res = await hqFetch(url);
     const d = await res.json().catch(() => null);
-    return { ok: res.ok && !!d && d.success !== false, status: res.status, d };
-  } catch (e) { return { ok: false, status: 0, d: null }; }
+    return { ok: res.ok && !!d && d.success !== false, status: res.status, d, gen };
+  } catch (e) { return { ok: false, status: 0, d: null, gen }; }
 }
 // What a screen says when it could not load. what is fixed text from this file; retry is the
 // name of the function that drew the screen. A 401 is the ended session; a 403 is a session that
 // belongs to another agency than the page names; for both, signing in again is the way on, and
 // any open sheet is closed first so it cannot stay on top of the next session.
+// P9. Counts sign ins on this page. A "Sign in" note carries the count it was drawn under, so a note left in a
+// sheet under the lock cannot end the session of the sign in that came after it.
+let _hqSessGen = 0;
 function hqLoadFailedHtml(r, what, retry) {
   const ended = !!r && (r.status === 401 || r.status === 403);
   const msg = ended ? 'Your HQ session has ended, so ' + what + ' cannot be shown. Sign in again.'
                     : 'Could not load ' + what + '. Nothing is shown rather than a number that may be wrong.';
-  const act = ended ? 'closeAllSheets();hqSessionEnded()' : retry;
+  // P9. A note drawn for a session that a sign in has since replaced reloads under the new one instead, and closes
+  // nothing, so a sheet with work in it stays open.
+  const gen = r && r.gen !== undefined ? r.gen : _hqSessGen;
+  const act = ended ? 'if (' + gen + ' === _hqSessGen) { closeAllSheets(); hqSessionEnded(' + gen + '); } else { ' + retry + ' }' : retry;
   return '<div class="hq-load-failed" style="font-family:var(--mono);font-size:12px;line-height:1.5;color:var(--amber);padding:12px 0;">' + msg
     + ' <button type="button" onclick="' + act + '" style="background:none;border:1px solid var(--border2);border-radius:6px;color:var(--text);font:inherit;padding:2px 8px;cursor:pointer;">'
     + (ended ? 'Sign in' : 'Try again') + '</button></div>';
@@ -9296,7 +9579,7 @@ let currentOp = window._hqOperatorId || sessionStorage.getItem('hq_operator_id')
 let currentOpName = window._hqOperatorName || sessionStorage.getItem('hq_operator_name') || 'My Agency';
 
 /* HQ REALTIME (mirrors the PSW portal; additive, 30s polling stays as the fallback) */
-let _hqSupaClient = null, _hqRealtimeCh = null, _hqRtDebounce = {};
+let _hqSupaClient = null, _hqRealtimeCh = null, _hqRtDebounce = {}, _hqRtGen = 0;
 function _hqRtHit(key, fn){
   if (_hqRtDebounce[key]) clearTimeout(_hqRtDebounce[key]);
   _hqRtDebounce[key] = setTimeout(() => { try { fn(); } catch(e){} }, 800);
@@ -9311,6 +9594,8 @@ async function _hqRefreshLive(){
     const _from = new Date(Date.now() - 90*86400000).toLocaleDateString('en-CA',{timeZone:'America/Toronto'});
     const _r = await fetch(`${API}/hq/visits?operator_id=${currentOp}&limit=500&from_date=${_from}`, { headers: _h });
     const _d = await _r.json();
+    // P9. A refresh out at a lock draws nothing behind it: its redraws fetch, and would fetch with no session.
+    if (_h['x-hq-token'] !== (window._hqToken || sessionStorage.getItem('hq_token') || '')) return;
     if (_d && _d.visits) D.visits = _d.visits;
   } catch(e) { return; }
   try {
@@ -9324,7 +9609,10 @@ async function _hqRefreshLive(){
 }
 async function initHQRealtime(){
   try {
-    if (_hqSupaClient || !window.supabase) return;
+    // P9. One channel at a time, and again after an unlock: the guard is the channel, not the client, and a
+    // channel asked for before a lock or sign out (hqStopBackground moves _hqRtGen on) is never opened after it.
+    if (_hqRealtimeCh || !window.supabase) return;
+    const gen = _hqRtGen;
     const token = window._hqToken || sessionStorage.getItem('hq_token') || '';
     if (!token) return;
     const r = await fetch(`${API}/hq/realtime-config`, { headers: { 'x-hq-token': token } });
@@ -9332,7 +9620,8 @@ async function initHQRealtime(){
     const url = ((d.supabase && d.supabase.url) || '').trim();
     const anon = ((d.supabase && d.supabase.anon_key) || '').trim();
     if (!url || !anon) return;
-    _hqSupaClient = window.supabase.createClient(url, anon, { realtime: { params: { eventsPerSecond: 2 } } });
+    if (gen !== _hqRtGen || _hqRealtimeCh) return;
+    if (!_hqSupaClient) _hqSupaClient = window.supabase.createClient(url, anon, { realtime: { params: { eventsPerSecond: 2 } } });
     const op = currentOp;
     _hqRealtimeCh = _hqSupaClient
       .channel('hq_' + String(op).replace(/[^a-z0-9]/gi,'_').toLowerCase())
@@ -9395,7 +9684,17 @@ function lk(k) {
             if (solEl) solEl.textContent = d.agency_name;
           }
           document.getElementById('lock').style.display = 'none';
+          // P9. The cover comes off and the idle lock is armed first, so a render that throws below cannot leave the
+          // app unusable or never locking; the lock screen's message is cleared, with any timer still due to hide one;
+          // and notes drawn for the session before this one end nothing.
+          hqCoverUnderLock(false);
+          _hqSessGen++;
+          clearTimeout(_lockErrTimer);
+          { const _le = document.getElementById('lock-err'); if (_le) _le.classList.remove('show'); }
           document.getElementById('app').style.display = 'block';
+          // The 15 minute idle lock was armed only when a reload restored the session, never by a sign in. Armed
+          // once the app shows, since resetIdleTimer arms only then.
+          startHQIdleTimer();
           // Show loading state immediately before data arrives
           const todayShifts = document.getElementById('today-shifts-list');
           if (todayShifts) todayShifts.innerHTML = '<div style="padding:16px;text-align:center;font-family:var(--mono);font-size:12px;color:var(--muted);letter-spacing:2px;">LOADING...</div>';
@@ -9419,7 +9718,8 @@ function lk(k) {
           errEl.classList.add('show');
           for (let i=0;i<4;i++) document.getElementById('d'+i).classList.remove('filled');
           lockIn = '';
-          setTimeout(() => {
+          clearTimeout(_lockErrTimer);
+          _lockErrTimer = setTimeout(() => {
             errEl.classList.remove('show');
             errEl.textContent = 'Incorrect PIN';
           }, 4000);
@@ -9434,7 +9734,8 @@ function lk(k) {
         errEl.classList.add('show');
         for (let i=0;i<4;i++) document.getElementById('d'+i).classList.remove('filled');
         lockIn = '';
-        setTimeout(() => {
+        clearTimeout(_lockErrTimer);
+        _lockErrTimer = setTimeout(() => {
           errEl.classList.remove('show');
           errEl.textContent = 'Incorrect PIN';
         }, 3000);
@@ -9443,6 +9744,8 @@ function lk(k) {
   }
 }
 function ld() { lockIn = lockIn.slice(0,-1); updateDots(); }
+// P9. The one timer that hides the lock screen's message, so a timer left from a wrong PIN cannot hide a newer one.
+let _lockErrTimer = null;
 
 // KB (BUILD_PLAN 4.102). THE KEYBOARD DRIVES THE PIN PAD ON A LAPTOP. A digit
 // on the top row or the number pad presses the same key a tap does, and
@@ -9453,7 +9756,8 @@ function ld() { lockIn = lockIn.slice(0,-1); updateDots(); }
 document.addEventListener('keydown', function (e) {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   const t = e.target;
-  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable) && t.getClientRects().length) return;
+  // P9. Only a field on the lock screen itself steps aside: a field in a sheet under the lock still has layout.
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable) && t.getClientRects().length && t.closest && t.closest('#lock')) return;
   const pad = document.querySelector('#lock .lock-pad');
   if (!pad || pad.getClientRects().length === 0) return;
   if (/^[0-9]$/.test(e.key)) { e.preventDefault(); lk(e.key); }
@@ -9826,8 +10130,18 @@ async function loadClientVitals(clientName) {
 // P8. THE ENDED SESSION, ONE ROUTINE: loadAll's own 401 branch, moved here unchanged so a money
 // screen's "Sign in" does exactly what the overview does: stop polling, forget the token, show
 // the lock screen.
-function hqSessionEnded() {
-  if (window._pollInterval) { clearTimeout(window._pollInterval); window._pollInterval = null; }
+function hqSessionEnded(gen) {
+  // P9. Every background job stops (hqStopBackground) and nothing under the lock screen can take a key. The
+  // session is ended on the server too: after a 401 it is already gone, but after a 403 (a session of another
+  // agency than the page names) it was still alive. The message is said only when a session was in use, and on
+  // the lock screen itself: the toast lives inside #app, which is hidden here, so it was never seen. A "Sign in"
+  // note drawn for a session that a sign in has since replaced passes its generation and ends nothing.
+  if (gen !== undefined && gen !== _hqSessGen) return;
+  const _tok = window._hqToken || sessionStorage.getItem('hq_token') || '';
+  const _wasIn = !!_tok;
+  hqStopBackground();
+  hqCoverUnderLock(true);
+  if (_tok) fetch(`${API}/hq/logout`, { method: 'POST', headers: { 'x-hq-token': _tok }, keepalive: true }).catch(() => {});
   window._hqToken = null;
   try { sessionStorage.removeItem('hq_auth'); } catch(e) {}
   try { sessionStorage.removeItem('hq_token'); } catch(e) {}
@@ -9837,7 +10151,8 @@ function hqSessionEnded() {
   const lockEl = document.getElementById('lock');
   if (appEl) appEl.style.display = 'none';
   if (lockEl) lockEl.style.display = 'flex';
-  showToast('Session expired, please re-enter your PIN', 'err');
+  const _le = document.getElementById('lock-err');
+  if (_wasIn && _le) { clearTimeout(_lockErrTimer); _le.textContent = 'Session expired, please re-enter your PIN'; _le.classList.add('show'); }
 }
 
 // ── WIRE INTO showSect ──
@@ -9847,11 +10162,18 @@ async function loadAll(spin=false) {
   if (_hqFetching) return;
   _hqFetching = true;
   if(spin) { const b=document.getElementById('refresh-btn'); if(b){b.classList.add('refresh-spin'); setTimeout(()=>b.classList.remove('refresh-spin'),800);} }
+  let _usedTok = '';
   try {
     const _headers = { 'x-hq-token': window._hqToken || sessionStorage.getItem('hq_token') || '' };
+    _usedTok = _headers['x-hq-token'];
+    // P9. Whether the tab still holds the token this load began with. A lock, a sign out or a sign in can come
+    // while it waits; after each wait it goes on only for the session it began with, so a load already out at a
+    // lock draws nothing and asks for nothing behind it.
+    const _held = () => _usedTok === (window._hqToken || sessionStorage.getItem('hq_token') || '');
 
     // ── STEP 1: Overview, critical path ─────────────────────────────────────
     const overviewRes = await fetch(`${API}/hq/overview?operator_id=${currentOp}`, { headers: _headers });
+    if (!_held()) return;
 
     // 401 = session expired, show lock screen, stop polling, do not toast
     if (overviewRes.status === 401) { hqSessionEnded(); return; }
@@ -9862,6 +10184,7 @@ async function loadAll(spin=false) {
     }
 
     const freshD = await overviewRes.json();
+    if (!_held()) return;
     if (!freshD.success) throw new Error(freshD.error || 'Overview API error');
     D = freshD;
 
@@ -9918,6 +10241,7 @@ async function loadAll(spin=false) {
         })
         .catch(() => {}),
     ]);
+    if (!_held()) return;
 
     // ── STEP 3: Render ────────────────────────────────────────────────────────
     window._sentimentData = null;
@@ -9954,6 +10278,10 @@ async function loadAll(spin=false) {
     }
   } finally {
     _hqFetching = false;
+    // P9. One load at a time, so a sign in that came while this one was out could not start its own: run it now,
+    // for the session the tab holds.
+    const _nowTok = window._hqToken || sessionStorage.getItem('hq_token') || '';
+    if (_nowTok && _nowTok !== _usedTok) setTimeout(() => loadAll(false), 0);
   }
 }
 function renderAll() {
@@ -10138,13 +10466,13 @@ function renderLeads() {
     const name = [l.first_name,l.last_name].filter(Boolean).join(' ') || l.email?.split('@')[0] || l.phone || 'Lead #'+l.id?.slice(-4);
     const st = l.status||'new';
     return `
-    <div class="lead-swipe-wrap" id="swipe-wrap-${l.id}">
-      <div class="lead-swipe-inner card" id="swipe-inner-${l.id}" style="margin:0;border-radius:10px;overflow:hidden;">
-        <div class="card-header" onclick="openLeadDetail('${l.id}')">
+    <div class="lead-swipe-wrap" id="swipe-wrap-${escHtml(l.id)}">
+      <div class="lead-swipe-inner card" id="swipe-inner-${escHtml(l.id)}" style="margin:0;border-radius:10px;overflow:hidden;">
+        <div class="card-header" data-lead-id="${escHtml(l.id)}" onclick="openLeadDetail(this.dataset.leadId)">
           <div style="flex:1;min-width:0;">
-            <div class="card-name">${name}</div>
-            <div class="card-sub">${l.phone?`<a href="tel:${l.phone}" onclick="event.stopPropagation()">${l.phone}</a>`:l.email||'—'}</div>
-            <div class="card-meta">${[l.care_type_interest,l.urgency,l.city].filter(Boolean).join(' · ')}</div>
+            <div class="card-name">${escHtml(name)}</div>
+            <div class="card-sub">${l.phone?`<a href="tel:${escHtml(l.phone)}" onclick="event.stopPropagation()">${escHtml(l.phone)}</a>`:(l.email?escHtml(l.email):'\u2014')}</div>
+            <div class="card-meta">${escHtml([l.care_type_interest,l.urgency,l.city].filter(Boolean).join(' · '))}</div>
             <div class="seq-row">
               <div class="sdot ${l.day1_sent?'done':'pending'}"></div>
               <div class="sdot ${l.day3_sent?'done':'pending'}"></div>
@@ -10153,19 +10481,19 @@ function renderLeads() {
             </div>
           </div>
           <div class="card-right">
-            <span class="badge b-${st}">${st}</span>
+            <span class="badge b-${escHtml(st)}">${escHtml(st)}</span>
             <div class="card-age">${ago(l.created_at)}</div>
           </div>
         </div>
         <div class="card-actions">
-          ${l.phone?`<div class="card-act call" onclick="window.location.href='tel:${l.phone}'">Call</div>`:''}
-          ${l.phone?`<div class="card-act" onclick="window.location.href='sms:${l.phone}'">Text</div>`:''}
-          <div class="card-act warn" onclick="openStatusSheet('${l.id}')">Status</div>
-          <div class="card-act ok" onclick="convertLead('${l.id}','${l.email||''}')">✓ Convert</div>
-          ${l.email?`<div class="card-act" onclick="sendIntakeLinkFromLead('${l.email}','${(l.first_name||'')+' '+(l.last_name||'')}'.trim(),'')" style="font-size:11px;min-height:44px;touch-action:manipulation;">Intake Link</div>`:''}
+          ${l.phone?`<div class="card-act call" data-phone="${escHtml(l.phone)}" onclick="window.location.href='tel:'+this.dataset.phone">Call</div>`:''}
+          ${l.phone?`<div class="card-act" data-phone="${escHtml(l.phone)}" onclick="window.location.href='sms:'+this.dataset.phone">Text</div>`:''}
+          <div class="card-act warn" data-lead-id="${escHtml(l.id)}" onclick="openStatusSheet(this.dataset.leadId)">Status</div>
+          <div class="card-act ok" data-lead-id="${escHtml(l.id)}" data-email="${escHtml(l.email||'')}" onclick="convertLead(this.dataset.leadId,this.dataset.email)">✓ Convert</div>
+          ${l.email?`<div class="card-act" data-email="${escHtml(l.email)}" data-name="${escHtml(((l.first_name||'')+' '+(l.last_name||'')).trim())}" onclick="sendIntakeLinkFromLead(this.dataset.email,this.dataset.name,'')" style="font-size:11px;min-height:44px;touch-action:manipulation;">Intake Link</div>`:''}
         </div>
       </div>
-      <div class="lead-swipe-delete" id="swipe-del-${l.id}" data-lead-id="${l.id}" onclick="deleteLeadFromSwipe('${l.id}')">
+      <div class="lead-swipe-delete" id="swipe-del-${escHtml(l.id)}" data-lead-id="${escHtml(l.id)}" onclick="deleteLeadFromSwipe(this.dataset.leadId)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
         Delete
       </div>
@@ -10263,24 +10591,24 @@ function openLeadDetail(id) {
   const name = `${l.first_name||''} ${l.last_name||''}`.trim();
   document.getElementById('lead-sheet-title').textContent = name;
   document.getElementById('lead-sheet-body').innerHTML = `
-    <div class="cpf"><div class="cpf-lbl">Email</div><div class="cpf-val">${l.email?`<a href="mailto:${l.email}">${l.email}</a>`:'—'}</div></div>
-    <div class="cpf"><div class="cpf-lbl">Phone</div><div class="cpf-val">${l.phone?`<a href="tel:${l.phone}">${l.phone}</a>`:'—'}</div></div>
+    <div class="cpf"><div class="cpf-lbl">Email</div><div class="cpf-val">${l.email?`<a href="mailto:${escHtml(l.email)}">${escHtml(l.email)}</a>`:'\u2014'}</div></div>
+    <div class="cpf"><div class="cpf-lbl">Phone</div><div class="cpf-val">${l.phone?`<a href="tel:${escHtml(l.phone)}">${escHtml(l.phone)}</a>`:'\u2014'}</div></div>
     <div class="cpf"><div class="cpf-lbl">City</div><div class="cpf-val">${escHtml(l.city||'')||'—'}</div></div>
     <div class="cpf"><div class="cpf-lbl">Care for</div><div class="cpf-val">${escHtml(l.care_needed_for||'')||'—'}</div></div>
     <div class="cpf"><div class="cpf-lbl">Care type</div><div class="cpf-val">${escHtml(l.care_type_interest||'')||'—'}</div></div>
     <div class="cpf"><div class="cpf-lbl">Urgency</div><div class="cpf-val">${escHtml(l.urgency||'')||'—'}</div></div>
     <div class="cpf"><div class="cpf-lbl">Preferred time</div><div class="cpf-val">${escHtml(l.preferred_time||'')||'—'}</div></div>
-    <div class="cpf"><div class="cpf-lbl">Source</div><div class="cpf-val">${l.source||'—'}</div></div>
-    <div class="cpf"><div class="cpf-lbl">Status</div><div class="cpf-val"><span class="badge b-${l.status||'new'}">${l.status||'new'}</span></div></div>
+    <div class="cpf"><div class="cpf-lbl">Source</div><div class="cpf-val">${escHtml(l.source||'')||'\u2014'}</div></div>
+    <div class="cpf"><div class="cpf-lbl">Status</div><div class="cpf-val"><span class="badge b-${escHtml(l.status||'new')}">${escHtml(l.status||'new')}</span></div></div>
     <div class="cpf"><div class="cpf-lbl">Follow-ups</div><div class="cpf-val" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
       <span class="badge ${l.day1_sent?'b-converted':'b-dead'}">Day 1 ${l.day1_sent?'✓':'pending'}</span>
       <span class="badge ${l.day3_sent?'b-converted':'b-dead'}">Day 3 ${l.day3_sent?'✓':'pending'}</span>
       <span class="badge ${l.day7_sent?'b-converted':'b-dead'}">Day 7 ${l.day7_sent?'✓':'pending'}</span>
     </div></div>
-    <div class="cpf"><div class="cpf-lbl">Notes</div><div class="cpf-val">${l.notes||'<span class="cpf-empty">No notes</span>'}</div></div>
+    <div class="cpf"><div class="cpf-lbl">Notes</div><div class="cpf-val">${l.notes?escHtml(l.notes):'<span class="cpf-empty">No notes</span>'}</div></div>
     <div class="cpf"><div class="cpf-lbl">Created</div><div class="cpf-val">${fmtdt(l.created_at)}</div></div>
-    <button class="sbtn" style="margin-top:12px;" onclick="openStatusSheet('${l.id}');closeSheet('lead-sheet');">Update Status</button>
-    <button class="sbtn ghost" style="margin-top:8px;" onclick="convertLead('${l.id}','${l.email||''}');closeSheet('lead-sheet');">Mark Converted + Stop Emails</button>`;
+    <button class="sbtn" style="margin-top:12px;" data-lead-id="${escHtml(l.id)}" onclick="openStatusSheet(this.dataset.leadId);closeSheet('lead-sheet');">Update Status</button>
+    <button class="sbtn ghost" style="margin-top:8px;" data-lead-id="${escHtml(l.id)}" data-email="${escHtml(l.email||'')}" onclick="convertLead(this.dataset.leadId,this.dataset.email);closeSheet('lead-sheet');">Mark Converted + Stop Emails</button>`;
   openSheet('lead-sheet');
 }
 
@@ -12686,6 +13014,14 @@ function hqDocUrl(raw, kind) {
   const route = kind === 'client' ? 'client-document' : 'psw-document';
   return `${API}/hq/${route}?path=${encodeURIComponent(path)}&_hqt=${encodeURIComponent(tok)}`;
 }
+// P9. A document link drawn in an earlier session (a sheet left open under the lock, then unlocked) carries a
+// token that a lock has ended. At the click, the token in it becomes the one this tab holds now.
+document.addEventListener('click', function (e) {
+  const a = e.target && e.target.closest ? e.target.closest('a[href*="_hqt="]') : null;
+  if (!a) return;
+  const cur = window._hqToken || sessionStorage.getItem('hq_token') || '';
+  if (cur) a.href = a.href.replace(/([?&]_hqt=)[^&#]*/, '$1' + encodeURIComponent(cur));
+}, true);
 
 // B118. PORTED FROM family.html:3285 famDropPhoto, CARVE-OUT AND ALL.
 //
@@ -12711,6 +13047,15 @@ function hqDropPhoto(img) {
   const cell = img && img.closest ? img.closest('.hq-photo-cell') : null;
   if (!cell) return;
   const src = String((img && img.getAttribute && img.getAttribute('src')) || '');
+  // P9. A photo drawn with an earlier session's token fails for that reason alone (a lock ends the session). It is
+  // asked for once more with the token this tab holds now and is never removed for it; with no session at all it
+  // is left as it is.
+  const _m = src.match(/[?&]_hqt=([^&#]*)/);
+  const _cur = window._hqToken || sessionStorage.getItem('hq_token') || '';
+  if (_m && decodeURIComponent(_m[1]) !== _cur) {
+    if (_cur && img.dataset && !img.dataset.hqTokRetried) { img.dataset.hqTokRetried = '1'; img.src = src.replace(/([?&]_hqt=)[^&#]*/, '$1' + encodeURIComponent(_cur)); }
+    return;
+  }
   if (/\.(heic|heif|tif|tiff)(\?|$)/i.test(src)) {
     cell.setAttribute('title', 'This photo cannot be displayed in this browser');
     cell.style.opacity = '0.4';
@@ -13118,22 +13463,22 @@ function renderCRM() {
       const canFwd = si < stages.length - 1;
       const stageLabel = (isOperatorView ? CRM_STAGE_LABELS_SYS : CRM_STAGE_LABELS_CARE);
       const demoSlug = (agency.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''));
-      return `<div class="crm-card${stage==='closed'?' closed':''}" draggable="true" ondragstart="crmDragStart(event,'${l.id}','${isSeed?'seed':'db'}','${stage}')">
+      return `<div class="crm-card${stage==='closed'?' closed':''}" draggable="true" data-lead-id="${escHtml(l.id)}" ondragstart="crmDragStart(event,this.dataset.leadId,'${isSeed?'seed':'db'}','${stage}')">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;">
           <div style="min-width:0;flex:1;">
-            <div class="crm-card-name">${name}</div>
-            <div class="crm-card-agency">${agency}${city?' · '+city:''}</div>
-            <div class="crm-card-meta">${date}${l.source?' · '+l.source:''}</div>
+            <div class="crm-card-name">${escHtml(name)}</div>
+            <div class="crm-card-agency">${escHtml(agency)}${city?' · '+escHtml(city):''}</div>
+            <div class="crm-card-meta">${date}${l.source?' · '+escHtml(l.source):''}</div>
           </div>
-          <button data-del-id="${l.id}" data-del-type="${isSeed?'seed':'db'}" data-del-name="${name.replace(/"/g,'&quot;')}" onclick="crmDelete(this.dataset.delId,this.dataset.delType,this.dataset.delName,event)" style="flex-shrink:0;font-size:13px;color:var(--muted);background:none;border:none;padding:2px 4px;line-height:1;cursor:pointer;touch-action:manipulation;" title="Delete">✕</button>
+          <button data-del-id="${escHtml(l.id)}" data-del-type="${isSeed?'seed':'db'}" data-del-name="${escHtml(name)}" onclick="crmDelete(this.dataset.delId,this.dataset.delType,this.dataset.delName,event)" style="flex-shrink:0;font-size:13px;color:var(--muted);background:none;border:none;padding:2px 4px;line-height:1;cursor:pointer;touch-action:manipulation;" title="Delete">✕</button>
         </div>
-        ${l.notes?`<div style="font-size:11px;color:var(--muted);margin-bottom:6px;line-height:1.4;">${l.notes.slice(0,80)}${l.notes.length>80?'...':''}</div>`:''}
+        ${l.notes?`<div style="font-size:11px;color:var(--muted);margin-bottom:6px;line-height:1.4;">${escHtml(l.notes.slice(0,80))}${l.notes.length>80?'...':''}</div>`:''}
         <div class="crm-card-acts">
-          ${l.phone?`<a href="tel:${l.phone}" class="crm-card-btn call" onclick="event.stopPropagation()"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" style="display:inline;vertical-align:middle;margin-right:3px"><path d="M2 2h2.5l1 2.5-1.5 1a6 6 0 0 0 3 3l1-1.5L10.5 8V10c-5 .5-9-4-8.5-8z" stroke="#6dbdd4" stroke-width="1.2" stroke-linejoin="round"/></svg>Call</a>`:''}
-          ${l.email?`<a href="mailto:${l.email}" class="crm-card-btn demo" onclick="event.stopPropagation()">✉ Email</a>`:''}
+          ${l.phone?`<a href="tel:${escHtml(l.phone)}" class="crm-card-btn call" onclick="event.stopPropagation()"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" style="display:inline;vertical-align:middle;margin-right:3px"><path d="M2 2h2.5l1 2.5-1.5 1a6 6 0 0 0 3 3l1-1.5L10.5 8V10c-5 .5-9-4-8.5-8z" stroke="#6dbdd4" stroke-width="1.2" stroke-linejoin="round"/></svg>Call</a>`:''}
+          ${l.email?`<a href="mailto:${escHtml(l.email)}" class="crm-card-btn demo" onclick="event.stopPropagation()">✉ Email</a>`:''}
           <a href="https://proximitysystems.ca/${demoSlug}-premium.html" target="_blank" class="crm-card-btn demo" onclick="event.stopPropagation()">Demo</a>
-          ${canFwd?`<button class="crm-card-btn move" onclick="crmMove('${l.id}','${isSeed?'seed':'db'}','${stages[si+1]}',event)">→ ${CRM_STAGE_LABELS[stages[si+1]]}</button>`:''}
-          ${canBack?`<button class="crm-card-btn" onclick="crmMove('${l.id}','${isSeed?'seed':'db'}','${stages[si-1]}',event)" style="font-size:11px;opacity:.5;">← Back</button>`:''}
+          ${canFwd?`<button class="crm-card-btn move" data-lead-id="${escHtml(l.id)}" onclick="crmMove(this.dataset.leadId,'${isSeed?'seed':'db'}','${stages[si+1]}',event)">→ ${CRM_STAGE_LABELS[stages[si+1]]}</button>`:''}
+          ${canBack?`<button class="crm-card-btn" data-lead-id="${escHtml(l.id)}" onclick="crmMove(this.dataset.leadId,'${isSeed?'seed':'db'}','${stages[si-1]}',event)" style="font-size:11px;opacity:.5;">← Back</button>`:''}
         </div>
       </div>`;
     }).join('');
@@ -15664,6 +16009,7 @@ async function saveShift(addAnother = false) {
       const clientObj = (D.clients||[]).find(x => (`${x.first_name||''} ${x.last_name||''}`.trim()) === client);
       const isTwoPsw = clientObj?.requires_two_psw && psw2;
       // Fire all creates in parallel for speed
+      const _sgen = _hqSessGen;
       const results = await Promise.all(uniqueDates.map(async d => {
         // Generate a shared joint_booking_id per date for 2-person visits
         const jointBookingId = isTwoPsw ? crypto.randomUUID() : null;
@@ -15698,17 +16044,9 @@ async function saveShift(addAnother = false) {
       const failed=results.filter(r=>!r.success);
       if (created === 0 && failed.length > 0) {
         const firstErr = failed[0];
-        if (firstErr?._sessionExpired) {
-          window._hqToken = null;
-          sessionStorage.removeItem('hq_token');
-          sessionStorage.removeItem('hq_auth');
-          showToast('Session expired, please log in again', 'err');
-          setTimeout(() => {
-            document.getElementById('app').style.display = 'none';
-            document.getElementById('lock').style.display = 'flex';
-          }, 1200);
-          return;
-        }
+        // P9. The one ended session handled by hand, which left every background job running behind the lock. It
+        // passes the sign in count its requests went out under, so a lock and unlock while they were out ends nothing.
+        if (firstErr?._sessionExpired) { hqSessionEnded(_sgen); return; }
         const errMsg = firstErr?.error || firstErr?.message || 'Booking failed';
         if (firstErr?.conflict) {
           const c = firstErr.conflict;
@@ -19050,7 +19388,7 @@ async function toggleFamilyContactPref(id, type, value) {
 
 // Auto-refresh every 30s, when 20 PSWs are active, data stays current
 // Offline detection
-window.addEventListener('online', () => { showToast('Back online', 'ok'); loadAll(false); });
+window.addEventListener('online', () => { showToast('Back online', 'ok'); if (window._hqToken || sessionStorage.getItem('hq_token')) loadAll(false); });
 window.addEventListener('offline', () => { showToast('No connection, data may be stale', 'err'); });
 
 // ── AUTO-POLL with exponential backoff on failure ──────────────────────────
@@ -20787,9 +21125,9 @@ function runGlobalSearch(q) {
     html += matchClients.map(c => {
       const name = ((c.first_name||'')+' '+(c.last_name||'')).trim();
       const ini = name.split(' ').map(w=>w[0]||'').join('').toUpperCase().slice(0,2);
-      return `<div class="search-result-item" onclick="toggleSearch();showSect('clients');setTimeout(()=>openClientDetail('${c.id}'),200)">
-        <div class="search-result-icon sri-client">${ini}</div>
-        <div class="search-result-main"><div class="search-result-name">${name}</div><div class="search-result-sub">${c.assigned_psw||'Unassigned'} · ${c.portal_slug||'—'}</div></div>
+      return `<div class="search-result-item" data-id="${escHtml(c.id)}" onclick="toggleSearch();showSect('clients');const _id=this.dataset.id;setTimeout(()=>openClientDetail(_id),200)">
+        <div class="search-result-icon sri-client">${escHtml(ini)}</div>
+        <div class="search-result-main"><div class="search-result-name">${escHtml(name)}</div><div class="search-result-sub">${escHtml(c.assigned_psw||'Unassigned')} · ${escHtml(c.portal_slug||'\u2014')}</div></div>
       </div>`;
     }).join('');
   }
@@ -20798,9 +21136,9 @@ function runGlobalSearch(q) {
     html += '<div class="search-result-group">PSWs</div>';
     html += matchPSWs.map(p => {
       const ini = (p.name||'?').split(' ').map(w=>w[0]||'').join('').toUpperCase().slice(0,2);
-      return `<div class="search-result-item" onclick="toggleSearch();showSect('psws');setTimeout(()=>openPSWDetail('${p.id||p.name}'),200)">
-        <div class="search-result-icon sri-psw">${ini}</div>
-        <div class="search-result-main"><div class="search-result-name">${p.name}</div><div class="search-result-sub">${p.email||'No email'} · ${p.status||'active'}</div></div>
+      return `<div class="search-result-item" data-id="${escHtml(p.id||p.name)}" onclick="toggleSearch();showSect('psws');const _id=this.dataset.id;setTimeout(()=>openPSWDetail(_id),200)">
+        <div class="search-result-icon sri-psw">${escHtml(ini)}</div>
+        <div class="search-result-main"><div class="search-result-name">${escHtml(p.name)}</div><div class="search-result-sub">${escHtml(p.email||'No email')} · ${escHtml(p.status||'active')}</div></div>
       </div>`;
     }).join('');
   }
@@ -20809,7 +21147,7 @@ function runGlobalSearch(q) {
     html += '<div class="search-result-group">Visits</div>';
     html += matchVisits.map(v => `<div class="search-result-item" onclick="toggleSearch();showSect('visits')">
       <div class="search-result-icon sri-visit">✓</div>
-      <div class="search-result-main"><div class="search-result-name">${v.psw_name||'—'} → ${v.client_name||'—'}</div><div class="search-result-sub">${fmtd(v.visit_date)} · ${parseFloat(v.manual_hours_override ?? v.hours_worked ?? 0).toFixed(1)}h</div></div>
+      <div class="search-result-main"><div class="search-result-name">${escHtml(v.psw_name||'\u2014')} → ${escHtml(v.client_name||'\u2014')}</div><div class="search-result-sub">${fmtd(v.visit_date)} · ${parseFloat(v.manual_hours_override ?? v.hours_worked ?? 0).toFixed(1)}h</div></div>
     </div>`).join('');
   }
 
@@ -20817,14 +21155,14 @@ function runGlobalSearch(q) {
     html += '<div class="search-result-group">Leads</div>';
     html += matchLeads.map(l => {
       const name = ((l.first_name||'')+' '+(l.last_name||'')).trim() || l.email?.split('@')[0] || 'Lead';
-      return `<div class="search-result-item" onclick="toggleSearch();showSect('leads');setTimeout(()=>openLeadDetail('${l.id}'),200)">
+      return `<div class="search-result-item" data-id="${escHtml(l.id)}" onclick="toggleSearch();showSect('leads');const _id=this.dataset.id;setTimeout(()=>openLeadDetail(_id),200)">
         <div class="search-result-icon sri-lead">L</div>
-        <div class="search-result-main"><div class="search-result-name">${name}</div><div class="search-result-sub">${l.phone||l.email||'—'} · ${l.status||'new'}</div></div>
+        <div class="search-result-main"><div class="search-result-name">${escHtml(name)}</div><div class="search-result-sub">${escHtml(l.phone||l.email||'\u2014')} · ${escHtml(l.status||'new')}</div></div>
       </div>`;
     }).join('');
   }
 
-  if (!html) html = `<div class="search-empty">No results for "${q}"</div>`;
+  if (!html) html = `<div class="search-empty">No results for "${escHtml(q)}"</div>`;
   el.innerHTML = html;
 }
 
@@ -21925,10 +22263,53 @@ function _loadTimeOffList() {
 // ── WORKFLOW FIX: renderAll wires, make sure all sections re-render correctly ──
 const _origRenderAll = typeof renderAll === 'function' ? renderAll : null;
 
+// P9 (BG, OUTSTANDING section 8, BUILD_PLAN 4.110). ONE TEARDOWN FOR EVERY WAY HQ STOPS SHOWING DATA: a lock, a
+// sign out and an ended session. Each stopped some jobs and not others, so the messages refresh (30 seconds), the
+// attendance board (30 seconds), the GPS map (60 seconds) and the realtime channel went on fetching visits and
+// caregiver locations behind the lock screen. signOutHQ cleared window._mapInterval, which is never set: the map
+// timer is a script level let. The map and the attendance board are closed, not only paused, so neither shows
+// stale data after the next sign in.
+function hqStopBackground() {
+  clearTimeout(_hqIdleTimer);
+  _hqIdleTimer = null;
+  if (window._pollInterval) { clearTimeout(window._pollInterval); window._pollInterval = null; }
+  if (window._msgRefreshInterval) { clearInterval(window._msgRefreshInterval); window._msgRefreshInterval = null; }
+  if (_mapVisible) toggleLiveMap();
+  if (_mapInterval) { clearInterval(_mapInterval); _mapInterval = null; }
+  if (attendanceVisible) toggleAttendance();
+  stopAttendanceTimer();
+  _hqRtGen++;
+  for (const k in _hqRtDebounce) clearTimeout(_hqRtDebounce[k]);
+  _hqRtDebounce = {};
+  if (_hqRealtimeCh && _hqSupaClient) { try { Promise.resolve(_hqSupaClient.removeChannel(_hqRealtimeCh)).catch(() => {}); } catch (e) {} }
+  _hqRealtimeCh = null;
+}
+
+// P9. While the lock screen shows, nothing under it can take focus or a key: every other top level element is
+// inert, the sixteen sheets and overlays that live outside #app included, and whatever had focus loses it. So a PIN
+// typed on a keyboard reaches the pad, never a field hidden under the lock. A sign in lifts it.
+function hqCoverUnderLock(on) {
+  for (const el of document.body.children) {
+    if (el.id === 'lock' || el.tagName === 'SCRIPT') continue;
+    el.inert = !!on;
+  }
+  const f = document.activeElement;
+  if (on && f && f !== document.body && !(f.closest && f.closest('#lock')) && f.blur) f.blur();
+}
+
 function lockHQ() {
-  // LOCK, keeps server session token alive, just hides the app behind PIN
-  // PSW-style: show lock screen, require PIN re-entry to resume
-  // Does NOT call /hq/logout, session stays valid
+  // P9 (BG). A LOCK IS A REAL LOCK, AND IT IS NOT A BREAK GLASS. This posted /hq/break-glass with reason
+  // clinical_emergency for client __system__ on every lock, so each idle lock was written into the audit trail as a
+  // clinical emergency (BUILD_PLAN 4.110). And it kept the session: the token stayed in this tab, so a reload opened
+  // HQ with no PIN, and the background jobs ran on behind the lock screen. Unlocking always signs in afresh (lk
+  // posts /hq/auth, which writes the login row), so the session is ended here and nothing is written for the lock
+  // itself. The agency stays chosen (hq_op, hq_operator_id), so the lock screen asks for the same agency's PIN.
+  const tok = window._hqToken || sessionStorage.getItem('hq_token');
+  hqStopBackground();
+  window._hqToken = null;
+  try { sessionStorage.removeItem('hq_auth'); } catch(e) {}
+  try { sessionStorage.removeItem('hq_token'); } catch(e) {}
+  if (tok) fetch(`${API}/hq/logout`, { method: 'POST', headers: { 'x-hq-token': tok }, keepalive: true }).catch(() => {});
   lockIn = '';
   for (let i = 0; i < 4; i++) {
     const d = document.getElementById('d'+i);
@@ -21936,18 +22317,7 @@ function lockHQ() {
   }
   document.getElementById('app').style.display = 'none';
   document.getElementById('lock').style.display = 'flex';
-  clearTimeout(_hqIdleTimer);
-  _hqIdleTimer = null;
-  if (window._pollInterval) { clearInterval(window._pollInterval); window._pollInterval = null; }
-  // Log lock event to audit
-  const tok = window._hqToken || sessionStorage.getItem('hq_token');
-  if (tok) {
-    fetch(`${API}/hq/break-glass`, {
-      method: 'POST',
-      headers: {'Content-Type':'application/json','x-hq-token':tok},
-      body: JSON.stringify({client_slug:'__system__',reason:'clinical_emergency',client_name:'Session Lock'})
-    }).catch(()=>{});
-  }
+  hqCoverUnderLock(true);
 }
 
 function signOutHQ() {
@@ -21966,10 +22336,8 @@ function signOutHQ() {
   }
   document.getElementById('app').style.display = 'none';
   document.getElementById('lock').style.display = 'flex';
-  clearTimeout(_hqIdleTimer);
-  _hqIdleTimer = null;
-  if (window._pollInterval) { clearInterval(window._pollInterval); window._pollInterval = null; }
-  if (window._mapInterval) { clearInterval(window._mapInterval); window._mapInterval = null; }
+  hqStopBackground();
+  hqCoverUnderLock(true);
 }
 
 
@@ -22038,6 +22406,8 @@ if (sessionStorage.getItem('hq_auth') === '1' && sessionStorage.getItem('hq_toke
 }
   } catch(e) {}
 })();
+// P9. A page that opens on the lock screen is covered too, once every element under it exists.
+document.addEventListener('DOMContentLoaded', () => { if (document.getElementById('app').style.display !== 'block') hqCoverUnderLock(true); });
 
 
 // Upload PSW compliance document from HQ
@@ -24860,6 +25230,9 @@ if ('serviceWorker' in navigator) {
     layer = L.layerGroup().addTo(map); return true;
   }
   async function mapRefresh() {
+    // R1 (live HQ f2673d3e, P9): nothing fetches behind the lock or without a session; HQ's hqStopBackground does not
+    // know this screen's timer, so the timer asks first.
+    var lk = $('lock'); if ((lk && getComputedStyle(lk).display !== 'none') || !(window._hqToken || sessionStorage.getItem('hq_token'))) return;
     if (!$('sect-today') || !$('sect-today').classList.contains('active') || !mapInit()) return;
     map.invalidateSize();
     try {
@@ -25581,7 +25954,9 @@ if ('serviceWorker' in navigator) {
     var q = null, soon = function () { clearTimeout(q); q = setTimeout(function () { if (sect.classList.contains('active')) { load(); if (state.log === 'log') logLoad(); } }, 300); };
     new MutationObserver(soon).observe($('visits-list'), { childList: true });
     new MutationObserver(function () { if (sect.classList.contains('active')) soon(); }).observe(sect, { attributes: true, attributeFilter: ['class'] });
-    setInterval(function () { if (sect.classList.contains('active') && !document.hidden) { load(); if (state.log === 'log') logLoad(); } }, 60000);
+    // R1 (live HQ f2673d3e, P9): the refresh does not run behind the lock or without a session.
+    var held = function () { var lk = $('lock'); return !(lk && getComputedStyle(lk).display !== 'none') && !!(window._hqToken || sessionStorage.getItem('hq_token')); };
+    setInterval(function () { if (sect.classList.contains('active') && !document.hidden && held()) { load(); if (state.log === 'log') logLoad(); } }, 60000);
     render(); if (sect.classList.contains('active')) load();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
@@ -27277,6 +27652,215 @@ if ('serviceWorker' in navigator) {
     $('nx-f-rec').addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeForm(); });
     if ($('forms-list')) new MutationObserver(function () { render(); }).observe($('forms-list'), { childList: true });   // HQ drew its cards: _pswForms changed
     render();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+}());
+</script>
+<script id="nx-onboard">
+/* NX Onboard, board A "Who are you adding" (the owner's pick, 2026-12-19). Section O3. It takes HQ's Onboard section; HQ's
+   own cards still draw underneath, hidden. Each action sends what HQ's own function sends, to the same address:
+    The intake form: POST /client/onboard/init with sendIntakeLink's body (operator_id, family_email, family_name,
+      client_name); the server keeps a token for 7 days and emails the family the link.
+    A client by hand: POST /client/onboard with onboardClientFull's body; the portal address is made from the name by
+      autoSlug's own rule and can be changed. The answer's email_sent is read: when the family's welcome was not sent
+      the server's own words are shown (HQ's card says "onboarded" either way, FINDINGS P137). A taken address answers
+      409 with the next free one, which is put in the field.
+    A caregiver: POST /psw/activate with activatePSW's body; then HQ's loadAll and populateOnboardSelects, as it does.
+    The imports: POST /operator/import-psws and /operator/import-clients with bulkImportPSWs' and bulkImportClients'
+      form (file, operator_id) and HQ's session; the result lines say what HQ's result box says.
+    Logins: GET /hq/portal-access for families and caregivers (the counts); "Send to the N waiting" posts
+      all_waiting with the cursor the server hands back, as paccSendAll does, after a second press on the page in
+      place of a browser confirm.
+   The caregiver list for a client is HQ's own (getMergedPSWList). The AI draft of care notes is not on this screen:
+   /hq/client-intake-ai is not in the demo. Text goes in through textContent only. The words are Claude's drafts. */
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  var state = { who: 'client', how: 'family', counts: { family: null, psw: null }, confirm: null, busy: {} };
+  function hdr() { return { 'Content-Type': 'application/json', 'x-hq-token': window._hqToken || sessionStorage.getItem('hq_token') || '' }; }
+  function token() { return window._hqToken || sessionStorage.getItem('hq_token') || ''; }
+  function op() { return typeof currentOp !== 'undefined' ? currentOp : ''; }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function val(id) { return String(($(id) || {}).value || '').trim(); }
+  function out(id, text, bad) { var e = $(id); if (!e) return; e.textContent = text || ''; e.classList.toggle('nx-o-bad', !!bad); }
+  function busy(btnId, on, label) { var b = $(btnId); if (!b) return; if (on) { b.dataset.label = b.textContent; b.textContent = label; } else if (b.dataset.label) b.textContent = b.dataset.label; b.disabled = on; }
+  async function post(path, body) {
+    var r = await fetch(API + path, { method: 'POST', headers: hdr(), body: JSON.stringify(body) });
+    var d = await r.json().catch(function () { return {}; }); return { ok: r.ok, status: r.status, d: d };
+  }
+  function slugFrom(name) {   // autoSlug (HQ 11017): last name's first letter and the first name, letters and digits only
+    var parts = String(name || '').trim().toLowerCase().split(/\s+/).filter(Boolean); if (!parts.length) return '';
+    var slug = parts.length >= 2 ? parts[parts.length - 1].charAt(0) + parts[0] : parts[0]; return slug.replace(/[^a-z0-9]/g, '');
+  }
+
+  // Which form shows
+  function show() {
+    $('nx-o-d-client').setAttribute('aria-pressed', String(state.who === 'client'));
+    $('nx-o-d-psw').setAttribute('aria-pressed', String(state.who === 'psw'));
+    $('nx-o-d-import').setAttribute('aria-pressed', String(state.who === 'import'));
+    $('nx-o-how').hidden = state.who !== 'client';
+    $('nx-o-h-family').setAttribute('aria-pressed', String(state.how === 'family'));
+    $('nx-o-h-me').setAttribute('aria-pressed', String(state.how === 'me'));
+    $('nx-o-intake').hidden = !(state.who === 'client' && state.how === 'family');
+    $('nx-o-client').hidden = !(state.who === 'client' && state.how === 'me');
+    $('nx-o-psw').hidden = state.who !== 'psw';
+    $('nx-o-import').hidden = state.who !== 'import';
+    if (state.who === 'client' && state.how === 'me') fillCaregivers();
+  }
+  function pick(who, how, focusForm) {
+    state.who = who; if (how) state.how = how; show();
+    if (focusForm) { var f = state.who === 'psw' ? 'nx-o-an' : state.who === 'import' ? 'nx-o-mp' : state.how === 'me' ? 'nx-o-cn' : 'nx-o-ie'; var x = $(f); if (x) x.focus(); }
+  }
+  function fillCaregivers() {
+    var sel = $('nx-o-cc'), keep = sel.value, list = typeof getMergedPSWList === 'function' ? getMergedPSWList() : [];
+    sel.textContent = ''; var o0 = el('option', null, 'No caregiver yet'); o0.value = ''; sel.appendChild(o0);
+    list.forEach(function (p) { var o = el('option', null, p.name); o.value = p.name; sel.appendChild(o); });
+    sel.value = keep && list.some(function (p) { return p.name === keep; }) ? keep : '';
+  }
+
+  // Logins
+  async function loadLogins() {
+    var got = {};
+    for (var k of ['family', 'psw']) {
+      try { var r = await fetch(API + '/hq/portal-access?kind=' + k, { headers: hdr() }); var d = await r.json().catch(function () { return {}; });
+        got[k] = r.ok && d.success ? d : null; } catch (e) { got[k] = null; }
+    }
+    state.counts = { family: got.family, psw: got.psw }; drawLogins();
+  }
+  function drawLogins() {
+    var f = state.counts.family, g = state.counts.psw, stat = $('nx-o-stat'), send = $('nx-o-send'); stat.textContent = ''; send.textContent = '';
+    if (!f || !g) { $('nx-o-lt').textContent = 'The logins could not be read. Check the connection and open Onboard again.'; $('nx-o-sum').textContent = 'Bring in a new client or caregiver.'; return; }
+    var w = f.counts.waiting + g.counts.waiting;
+    [[w, 'waiting for a login'], [f.counts.total, f.counts.total === 1 ? 'family' : 'families'], [g.counts.total, g.counts.total === 1 ? 'caregiver' : 'caregivers']].forEach(function (x) {
+      var d = el('div'); d.appendChild(el('b', null, String(x[0]))); d.appendChild(el('span', null, x[1])); stat.appendChild(d); });
+    $('nx-o-sum').textContent = 'Bring in a new client or caregiver. ' + (w ? plural(w, 'person is', 'people are') + ' waiting for a login.' : 'Nobody is waiting for a login.');
+    var cant = (f.counts.waiting - f.counts.waiting_sendable) + (g.counts.waiting - g.counts.waiting_sendable);
+    $('nx-o-lt').textContent = w ? 'Each person is emailed their own PIN at their own address. Sending again sends the same PIN.' + (cant ? ' ' + plural(cant, 'person', 'people') + ' cannot be sent yet: no email, no portal address, or not active.' : '')
+      : 'Nobody is waiting. People you import wait here until you send them their own PIN.';
+    [['family', f, 'families', 'family'], ['psw', g, 'caregivers', 'caregiver']].forEach(function (x) {
+      var n = x[1].counts.waiting_sendable; if (!n) return;
+      if (state.confirm === x[0]) {
+        var row = el('div', 'nx-o-confirm'); row.appendChild(el('span', null, 'Email ' + plural(n, x[3], x[2]) + ' their PIN now?'));
+        var yes = el('button', 'nx-btn nx-btn-p', 'Send ' + plural(n, 'PIN', 'PINs')); yes.type = 'button'; yes.disabled = !!state.busy.send; yes.addEventListener('click', function () { sendAll(x[0], n); });
+        var no = el('button', 'nx-btn nx-btn-t', 'Cancel'); no.type = 'button'; no.disabled = !!state.busy.send; no.addEventListener('click', function () { state.confirm = null; drawLogins(); });
+        row.appendChild(yes); row.appendChild(no); send.appendChild(row);
+      } else {
+        var b = el('button', 'nx-btn nx-btn-s', 'Send to the ' + n + ' waiting ' + (n === 1 ? x[3] : x[2])); b.type = 'button'; b.disabled = !!state.busy.send;
+        b.addEventListener('click', function () { state.confirm = x[0]; out('nx-o-lout', ''); drawLogins(); var y = send.querySelector('.nx-btn-p'); if (y) y.focus(); }); send.appendChild(b);
+      }
+    });
+  }
+  async function sendAll(kind, n) {   // paccSendAll (HQ 13765): all_waiting a call at a time, the server's cursor, bounded by the count shown
+    if (state.busy.send) return; state.busy.send = true; drawLogins();
+    var max = (state.counts[kind] && state.counts[kind].send_max) || 100, total = { sent: 0, skipped: 0, failed: 0 }, after = null, ok = true;
+    try {
+      for (var i = 0; i < Math.ceil(n / max) + 1; i++) {
+        var r = await post('/hq/portal-access/send', { kind: kind, all_waiting: true, after: after });
+        if (!r.ok || !r.d.success) { ok = false; out('nx-o-lout', 'Not sent: ' + (r.d.error || 'the server refused it') + '.', true); break; }
+        total.sent += r.d.sent; total.skipped += r.d.skipped.length; total.failed += r.d.failed.length;
+        if (!r.d.next_after) break; after = r.d.next_after;
+      }
+    } catch (e) { ok = false; out('nx-o-lout', 'Not sent. Check the connection and try again.', true); }
+    state.busy.send = false; state.confirm = null;
+    if (ok) { out('nx-o-lout', plural(total.sent, 'PIN', 'PINs') + ' sent' + (total.skipped ? ', ' + total.skipped + ' skipped' : '') + (total.failed ? ', ' + total.failed + ' not sent' : '') + '.', !!total.failed);
+      if (typeof showToast === 'function') showToast(total.sent + ' PIN' + (total.sent === 1 ? '' : 's') + ' sent', total.failed ? 'err' : 'ok'); }
+    await loadLogins();
+  }
+
+  // The intake form
+  async function sendIntake() {
+    var email = val('nx-o-ie'), fam = val('nx-o-if'), cli = val('nx-o-ic');
+    if (!email || email.indexOf('@') < 0) { out('nx-o-iout', 'Enter the family\u2019s email.', true); $('nx-o-ie').focus(); return; }
+    busy('nx-o-ib', true, 'Sending');
+    try {
+      var r = await post('/client/onboard/init', { operator_id: op(), family_email: email, family_name: fam || null, client_name: cli || null });
+      if (!r.ok) out('nx-o-iout', 'Not sent: ' + (r.d.error || 'the server refused it') + '.', true);
+      else { out('nx-o-iout', 'Sent to ' + email + (cli ? ' for ' + cli : '') + '. The link works for 7 days.'); ['nx-o-ie', 'nx-o-if', 'nx-o-ic'].forEach(function (i) { $(i).value = ''; });
+        if (typeof showToast === 'function') showToast('Intake link sent to ' + email, 'ok'); }
+    } catch (e) { out('nx-o-iout', 'Not sent. Check the connection and try again.', true); }
+    busy('nx-o-ib', false);
+  }
+  // A client by hand
+  var slugTouched = false;
+  async function addClient() {
+    var name = val('nx-o-cn'), slug = val('nx-o-cs'), email = val('nx-o-ce');
+    if (!name) { out('nx-o-cout', 'Enter the client\u2019s name.', true); $('nx-o-cn').focus(); return; }
+    if (!slug) { out('nx-o-cout', 'Enter a portal address.', true); $('nx-o-cs').focus(); return; }
+    if (!email) { out('nx-o-cout', 'Enter the family\u2019s email.', true); $('nx-o-ce').focus(); return; }
+    busy('nx-o-cb', true, 'Adding');
+    try {
+      var r = await post('/client/onboard', { operator_id: op(), client_name: name, slug: slug, family_email: email, family_contact_name: val('nx-o-cf') || null,
+        assigned_psw: $('nx-o-cc').value, client_rate: parseFloat($('nx-o-cr').value) || 22, psw_rate: parseFloat($('nx-o-cp').value) || 19,
+        start_date: $('nx-o-cd').value, care_notes: val('nx-o-cx') });
+      if (r.status === 409 && r.d.suggested_slug) { $('nx-o-cs').value = r.d.suggested_slug; slugTouched = true; out('nx-o-cout', r.d.error + ' It is in the field now; press Add again to use it.', true); $('nx-o-cs').focus(); }
+      else if (!r.ok || r.d.success === false) out('nx-o-cout', 'Not added: ' + (r.d.error || 'the server refused it') + '.', true);
+      else {
+        out('nx-o-cout', name + ' is added. ' + (r.d.email_sent ? 'The family\u2019s login is on its way.' : r.d.message), !r.d.email_sent);
+        ['nx-o-cn', 'nx-o-cs', 'nx-o-ce', 'nx-o-cf', 'nx-o-cx'].forEach(function (i) { $(i).value = ''; }); $('nx-o-cr').value = '22'; $('nx-o-cp').value = '19'; $('nx-o-cc').value = ''; slugTouched = false;
+        if (typeof showToast === 'function') showToast(name + ' added', r.d.email_sent ? 'ok' : 'warn');
+        if (typeof loadAll === 'function') await loadAll(false); loadLogins();
+      }
+    } catch (e) { out('nx-o-cout', 'Not added. Check the connection and try again; what you typed is still here.', true); }
+    busy('nx-o-cb', false);
+  }
+  // A caregiver
+  async function addCaregiver() {
+    var name = val('nx-o-an'), email = val('nx-o-ae'), phone = val('nx-o-ap');
+    if (!name) { out('nx-o-aout', 'Enter the caregiver\u2019s name.', true); $('nx-o-an').focus(); return; }
+    if (!email) { out('nx-o-aout', 'Enter the caregiver\u2019s email.', true); $('nx-o-ae').focus(); return; }
+    busy('nx-o-ab', true, 'Adding');
+    try {
+      var r = await post('/psw/activate', { operator_id: op(), psw_name: name, psw_email: email, psw_phone: phone });
+      if (!r.ok) out('nx-o-aout', 'Not added: ' + (r.d.error || 'the server refused it') + '.', true);
+      else { out('nx-o-aout', name + ' is added and their login is on its way.'); ['nx-o-an', 'nx-o-ae', 'nx-o-ap'].forEach(function (i) { $(i).value = ''; });
+        if (typeof showToast === 'function') showToast(name + ' added', 'ok');
+        if (typeof loadAll === 'function') await loadAll(false); if (typeof populateOnboardSelects === 'function') populateOnboardSelects(); loadLogins(); }
+    } catch (e) { out('nx-o-aout', 'Not added. Check the connection and try again; what you typed is still here.', true); }
+    busy('nx-o-ab', false);
+  }
+  // The imports
+  async function importFile(kind) {
+    var inp = $(kind === 'psw' ? 'nx-o-mp' : 'nx-o-mc'), o = kind === 'psw' ? 'nx-o-mpo' : 'nx-o-mco', b = kind === 'psw' ? 'nx-o-mpb' : 'nx-o-mcb';
+    if (!inp.files || !inp.files[0]) { out(o, 'Choose a CSV file first.', true); inp.focus(); return; }
+    var fd = new FormData(); fd.append('file', inp.files[0]); fd.append('operator_id', op());
+    busy(b, true, 'Importing');
+    try {
+      var r = await fetch(API + (kind === 'psw' ? '/operator/import-psws' : '/operator/import-clients'), { method: 'POST', headers: { 'x-hq-token': token() }, body: fd });
+      var d = await r.json().catch(function () { return {}; });
+      if (!r.ok || !d.success) out(o, 'Not imported: ' + (d.error || 'the server refused it') + (/\.$/.test(d.error || '') ? '' : '.'), true);
+      else {
+        var added = kind === 'psw' ? d.activated : d.onboarded, lines = [plural(added.length, kind === 'psw' ? 'caregiver' : 'client', kind === 'psw' ? 'caregivers' : 'clients') + ' added, ' + d.skipped.length + ' skipped, ' + d.failed.length + ' not added.'];
+        added.forEach(function (x) { lines.push(x.name + ' (' + (x.psw_code || x.client_code) + ')' + (kind === 'client' && !x.has_family_email ? ', no family email' : '')); });
+        d.skipped.forEach(function (x) { lines.push(x); }); d.failed.forEach(function (x) { lines.push(x.name + ': ' + x.error); });
+        if (added.length) lines.push('They wait under Logins until you send them their PIN.');
+        out(o, lines.join('\n')); inp.value = '';
+        if (typeof showToast === 'function') showToast(plural(added.length, kind === 'psw' ? 'caregiver' : 'client', kind === 'psw' ? 'caregivers' : 'clients') + ' added', 'ok');
+        if (typeof loadAll === 'function') await loadAll(false); loadLogins();
+      }
+    } catch (e) { out(o, 'Not imported. Check the connection and try again.', true); }
+    busy(b, false);
+  }
+
+  function start() {
+    var sect = $('sect-onboard'); if (!sect || !$('nx-onboard')) return;
+    $('nx-o-d-client').addEventListener('click', function () { pick('client', null, true); });
+    $('nx-o-d-psw').addEventListener('click', function () { pick('psw', null, true); });
+    $('nx-o-d-import').addEventListener('click', function () { pick('import', null, true); });
+    $('nx-o-h-family').addEventListener('click', function () { pick('client', 'family', false); });
+    $('nx-o-h-me').addEventListener('click', function () { pick('client', 'me', false); });
+    $('nx-o-ib').addEventListener('click', sendIntake);
+    $('nx-o-cb').addEventListener('click', addClient);
+    $('nx-o-ab').addEventListener('click', addCaregiver);
+    $('nx-o-mpb').addEventListener('click', function () { importFile('psw'); });
+    $('nx-o-mcb').addEventListener('click', function () { importFile('client'); });
+    $('nx-o-cn').addEventListener('input', function () { if (!slugTouched) $('nx-o-cs').value = slugFrom($('nx-o-cn').value); });
+    $('nx-o-cs').addEventListener('input', function () { slugTouched = !!$('nx-o-cs').value; });
+    $('nx-o-cd').value = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    $('nx-o-csh').textContent = 'The family\u2019s portal link ends with it.';
+    show();
+    var was = sect.classList.contains('active');
+    new MutationObserver(function () { var now = sect.classList.contains('active'); if (now && !was) { fillCaregivers(); loadLogins(); } was = now; }).observe(sect, { attributes: true, attributeFilter: ['class'] });
+    if (was) loadLogins();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 }());

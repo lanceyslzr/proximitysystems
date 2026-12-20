@@ -39,14 +39,31 @@
     log.push(entry);
     return new Promise(function (resolve) {
       setTimeout(function () {
+        var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
+        // SECTION G1. THE SERVER'S /hq GATE (0505b4f4 3028 to 3036, requireHQAuth 2676 to 2711): app.use('/hq') runs before every
+        // /hq handler, and no /hq route is registered ahead of it. Every /hq address but /hq/auth, /hq/logout and /hq/branding needs
+        // the session (x-hq-token, ?_hqt or ?token, validateHQToken): without it 401, before any route and before the not-in-the-demo
+        // answer. A query or a JSON body naming another agency is 403; then both are set to the session's agency. A form upload's
+        // fields are read after the gate on the server (multer), so the gate neither checks nor sets them here either.
+        if (u.origin === RAIL && /^\/hq(\/|$)/.test(u.pathname)) {
+          var OP = 'demo-op', sub = u.pathname.slice(3) || '/', hh = headers || {};
+          if (sub !== '/auth' && sub !== '/logout' && sub !== '/branding') {
+            var tok = hh['x-hq-token'] || query._hqt || query.token;
+            if (!(PX.hqToken && tok === PX.hqToken)) { entry.status = 401; return resolve({ status: 401, text: JSON.stringify({ error: 'HQ session required. Please log in.' }), entry: JSON.stringify(entry) }); }
+            var plain = body && typeof body === 'object' && !Array.isArray(body) && !(typeof FormData !== 'undefined' && body instanceof FormData);
+            var named = [query.operator_id, plain ? body.operator_id : undefined].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+            if (named.some(function (v) { return v !== OP; })) { entry.status = 403; return resolve({ status: 403, text: JSON.stringify({ error: 'Token does not match operator.' }), entry: JSON.stringify(entry) }); }
+            if (plain) body.operator_id = OP;
+            query.operator_id = OP;
+          }
+        }
         // Not the demo's server: an outside service (the OSRM routing service). The demo has none, so it answers the
         // way an unreachable service does, and the app takes its own fallback (a straight line, a default ETA).
         if (!hit && u.origin !== RAIL) { entry.status = 'unreachable'; return resolve({ unreachable: true, entry: JSON.stringify(entry) }); }
         // A read the demo does not know answers 200 with success false (the app shows its own empty state); a write answers 501, so an
         // app that checks only the status says it failed instead of claiming it worked (measured: HQ's onboardClientFull checks only r.ok).
         if (!hit) { entry.status = method === 'GET' ? 200 : 501; return resolve({ status: entry.status, text: JSON.stringify({ success: false, error: 'This part is not in the demo yet.' }), entry: JSON.stringify(entry) }); }
-        var params = {}; hit.keys.forEach(function (k, j) { params[k] = decodeURIComponent(m[j + 1]); });
-        var query = {}; u.searchParams.forEach(function (v, k) { query[k] = v; });
+        var params = {}; if (hit) hit.keys.forEach(function (k, j) { params[k] = decodeURIComponent(m[j + 1]); });
         var fail = function (e) { entry.status = 500; entry.error = String(e && e.message || e);
           resolve({ status: 500, text: JSON.stringify({ success: false, error: 'Demo engine error' }), entry: JSON.stringify(entry) }); };
         // A route answers an error as { status: <number>, json: <body> }; any other answer is the body itself, even when the body
@@ -331,6 +348,10 @@
   function pinOk(q, b) { return true; }   // the demo has one signed in caregiver; the lock screen never shows
   PX.today = function () { return TODAY; }; PX.uuid = uuid; PX.addDays = addDays; PX.fullName = fullName;
   PX.certStatusFor = certStatusFor; PX.pswByName = psw; PX.myClients = myClients;
+  // O1c. A live caregiver holds her own PIN (portalSendOne reads psw_pin, else pin, and refuses to send without one); the
+  // seed's caregivers are given one here, drawn, never shown (HQ's caregiver fields leave it out, PSW_KEYS). The demo's
+  // caregiver app still signs in with its own PIN (PX.pswPin, psw.js).
+  db.psws.forEach(function (p) { if (!p.pin && !p.psw_pin) p.pin = String(2000 + Math.floor(Math.random() * 7000)); });
   PX.fillRow = fill; PX.HQ_PSW_NULLS = HQ_PSW_NULLS;   // a new caregiver row with the columns HQ reads (Onboard O1)
 
   // Pay: periods end on the last Friday of each month (pay_schedule last_friday, as recorded).
