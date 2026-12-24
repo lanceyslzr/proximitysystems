@@ -20,6 +20,43 @@
   function json(status, obj) {
     return new Response(JSON.stringify(obj), { status: status, headers: { 'Content-Type': 'application/json' } });
   }
+  // FD (extract 15B, server 4786 to 4805; extract 7, logSystem 4780 to 4806): every system_logs row live writes goes
+  // through logSystem ("THROUGH THE HELPER, like the other seventy seven", extract 15 line 583). It stores the mapped
+  // status (success, error or skipped), keeps the caller's own word in payload.status_detail when it differs, and
+  // copies the payload with Object.assign({}, payload), so a payload passed as a string is stored one character per
+  // key (P163) and a missing payload as {}. The demo's logs table applies it to every row put into it (PX.asLogs), as
+  // live's one helper does, rather than each writer doing it by hand. The id and created_at are the table's defaults.
+  var SYSTEM_LOG_STATUS = {
+    complete: 'success', completed: 'success', ok: 'success', sent: 'success',
+    issued: 'success', received: 'success', accepted: 'success', resolved: 'success',
+    invited: 'success', alert_sent: 'success', success: 'success',
+    error: 'error', err: 'error', fail: 'error', failed: 'error',
+    crit: 'error', alert: 'error', warning: 'error', warn: 'error',
+    skipped: 'skipped', pending_review: 'skipped', pending: 'skipped', noop: 'skipped' };
+  PX.systemLogStatus = function (raw) {
+    var v = String(raw == null ? '' : raw).trim().toLowerCase();
+    if (!v) return 'success';
+    if (SYSTEM_LOG_STATUS[v]) return SYSTEM_LOG_STATUS[v];
+    return /err|fail|crit|alert|warn|danger|block/.test(v) ? 'error' : 'success';
+  };
+  PX.logSystem = function (row) {
+    var r = Array.isArray(row) ? row[0] : row, raw = r && r.status, mapped = PX.systemLogStatus(raw);
+    var payload = Object.assign({}, (r && r.payload) || {});
+    if (raw && String(raw) !== mapped) payload.status_detail = String(raw);
+    var out = Object.assign({}, r, { status: mapped, payload: payload });
+    if (out.id == null) out.id = PX.uuid ? PX.uuid() : String(Math.random()).slice(2);
+    if (out.created_at == null) out.created_at = new Date().toISOString();
+    // the table's columns (0003_operations_tables.sql): a column the insert leaves out is null when read back
+    ['operator_id', 'event_type', 'event_source', 'contact_name', 'contact_email', 'notes'].forEach(function (k) { if (out[k] === undefined) out[k] = null; });
+    return out;
+  };
+  PX.asLogs = function (a) {
+    if (a.__logSystem) return a;
+    for (var i = 0; i < a.length; i++) a[i] = PX.logSystem(a[i]);
+    Object.defineProperty(a, '__logSystem', { value: true });
+    Object.defineProperty(a, 'push', { value: function () { for (var j = 0; j < arguments.length; j++) Array.prototype.push.call(this, PX.logSystem(arguments[j])); return this.length; } });
+    return a;
+  };
   PX.route = function (method, pattern, fn) {
     var keys = [];
     var re = new RegExp('^' + pattern.replace(/:([a-z_]+)/g, function (_, k) { keys.push(k); return '([^/]+)'; }) + '$');
@@ -56,6 +93,20 @@
             if (plain) body.operator_id = OP;
             query.operator_id = OP;
           }
+        }
+        // Routes outside /hq that live guards with a session too (extracts 7 and 9): PATCH /client/care-plan has requireHQAuth
+        // (a named agency other than the session's is 403, then the body's and the query's are set to it); /invoice/preview and
+        // /invoice/generate have requireOperatorSession (app.use 3308, 3309: 403 likewise, the body's set only when it names
+        // none), and so do GET /psw/applicants, DELETE /psw/applicants/:id (extract 7), POST /psw/hire (extract 10) and POST /onboarding/run-leads and run-clients (extract 14). With no session each is 401 with the same words, before the route.
+        var SESS = u.origin === RAIL ? (({ '/client/care-plan': 'hq', '/invoice/preview': 'op', '/invoice/generate': 'op', '/psw/applicants': 'op', '/psw/hire': 'op', '/onboarding/run-leads': 'op', '/onboarding/run-clients': 'op' })[u.pathname] || (/^\/psw\/applicants\/[^/]+$/.test(u.pathname) ? 'op' : null)) : null;
+        if (SESS) {
+          var tok2 = (headers || {})['x-hq-token'] || query._hqt || query.token;
+          if (!(PX.hqToken && tok2 === PX.hqToken)) { entry.status = 401; return resolve({ status: 401, text: JSON.stringify({ error: 'HQ session required. Please log in.' }), entry: JSON.stringify(entry) }); }
+          var plain2 = body && typeof body === 'object' && !Array.isArray(body);
+          var named2 = [query.operator_id, plain2 ? body.operator_id : undefined].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+          if (named2.some(function (v) { return v !== 'demo-op'; })) { entry.status = 403; return resolve({ status: 403, text: JSON.stringify({ error: 'Token does not match operator.' }), entry: JSON.stringify(entry) }); }
+          if (plain2 && (SESS === 'hq' || !body.operator_id)) body.operator_id = 'demo-op';
+          if (SESS === 'hq') query.operator_id = 'demo-op';
         }
         // Not the demo's server: an outside service (the OSRM routing service). The demo has none, so it answers the
         // way an unreachable service does, and the app takes its own fallback (a straight line, a default ETA).
@@ -161,6 +212,11 @@
     return new Proxy(api, { get: function (t, k) { if (k in t) return t[k]; return typeof k === 'string' && k in d ? d[k] : undefined; },
       set: function (t, k, v) { if (k in t) return false; d[String(k)] = String(v); return true; }, deleteProperty: function (t, k) { delete d[String(k)]; return true; } }); }
   var memLocal = MemStorage(), memSession = MemStorage();
+  // THE CAREGIVER'S AGENCY. The caregiver portal takes its agency from ?op= in its link and keeps it in localStorage
+  // (psw_operator_id, pswOperatorId 2035), else proximity-care. A caregiver joins through her agency's link, so the demo's
+  // phone starts as one that opened demo-op's link; without it the demo caregiver sent every request as proximity-care,
+  // and routes that check the agency (POST /psw/message-hq, POST /visit/vitals) refused her or filed her rows there.
+  memLocal.setItem('psw_operator_id', 'demo-op');
   try { Object.defineProperty(window, 'localStorage', { configurable: true, get: function () { return memLocal; } }); } catch (e) { PX.storageError = String(e); }
   try { Object.defineProperty(window, 'sessionStorage', { configurable: true, get: function () { return memSession; } }); } catch (e) { PX.storageError = String(e); }
   try { Object.defineProperty(window, 'indexedDB', { configurable: true, get: function () { return { open: function () { var r = {}; setTimeout(function () { r.error = new DOMException('No offline storage in the demo', 'NotAllowedError'); if (r.onerror) r.onerror({ target: r }); }, 0); return r; },
@@ -194,7 +250,13 @@
   function fill(o, keys) { keys.forEach(function (k) { if (!(k in o)) o[k] = null; }); return o; }
   var db = PX.db = {
     agency: { agency_name: 'Demo Home Care', brand_primary: '#3d7a8a', brand_accent: '#c8a96e', logo_url: null,
-              owner_name: 'Demo Office', owner_phone: '905 555 0188' },   // CLAUDE: owner name (recorded value was a real name)
+              owner_name: 'Demo Office', owner_phone: '905 555 0188',   // CLAUDE: owner name (recorded value was a real name)
+              // operator_config and operators columns Settings reads (live schema 2026-12-20, each its column default where it has
+              // one): an invented .test address; the HQ PIN is the one the demo's own sign in types (hq.js), a stand in.
+              owner_email: 'office@demohomecare.test', province: 'ON', notification_email: null, contact_email: null, payment_email: null,
+              auto_invoice_reminders: true, invoice_rate: 22, psw_hourly_rate: 19, overtime_threshold_hours: 44, pay_overtime_multiplier: 1.5,
+              bill_overtime_multiplier: 1.5, vacation_pay_percent: 0.04, stat_holiday_multiplier: 1.5, pay_schedule: 'last_friday',
+              pay_timezone: 'America/Toronto', hq_pin: ['2', '0', '2', '6'].join(''), active: true },
     psws: [
       fill({ id: 'a1d0c9e2-5b3f-4e71-8c2a-0f9e8d7c6b01', full_name: 'Amara Osei', email: 'amara.osei@demohomecare.test', phone: '905 555 0121', status: 'active', psw_rate: 21.5, start_date: '2025-04-07', created_at: '2025-04-01T13:00:00.000+00:00',
         psw_cert_url: 'demo/psw-cert.pdf', psw_cert_expiry: null, police_check_url: 'demo/police-check.pdf', police_check_expiry: null,
@@ -282,7 +344,9 @@
   function hm(min) { return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); }
   function clientByName(n) { return db.clients.filter(function (c) { return (c.first_name + ' ' + c.last_name) === n; })[0]; }
   // The visit row as the HQ recording lists it: every field, with nulls where the demo has nothing to say.
-  var VISIT_NULLS = ['original_time_in', 'original_time_out', 'entry_type', 'manual_entry_reason', 'task_photos', 'voice_note_url', 'incident_notes', 'incident_report_url', 'not_home_at', 'not_home_note',
+  // S2A, migration 0013 (extract 15D): four nullable columns, no default, null on every row sent live; applied before
+  // the S2A server drop, which the D4136 record says shipped and was field checked (the apply itself not measured here).
+  var VISIT_NULLS = ['checkin_delay_s', 'checkout_delay_s', 'checkin_delay_flag', 'checkout_delay_flag', 'original_time_in', 'original_time_out', 'entry_type', 'manual_entry_reason', 'task_photos', 'voice_note_url', 'incident_notes', 'incident_report_url', 'not_home_at', 'not_home_note',
     'satisfaction_rating', 'satisfaction_comment', 'checkout_distance_m', 'checkout_geofence_status', 'geofence_override_reason', 'geofence_override_by', 'checkout_override_reason', 'eta', 'travel_distance_m', 'travel_duration_s',
     'arrival_variance_min', 'variance_reason', 'agreed_time', 'agreed_with', 'agreed_method', 'agreed_by', 'agreed_note', 'hq_edited_by', 'hq_edited_at', 'hq_notes', 'psw_observations', 'verified_by', 'verified_at', 'joint_visit_id', 'booking_id', 'agreement_id', 'shift_type'];
   // hours_worked is GENERATED ALWAYS in the database (the owner's SQL on information_schema, 2026-12-10): null when either
@@ -294,11 +358,20 @@
     var a = p(tin), b = p(tout); if (a == null || b == null) return null; var d = b - a; if (d < 0) d += 86400; return d / 3600; };
   PX.generated = function (v) { delete v.hours_worked;
     Object.defineProperty(v, 'hours_worked', { enumerable: true, configurable: false, get: function () { return PX.genHours(this.time_in, this.time_out); } }); return v; };
+  // POST /visit/checkin (server.js e8a721e, extract 7): the client is found by the agency and the FIRST word of the name
+  // only, maybeSingle, so two clients sharing a first name give no row and the visit no client_id. Its id goes on the visit.
+  PX.checkinClientId = function (name) { var first = String(name || '').trim().split(/\s+/)[0];
+    var rows = db.clients.filter(function (c) { return (c.operator_id || 'demo-op') === 'demo-op' && c.first_name === first; });
+    return rows.length === 1 ? rows[0].id : null; };
   PX.visitRow = function (o) { var v = { id: uuid(), operator_id: 'demo-op', manual_hours_override: null, incident_reported: false, incident_resolved: false, not_home_resolved: false, sub_8_min: false, hq_edited: false, verified: false };
     for (var k in o) if (k !== 'hours_worked') v[k] = o[k]; return PX.generated(fill(v, VISIT_NULLS)); };
-  PX.bookingRow = function (o) { var b = { id: uuid(), operator_id: 'demo-op', client_email: null, client_phone: null, time_in: null, time_out: null, booking_type: 'regular', status: 'scheduled', status_reason: null,
-      recurring: true, series_id: null, joint_booking_id: null, notes: null, cancelled_by: null, cancellation_reason: null, cancelled_at: null, deleted_at: null, agreement_id: null, engagement_id: null, shift_type: null };
-    for (var k in o) b[k] = o[k]; return b; };
+  // A booking row holds only live bookings' columns (live schema, 2026-12-20). The seed passes psw_name, time_in and
+  // time_out for the visit made from it; they are dropped here, and recurring is not a column (extract 8C: no write in
+  // server.js sends it; the demo had invented it).
+  PX.bookingRow = function (o) { var b = { id: uuid(), operator_id: 'demo-op', client_email: null, client_phone: null, booking_type: 'regular', status: 'scheduled', status_reason: null,
+      series_id: null, joint_booking_id: null, notes: null, cancelled_by: null, cancellation_reason: null, cancelled_at: null, deleted_at: null, agreement_id: null, engagement_id: null, shift_type: null };
+    for (var k in o) if (BOOKING_DROP.indexOf(k) < 0) b[k] = o[k]; return b; };
+  var BOOKING_DROP = ['psw_name', 'time_in', 'time_out', 'recurring'];
   // Past visits: the last three weeks of every client's schedule, each in at 2 minutes past and out a minute after.
   (function seedVisits() {
     db.plans.forEach(function (pl) {
@@ -311,14 +384,14 @@
         var pb = PX.bookingRow({ client_name: pl.client, psw_name: pl.psw, assigned_to: pl.psw, scheduled_date: ds, scheduled_time: pl.time + ':00', duration_minutes: pl.minutes, location: c.address,
           created_at: addDays(ds, -7) + 'T14:00:00.000+00:00', time_in: tin, time_out: tout });
         db.bookings.push(pb);
-        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', status: 'completed', visit_stage: 'complete', booking_id: pb.id,
+        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, client_id: PX.checkinClientId(pl.client), visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', status: 'completed', visit_stage: 'complete', booking_id: pb.id,
           checkin_time: ds + 'T' + tin + ':00', created_at: ds + 'T' + tin + ':00.000-05:00', updated_at: ds + 'T' + tout + ':00.000-05:00', visit_notes: null, geofence_status: 'pass', checkin_distance_m: 6, checkin_lat: c.lat, checkin_lng: c.lng,
           tasks_completed: JSON.stringify(['Personal care', 'Meal prepared', 'Medication reminder']), client_mood: 'Good',   /* visits.tasks_completed is text in the live database; the server's array is stored as JSON text with no spaces (measured in the live database 2026-12-06: 149 of 149) */
           visit_summary: pl.psw + ' supported ' + pl.client + ' from ' + tin + ' to ' + tout + '. ' + first + ' noted a good visit with no concerns.' }));   // CLAUDE: summary
       }
     });
   }());
-  // Messages in the server's own formats (as recorded). The office writes as sender 'lance', the code the server
+  // Messages in the server's own formats (as recorded). The office writes as sender the owner's first name, the code the server
   // uses for the office (B65); the PSW app's unread badge counts only that sender. It is never shown on screen.
   // M1: rows hold psw_notes' own columns only; sender_type is added by the notes route (withSenderType, msgs.js). An
   // office note is stored read true, as POST /psw/note leaves it (the column's default), so none shows as unread (P123).
@@ -383,7 +456,7 @@
     // One instant for the check in: time_in's minute, so checkin_time (the map's elapsed, the activity log, the check
     // out's hours) and time_in (HQ's elapsed) always agree, also in the first 35 minutes after midnight.
     var tin = hm(startM), tinAt = new Date(now.getTime() - now.getSeconds() * 1000 - now.getMilliseconds() - (nowMin - startM) * 60000).toISOString();
-    db.visits.push(PX.visitRow({ psw_name: 'Yolanda Ferreira', client_name: 'Marguerite Sato', visit_date: today, time_in: tin + ':00', time_out: null, status: 'in_progress', visit_stage: 'in_progress',
+    db.visits.push(PX.visitRow({ psw_name: 'Yolanda Ferreira', client_name: 'Marguerite Sato', client_id: PX.checkinClientId('Marguerite Sato'), visit_date: today, time_in: tin + ':00', time_out: null, status: 'in_progress', visit_stage: 'in_progress',
       checkin_time: tinAt, created_at: tinAt, updated_at: tinAt,
       booking_id: mb.id, geofence_status: 'pass', checkin_distance_m: 4, checkin_lat: mg.lat + 0.00003, checkin_lng: mg.lng + 0.00002, arrival_variance_min: 0, tasks_completed: null, client_mood: null, visit_summary: null, visit_notes: null }));
     for (var d = 0; d <= 7; d++) {
@@ -395,7 +468,7 @@
         var bk = PX.bookingRow({ client_name: pl.client, psw_name: pl.psw, assigned_to: pl.psw, scheduled_date: ds, scheduled_time: pl.time + ':00', duration_minutes: pl.minutes, location: c.address, created_at: addDays(today, -7) + 'T14:00:00.000+00:00' });
         if (d === 0 && st + pl.minutes <= nowMin) {
           var a1 = hm(st + 2), a2 = hm(st + pl.minutes + 1); bk.time_in = a1; bk.time_out = a2;
-          db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: a1 + ':00', time_out: a2 + ':00', status: 'completed', visit_stage: 'complete',
+          db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, client_id: PX.checkinClientId(pl.client), visit_date: ds, time_in: a1 + ':00', time_out: a2 + ':00', status: 'completed', visit_stage: 'complete',
             checkin_time: ds + 'T' + a1 + ':00', created_at: ds + 'T' + a1 + ':00.000-05:00', updated_at: ds + 'T' + a2 + ':00.000-05:00', booking_id: bk.id, geofence_status: 'pass', checkin_distance_m: 5, checkin_lat: c.lat, checkin_lng: c.lng,
             tasks_completed: JSON.stringify(['Personal care', 'Meal prepared']), client_mood: 'Good', visit_summary: pl.psw + ' visited ' + pl.client + ' from ' + a1 + ' to ' + a2 + '. No concerns.', visit_notes: null }));   // CLAUDE
         }
@@ -425,12 +498,12 @@
 
   // family_messages: one office message to Isolde's family, so the thread is not empty. Written as POST /hq/family-reply
   // writes it (server.js 23752): the row with sender 'hq', and the family_message log beside it, which is what HQ's family
-  // list reads (/hq/overview messages). Before M1 the row said 'lance' and had no log, so the list was empty.
+  // list reads (/hq/overview messages). Before M1 the row said the owner's first name and had no log, so the list was empty.
   (function () {
     var at = addDays(TODAY, -2) + 'T15:20:00.000+00:00', c = db.clients.filter(function (x) { return x.portal_slug === 'isolde-varga-kgwt'; })[0];
     var text = 'Hello Petra, this is the office. Amara will be with your mother on her usual days this week. Reply here any time.';   // CLAUDE
     db.famMessages = [{ id: uuid(), operator_id: 'demo-op', client_slug: 'isolde-varga-kgwt', sender: 'hq', read_at: null, message: text, created_at: at }];
-    db.logs = db.logs || [];
+    db.logs = PX.asLogs(db.logs || []);
     db.logs.push({ id: uuid(), operator_id: 'demo-op', event_type: 'family_message', event_source: '/hq/family-reply', contact_name: c.first_name + ' ' + c.last_name,
       contact_email: c.family_email || null, payload: { message: text, sender: 'hq' }, status: 'success', created_at: at });
   }());
@@ -592,6 +665,30 @@
     var rows = db.notes.filter(function (n) { return (n.operator_id || OP) === operator_id && n.psw_name === name && (n.direction == null || n.direction !== 'system_to_hq'); })
       .sort(function (a, b) { return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0; });
     return { success: true, notes: withSenderType(copy(rows)) };
+  });
+
+  // POST /psw/message-hq (extract 17, server 1bcf213 9345 to 9410): what a caregiver writes to her office, and since S2B the
+  // portal's written notice before a waiting visit is removed from her phone. psw_name and message are required (400), then
+  // verifyPSW (9169): the trimmed name, an active caregiver of that agency (status matched without case), her PIN; any miss
+  // is 401. The agency defaults to proximity-care when the body names none, as on live. The row is psw_notes with sender
+  // the caregiver, direction psw_to_hq and read false; then system_logs psw_message_hq with status received (stored as
+  // success, the word kept in status_detail) and the message's first 200 characters. Live evaluates message.slice before
+  // logSystem, outside its try, so a message that is not text is saved and then answers 500. Not in the demo: the email to
+  // the agency (sent inside its own try, so a failed email never fails the route) and verifyPSW's lock after repeated wrong
+  // PINs (its numbers, PSW_FAIL_MAX and PSW_FAIL_WINDOW_MS, have not been extracted).
+  R('POST', '/psw/message-hq', function (q) {
+    var b = q.body || {}, operator_id = b.operator_id === undefined ? 'proximity-care' : b.operator_id;
+    if (!b.psw_name || !b.message) return err(400, { error: 'psw_name and message required' });
+    var name = String(b.psw_name).trim();
+    var ok = !!b.pin && !!PX.pswPin && b.pin === PX.pswPin && db.psws.some(function (p) {
+      return (p.operator_id || OP) === operator_id && p.full_name === name && String(p.status || '').toLowerCase() === 'active'; });
+    if (!ok) return err(401, { error: 'Invalid PSW credentials' });
+    var now = new Date().toISOString();
+    PX.pswNoteRow({ operator_id: operator_id, psw_name: b.psw_name, sender: b.psw_name, message: b.message, direction: 'psw_to_hq', read: false, created_at: now });
+    if (typeof b.message.slice !== 'function') return err(500, { error: 'message.slice is not a function' });
+    db.logs.push({ operator_id: operator_id, event_type: 'psw_message_hq', event_source: '/psw/message-hq', contact_name: b.psw_name,
+      status: 'received', payload: { message: b.message.slice(0, 200) }, created_at: now });
+    return { success: true, message: 'Message sent to HQ', sent_at: now };
   });
 
   // POST /psw/note (9306). A caregiver (sender 'psw') gives her PIN; anyone else needs an HQ session, and an operator_id in
@@ -801,7 +898,7 @@
 
   // SECTION 2, WHAT A FAMILY DOES. The rules of server.js 0505b4f4 /family/messages/read (8183), /family/message (8210),
   // /family/rate-visit (19185), /family/time-off (26102) and /family/private-note (27956). Nothing is emailed: the demo has no mail.
-  db.clientTimeOff = db.clientTimeOff || []; db.familyNotes = db.familyNotes || []; db.logs = db.logs || [];   // system_logs (the HQ engine seeds its own; step 4 shares one)
+  db.clientTimeOff = db.clientTimeOff || []; db.familyNotes = db.familyNotes || []; db.logs = PX.asLogs(db.logs || []);   // system_logs (the HQ engine seeds its own; step 4 shares one)
   function logRow(type, source, name, email, payload, status) { db.logs.push({ id: PX.uuid(), operator_id: OP, event_type: type, event_source: source, contact_name: name || null,
     contact_email: email || null, status: status || 'success', payload: payload || null, created_at: new Date().toISOString() }); }
   var pswNote = PX.pswNoteRow;   // psw_notes with the live table's defaults (msgs.js, section M1); each caller passes what its route sets
@@ -828,7 +925,11 @@
     if (!b.slug || !b.visit_id || !b.rating) return err(400, { error: 'slug, visit_id, rating required' });
     if (b.rating < 1 || b.rating > 5) return err(400, { error: 'Rating must be 1-5' });
     var f = famCheck(b.slug, pinFrom(q)); if (!f.ok) return err(f.status, { error: f.error });
-    var c = f.client, v = db.visits.filter(function (x) { return x.id === b.visit_id; })[0];   // the server matches the id and the agency only (P28)
+    // S8 (server.js e8a721e): the visit must be this client's. The update matches id, agency and the client's own id, and
+    // a visit that is not theirs, or not found, answers 404 before anything is logged. Visits with no client_id cannot be
+    // rated here. (Until main, the match was id and agency only: P28.)
+    var c = f.client, v = db.visits.filter(function (x) { return x.id === b.visit_id && (x.operator_id || 'demo-op') === 'demo-op' && x.client_id === c.id; })[0];
+    if (!v) return err(404, { error: 'Visit not found' });
     if (v) { v.satisfaction_rating = b.rating; v.satisfaction_comment = b.comment || null; v.satisfaction_rated_at = new Date().toISOString(); PX.notify('visits', 'UPDATE', v); }
     logRow('satisfaction_rating', 'family_portal', c.first_name, null, { visit_id: b.visit_id, rating: b.rating, comment: b.comment || '', psw: c.assigned_psw }, b.rating >= 4 ? 'positive' : b.rating === 3 ? 'neutral' : 'negative');
     return { success: true, rating: b.rating, visit_id: b.visit_id };

@@ -28,6 +28,43 @@
   function json(status, obj) {
     return new Response(JSON.stringify(obj), { status: status, headers: { 'Content-Type': 'application/json' } });
   }
+  // FD (extract 15B, server 4786 to 4805; extract 7, logSystem 4780 to 4806): every system_logs row live writes goes
+  // through logSystem ("THROUGH THE HELPER, like the other seventy seven", extract 15 line 583). It stores the mapped
+  // status (success, error or skipped), keeps the caller's own word in payload.status_detail when it differs, and
+  // copies the payload with Object.assign({}, payload), so a payload passed as a string is stored one character per
+  // key (P163) and a missing payload as {}. The demo's logs table applies it to every row put into it (PX.asLogs), as
+  // live's one helper does, rather than each writer doing it by hand. The id and created_at are the table's defaults.
+  var SYSTEM_LOG_STATUS = {
+    complete: 'success', completed: 'success', ok: 'success', sent: 'success',
+    issued: 'success', received: 'success', accepted: 'success', resolved: 'success',
+    invited: 'success', alert_sent: 'success', success: 'success',
+    error: 'error', err: 'error', fail: 'error', failed: 'error',
+    crit: 'error', alert: 'error', warning: 'error', warn: 'error',
+    skipped: 'skipped', pending_review: 'skipped', pending: 'skipped', noop: 'skipped' };
+  PX.systemLogStatus = function (raw) {
+    var v = String(raw == null ? '' : raw).trim().toLowerCase();
+    if (!v) return 'success';
+    if (SYSTEM_LOG_STATUS[v]) return SYSTEM_LOG_STATUS[v];
+    return /err|fail|crit|alert|warn|danger|block/.test(v) ? 'error' : 'success';
+  };
+  PX.logSystem = function (row) {
+    var r = Array.isArray(row) ? row[0] : row, raw = r && r.status, mapped = PX.systemLogStatus(raw);
+    var payload = Object.assign({}, (r && r.payload) || {});
+    if (raw && String(raw) !== mapped) payload.status_detail = String(raw);
+    var out = Object.assign({}, r, { status: mapped, payload: payload });
+    if (out.id == null) out.id = PX.uuid ? PX.uuid() : String(Math.random()).slice(2);
+    if (out.created_at == null) out.created_at = new Date().toISOString();
+    // the table's columns (0003_operations_tables.sql): a column the insert leaves out is null when read back
+    ['operator_id', 'event_type', 'event_source', 'contact_name', 'contact_email', 'notes'].forEach(function (k) { if (out[k] === undefined) out[k] = null; });
+    return out;
+  };
+  PX.asLogs = function (a) {
+    if (a.__logSystem) return a;
+    for (var i = 0; i < a.length; i++) a[i] = PX.logSystem(a[i]);
+    Object.defineProperty(a, '__logSystem', { value: true });
+    Object.defineProperty(a, 'push', { value: function () { for (var j = 0; j < arguments.length; j++) Array.prototype.push.call(this, PX.logSystem(arguments[j])); return this.length; } });
+    return a;
+  };
   PX.route = function (method, pattern, fn) {
     var keys = [];
     var re = new RegExp('^' + pattern.replace(/:([a-z_]+)/g, function (_, k) { keys.push(k); return '([^/]+)'; }) + '$');
@@ -64,6 +101,20 @@
             if (plain) body.operator_id = OP;
             query.operator_id = OP;
           }
+        }
+        // Routes outside /hq that live guards with a session too (extracts 7 and 9): PATCH /client/care-plan has requireHQAuth
+        // (a named agency other than the session's is 403, then the body's and the query's are set to it); /invoice/preview and
+        // /invoice/generate have requireOperatorSession (app.use 3308, 3309: 403 likewise, the body's set only when it names
+        // none), and so do GET /psw/applicants, DELETE /psw/applicants/:id (extract 7), POST /psw/hire (extract 10) and POST /onboarding/run-leads and run-clients (extract 14). With no session each is 401 with the same words, before the route.
+        var SESS = u.origin === RAIL ? (({ '/client/care-plan': 'hq', '/invoice/preview': 'op', '/invoice/generate': 'op', '/psw/applicants': 'op', '/psw/hire': 'op', '/onboarding/run-leads': 'op', '/onboarding/run-clients': 'op' })[u.pathname] || (/^\/psw\/applicants\/[^/]+$/.test(u.pathname) ? 'op' : null)) : null;
+        if (SESS) {
+          var tok2 = (headers || {})['x-hq-token'] || query._hqt || query.token;
+          if (!(PX.hqToken && tok2 === PX.hqToken)) { entry.status = 401; return resolve({ status: 401, text: JSON.stringify({ error: 'HQ session required. Please log in.' }), entry: JSON.stringify(entry) }); }
+          var plain2 = body && typeof body === 'object' && !Array.isArray(body);
+          var named2 = [query.operator_id, plain2 ? body.operator_id : undefined].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+          if (named2.some(function (v) { return v !== 'demo-op'; })) { entry.status = 403; return resolve({ status: 403, text: JSON.stringify({ error: 'Token does not match operator.' }), entry: JSON.stringify(entry) }); }
+          if (plain2 && (SESS === 'hq' || !body.operator_id)) body.operator_id = 'demo-op';
+          if (SESS === 'hq') query.operator_id = 'demo-op';
         }
         // Not the demo's server: an outside service (the OSRM routing service). The demo has none, so it answers the
         // way an unreachable service does, and the app takes its own fallback (a straight line, a default ETA).
@@ -169,6 +220,11 @@
     return new Proxy(api, { get: function (t, k) { if (k in t) return t[k]; return typeof k === 'string' && k in d ? d[k] : undefined; },
       set: function (t, k, v) { if (k in t) return false; d[String(k)] = String(v); return true; }, deleteProperty: function (t, k) { delete d[String(k)]; return true; } }); }
   var memLocal = MemStorage(), memSession = MemStorage();
+  // THE CAREGIVER'S AGENCY. The caregiver portal takes its agency from ?op= in its link and keeps it in localStorage
+  // (psw_operator_id, pswOperatorId 2035), else proximity-care. A caregiver joins through her agency's link, so the demo's
+  // phone starts as one that opened demo-op's link; without it the demo caregiver sent every request as proximity-care,
+  // and routes that check the agency (POST /psw/message-hq, POST /visit/vitals) refused her or filed her rows there.
+  memLocal.setItem('psw_operator_id', 'demo-op');
   try { Object.defineProperty(window, 'localStorage', { configurable: true, get: function () { return memLocal; } }); } catch (e) { PX.storageError = String(e); }
   try { Object.defineProperty(window, 'sessionStorage', { configurable: true, get: function () { return memSession; } }); } catch (e) { PX.storageError = String(e); }
   try { Object.defineProperty(window, 'indexedDB', { configurable: true, get: function () { return { open: function () { var r = {}; setTimeout(function () { r.error = new DOMException('No offline storage in the demo', 'NotAllowedError'); if (r.onerror) r.onerror({ target: r }); }, 0); return r; },
@@ -202,7 +258,13 @@
   function fill(o, keys) { keys.forEach(function (k) { if (!(k in o)) o[k] = null; }); return o; }
   var db = PX.db = {
     agency: { agency_name: 'Demo Home Care', brand_primary: '#3d7a8a', brand_accent: '#c8a96e', logo_url: null,
-              owner_name: 'Demo Office', owner_phone: '905 555 0188' },   // CLAUDE: owner name (recorded value was a real name)
+              owner_name: 'Demo Office', owner_phone: '905 555 0188',   // CLAUDE: owner name (recorded value was a real name)
+              // operator_config and operators columns Settings reads (live schema 2026-12-20, each its column default where it has
+              // one): an invented .test address; the HQ PIN is the one the demo's own sign in types (hq.js), a stand in.
+              owner_email: 'office@demohomecare.test', province: 'ON', notification_email: null, contact_email: null, payment_email: null,
+              auto_invoice_reminders: true, invoice_rate: 22, psw_hourly_rate: 19, overtime_threshold_hours: 44, pay_overtime_multiplier: 1.5,
+              bill_overtime_multiplier: 1.5, vacation_pay_percent: 0.04, stat_holiday_multiplier: 1.5, pay_schedule: 'last_friday',
+              pay_timezone: 'America/Toronto', hq_pin: ['2', '0', '2', '6'].join(''), active: true },
     psws: [
       fill({ id: 'a1d0c9e2-5b3f-4e71-8c2a-0f9e8d7c6b01', full_name: 'Amara Osei', email: 'amara.osei@demohomecare.test', phone: '905 555 0121', status: 'active', psw_rate: 21.5, start_date: '2025-04-07', created_at: '2025-04-01T13:00:00.000+00:00',
         psw_cert_url: 'demo/psw-cert.pdf', psw_cert_expiry: null, police_check_url: 'demo/police-check.pdf', police_check_expiry: null,
@@ -290,7 +352,9 @@
   function hm(min) { return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); }
   function clientByName(n) { return db.clients.filter(function (c) { return (c.first_name + ' ' + c.last_name) === n; })[0]; }
   // The visit row as the HQ recording lists it: every field, with nulls where the demo has nothing to say.
-  var VISIT_NULLS = ['original_time_in', 'original_time_out', 'entry_type', 'manual_entry_reason', 'task_photos', 'voice_note_url', 'incident_notes', 'incident_report_url', 'not_home_at', 'not_home_note',
+  // S2A, migration 0013 (extract 15D): four nullable columns, no default, null on every row sent live; applied before
+  // the S2A server drop, which the D4136 record says shipped and was field checked (the apply itself not measured here).
+  var VISIT_NULLS = ['checkin_delay_s', 'checkout_delay_s', 'checkin_delay_flag', 'checkout_delay_flag', 'original_time_in', 'original_time_out', 'entry_type', 'manual_entry_reason', 'task_photos', 'voice_note_url', 'incident_notes', 'incident_report_url', 'not_home_at', 'not_home_note',
     'satisfaction_rating', 'satisfaction_comment', 'checkout_distance_m', 'checkout_geofence_status', 'geofence_override_reason', 'geofence_override_by', 'checkout_override_reason', 'eta', 'travel_distance_m', 'travel_duration_s',
     'arrival_variance_min', 'variance_reason', 'agreed_time', 'agreed_with', 'agreed_method', 'agreed_by', 'agreed_note', 'hq_edited_by', 'hq_edited_at', 'hq_notes', 'psw_observations', 'verified_by', 'verified_at', 'joint_visit_id', 'booking_id', 'agreement_id', 'shift_type'];
   // hours_worked is GENERATED ALWAYS in the database (the owner's SQL on information_schema, 2026-12-10): null when either
@@ -302,11 +366,20 @@
     var a = p(tin), b = p(tout); if (a == null || b == null) return null; var d = b - a; if (d < 0) d += 86400; return d / 3600; };
   PX.generated = function (v) { delete v.hours_worked;
     Object.defineProperty(v, 'hours_worked', { enumerable: true, configurable: false, get: function () { return PX.genHours(this.time_in, this.time_out); } }); return v; };
+  // POST /visit/checkin (server.js e8a721e, extract 7): the client is found by the agency and the FIRST word of the name
+  // only, maybeSingle, so two clients sharing a first name give no row and the visit no client_id. Its id goes on the visit.
+  PX.checkinClientId = function (name) { var first = String(name || '').trim().split(/\s+/)[0];
+    var rows = db.clients.filter(function (c) { return (c.operator_id || 'demo-op') === 'demo-op' && c.first_name === first; });
+    return rows.length === 1 ? rows[0].id : null; };
   PX.visitRow = function (o) { var v = { id: uuid(), operator_id: 'demo-op', manual_hours_override: null, incident_reported: false, incident_resolved: false, not_home_resolved: false, sub_8_min: false, hq_edited: false, verified: false };
     for (var k in o) if (k !== 'hours_worked') v[k] = o[k]; return PX.generated(fill(v, VISIT_NULLS)); };
-  PX.bookingRow = function (o) { var b = { id: uuid(), operator_id: 'demo-op', client_email: null, client_phone: null, time_in: null, time_out: null, booking_type: 'regular', status: 'scheduled', status_reason: null,
-      recurring: true, series_id: null, joint_booking_id: null, notes: null, cancelled_by: null, cancellation_reason: null, cancelled_at: null, deleted_at: null, agreement_id: null, engagement_id: null, shift_type: null };
-    for (var k in o) b[k] = o[k]; return b; };
+  // A booking row holds only live bookings' columns (live schema, 2026-12-20). The seed passes psw_name, time_in and
+  // time_out for the visit made from it; they are dropped here, and recurring is not a column (extract 8C: no write in
+  // server.js sends it; the demo had invented it).
+  PX.bookingRow = function (o) { var b = { id: uuid(), operator_id: 'demo-op', client_email: null, client_phone: null, booking_type: 'regular', status: 'scheduled', status_reason: null,
+      series_id: null, joint_booking_id: null, notes: null, cancelled_by: null, cancellation_reason: null, cancelled_at: null, deleted_at: null, agreement_id: null, engagement_id: null, shift_type: null };
+    for (var k in o) if (BOOKING_DROP.indexOf(k) < 0) b[k] = o[k]; return b; };
+  var BOOKING_DROP = ['psw_name', 'time_in', 'time_out', 'recurring'];
   // Past visits: the last three weeks of every client's schedule, each in at 2 minutes past and out a minute after.
   (function seedVisits() {
     db.plans.forEach(function (pl) {
@@ -319,14 +392,14 @@
         var pb = PX.bookingRow({ client_name: pl.client, psw_name: pl.psw, assigned_to: pl.psw, scheduled_date: ds, scheduled_time: pl.time + ':00', duration_minutes: pl.minutes, location: c.address,
           created_at: addDays(ds, -7) + 'T14:00:00.000+00:00', time_in: tin, time_out: tout });
         db.bookings.push(pb);
-        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', status: 'completed', visit_stage: 'complete', booking_id: pb.id,
+        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, client_id: PX.checkinClientId(pl.client), visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', status: 'completed', visit_stage: 'complete', booking_id: pb.id,
           checkin_time: ds + 'T' + tin + ':00', created_at: ds + 'T' + tin + ':00.000-05:00', updated_at: ds + 'T' + tout + ':00.000-05:00', visit_notes: null, geofence_status: 'pass', checkin_distance_m: 6, checkin_lat: c.lat, checkin_lng: c.lng,
           tasks_completed: JSON.stringify(['Personal care', 'Meal prepared', 'Medication reminder']), client_mood: 'Good',   /* visits.tasks_completed is text in the live database; the server's array is stored as JSON text with no spaces (measured in the live database 2026-12-06: 149 of 149) */
           visit_summary: pl.psw + ' supported ' + pl.client + ' from ' + tin + ' to ' + tout + '. ' + first + ' noted a good visit with no concerns.' }));   // CLAUDE: summary
       }
     });
   }());
-  // Messages in the server's own formats (as recorded). The office writes as sender 'lance', the code the server
+  // Messages in the server's own formats (as recorded). The office writes as sender the owner's first name, the code the server
   // uses for the office (B65); the PSW app's unread badge counts only that sender. It is never shown on screen.
   // M1: rows hold psw_notes' own columns only; sender_type is added by the notes route (withSenderType, msgs.js). An
   // office note is stored read true, as POST /psw/note leaves it (the column's default), so none shows as unread (P123).
@@ -391,7 +464,7 @@
     // One instant for the check in: time_in's minute, so checkin_time (the map's elapsed, the activity log, the check
     // out's hours) and time_in (HQ's elapsed) always agree, also in the first 35 minutes after midnight.
     var tin = hm(startM), tinAt = new Date(now.getTime() - now.getSeconds() * 1000 - now.getMilliseconds() - (nowMin - startM) * 60000).toISOString();
-    db.visits.push(PX.visitRow({ psw_name: 'Yolanda Ferreira', client_name: 'Marguerite Sato', visit_date: today, time_in: tin + ':00', time_out: null, status: 'in_progress', visit_stage: 'in_progress',
+    db.visits.push(PX.visitRow({ psw_name: 'Yolanda Ferreira', client_name: 'Marguerite Sato', client_id: PX.checkinClientId('Marguerite Sato'), visit_date: today, time_in: tin + ':00', time_out: null, status: 'in_progress', visit_stage: 'in_progress',
       checkin_time: tinAt, created_at: tinAt, updated_at: tinAt,
       booking_id: mb.id, geofence_status: 'pass', checkin_distance_m: 4, checkin_lat: mg.lat + 0.00003, checkin_lng: mg.lng + 0.00002, arrival_variance_min: 0, tasks_completed: null, client_mood: null, visit_summary: null, visit_notes: null }));
     for (var d = 0; d <= 7; d++) {
@@ -403,7 +476,7 @@
         var bk = PX.bookingRow({ client_name: pl.client, psw_name: pl.psw, assigned_to: pl.psw, scheduled_date: ds, scheduled_time: pl.time + ':00', duration_minutes: pl.minutes, location: c.address, created_at: addDays(today, -7) + 'T14:00:00.000+00:00' });
         if (d === 0 && st + pl.minutes <= nowMin) {
           var a1 = hm(st + 2), a2 = hm(st + pl.minutes + 1); bk.time_in = a1; bk.time_out = a2;
-          db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: a1 + ':00', time_out: a2 + ':00', status: 'completed', visit_stage: 'complete',
+          db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, client_id: PX.checkinClientId(pl.client), visit_date: ds, time_in: a1 + ':00', time_out: a2 + ':00', status: 'completed', visit_stage: 'complete',
             checkin_time: ds + 'T' + a1 + ':00', created_at: ds + 'T' + a1 + ':00.000-05:00', updated_at: ds + 'T' + a2 + ':00.000-05:00', booking_id: bk.id, geofence_status: 'pass', checkin_distance_m: 5, checkin_lat: c.lat, checkin_lng: c.lng,
             tasks_completed: JSON.stringify(['Personal care', 'Meal prepared']), client_mood: 'Good', visit_summary: pl.psw + ' visited ' + pl.client + ' from ' + a1 + ' to ' + a2 + '. No concerns.', visit_notes: null }));   // CLAUDE
         }
@@ -433,12 +506,12 @@
 
   // family_messages: one office message to Isolde's family, so the thread is not empty. Written as POST /hq/family-reply
   // writes it (server.js 23752): the row with sender 'hq', and the family_message log beside it, which is what HQ's family
-  // list reads (/hq/overview messages). Before M1 the row said 'lance' and had no log, so the list was empty.
+  // list reads (/hq/overview messages). Before M1 the row said the owner's first name and had no log, so the list was empty.
   (function () {
     var at = addDays(TODAY, -2) + 'T15:20:00.000+00:00', c = db.clients.filter(function (x) { return x.portal_slug === 'isolde-varga-kgwt'; })[0];
     var text = 'Hello Petra, this is the office. Amara will be with your mother on her usual days this week. Reply here any time.';   // CLAUDE
     db.famMessages = [{ id: uuid(), operator_id: 'demo-op', client_slug: 'isolde-varga-kgwt', sender: 'hq', read_at: null, message: text, created_at: at }];
-    db.logs = db.logs || [];
+    db.logs = PX.asLogs(db.logs || []);
     db.logs.push({ id: uuid(), operator_id: 'demo-op', event_type: 'family_message', event_source: '/hq/family-reply', contact_name: c.first_name + ' ' + c.last_name,
       contact_email: c.family_email || null, payload: { message: text, sender: 'hq' }, status: 'success', created_at: at });
   }());
@@ -602,6 +675,30 @@
     return { success: true, notes: withSenderType(copy(rows)) };
   });
 
+  // POST /psw/message-hq (extract 17, server 1bcf213 9345 to 9410): what a caregiver writes to her office, and since S2B the
+  // portal's written notice before a waiting visit is removed from her phone. psw_name and message are required (400), then
+  // verifyPSW (9169): the trimmed name, an active caregiver of that agency (status matched without case), her PIN; any miss
+  // is 401. The agency defaults to proximity-care when the body names none, as on live. The row is psw_notes with sender
+  // the caregiver, direction psw_to_hq and read false; then system_logs psw_message_hq with status received (stored as
+  // success, the word kept in status_detail) and the message's first 200 characters. Live evaluates message.slice before
+  // logSystem, outside its try, so a message that is not text is saved and then answers 500. Not in the demo: the email to
+  // the agency (sent inside its own try, so a failed email never fails the route) and verifyPSW's lock after repeated wrong
+  // PINs (its numbers, PSW_FAIL_MAX and PSW_FAIL_WINDOW_MS, have not been extracted).
+  R('POST', '/psw/message-hq', function (q) {
+    var b = q.body || {}, operator_id = b.operator_id === undefined ? 'proximity-care' : b.operator_id;
+    if (!b.psw_name || !b.message) return err(400, { error: 'psw_name and message required' });
+    var name = String(b.psw_name).trim();
+    var ok = !!b.pin && !!PX.pswPin && b.pin === PX.pswPin && db.psws.some(function (p) {
+      return (p.operator_id || OP) === operator_id && p.full_name === name && String(p.status || '').toLowerCase() === 'active'; });
+    if (!ok) return err(401, { error: 'Invalid PSW credentials' });
+    var now = new Date().toISOString();
+    PX.pswNoteRow({ operator_id: operator_id, psw_name: b.psw_name, sender: b.psw_name, message: b.message, direction: 'psw_to_hq', read: false, created_at: now });
+    if (typeof b.message.slice !== 'function') return err(500, { error: 'message.slice is not a function' });
+    db.logs.push({ operator_id: operator_id, event_type: 'psw_message_hq', event_source: '/psw/message-hq', contact_name: b.psw_name,
+      status: 'received', payload: { message: b.message.slice(0, 200) }, created_at: now });
+    return { success: true, message: 'Message sent to HQ', sent_at: now };
+  });
+
   // POST /psw/note (9306). A caregiver (sender 'psw') gives her PIN; anyone else needs an HQ session, and an operator_id in
   // the body must be the session's. Live inserts only operator_id, psw_name, sender and message, so every row takes the
   // table's defaults, direction 'hq_to_psw' and read true, a caregiver's own note included (faults kept: P123). The push
@@ -665,9 +762,27 @@
   // engine keeps the demo agency as HQ's first lines do with ?op=, before HQ's lock screen reads it.
   try { sessionStorage.setItem('hq_operator_id', 'demo-op'); } catch (e) {}
   var TOKEN = PX.hqToken = 'demo-' + PX.uuid();   // known only to this fake server
+  // A2: POST /hq/auth as server.js 384004e2 answers it (extract 13, 9969 to 9992): both fields required, the agency's
+  // row, active, the PIN compared as pinMatches compares it (equal strings), then a session. Not modelled: the two
+  // lockouts (hqPinLimiter, 10 failures an hour per address; hqPinLocked, HQ_FAIL_MAX failures for the agency, whose
+  // values are not extracted) and the audit_log row (the demo keeps no audit table).
+  // FD (extract 15, 9937 to 9977): ten wrong office PINs in fifteen minutes lock that agency's sign in, whatever the
+  // address, with 429; a right PIN does not clear the count, which ends only with its fifteen minutes.
+  var hqFails = {};
+  function hqPinLocked(op) { var s = hqFails[op]; if (!s) return false; if (Date.now() - s.first > 15 * 60 * 1000) { delete hqFails[op]; return false; } return s.n >= 10; }
+  function hqPinResult(op, ok) { if (ok) return; var s = hqFails[op], now = Date.now(); if (s && now - s.first > 15 * 60 * 1000) s = null; if (!s) { s = { n: 0, first: now }; hqFails[op] = s; } s.n += 1; }
   R('POST', '/hq/auth', function (q) {
+    var b = q.body || {};
+    if (!b.operator_id || !b.pin) return { status: 400, json: { error: 'operator_id and pin required' } };
+    if (hqPinLocked(String(b.operator_id))) return { status: 429, json: { error: 'Too many attempts for this office. Wait 15 minutes and try again.' } };
+    if (b.operator_id !== 'demo-op') return { status: 401, json: { error: 'Operator not found' } };
+    if (db.agency.active === false) return { status: 401, json: { error: 'Operator account inactive' } };
+    var st = db.agency.hq_pin, ty = b.pin;
+    var ok = st != null && (typeof st === 'string' || typeof st === 'number') && (typeof ty === 'string' || typeof ty === 'number') && String(st).length > 0 && String(st) === String(ty);
+    hqPinResult(String(b.operator_id), ok);
+    if (!ok) return { status: 401, json: { error: 'Invalid PIN' } };
     if (!PX.hqToken) PX.hqToken = 'demo-' + PX.uuid();   // R1: a sign in after a sign out starts a new session
-    return { success: true, token: PX.hqToken, operator_id: 'demo-op', agency_name: db.agency.agency_name };
+    return { success: true, token: PX.hqToken, operator_id: 'demo-op', agency_name: db.agency.agency_name || 'demo-op' };
   });
   // R1 (2026-12-19). POST /hq/logout (0505b4f4 9716 to 9725; let through by the /hq gate): the session named in
   // x-hq-token is deleted, and the answer is success whatever happened. Live HQ (f2673d3e, P9) calls it when a session
@@ -699,13 +814,20 @@
   var PSW_KEYS = ['id', 'full_name', 'email', 'phone', 'status', 'psw_rate', 'hourly_rate', 'psw_code', 'psw_cert_expiry', 'probation_end', 'availability', 'availability_days', 'availability_shifts', 'availability_note', 'availability_until', 'created_at', 'nacc_number', 'nacc_expiry',
     'hscpoa_number', 'hscpoa_status', 'vsc_date', 'vsc_expiry', 'tb_test_date', 'covid_vax_status', 'address', 'emergency_contact', 'employment_agreement_url', 'start_date', 'police_check_expiry', 'cpr_cert_expiry', 'first_aid_expiry', 'psw_cert_url', 'police_check_url', 'cpr_cert_url', 'first_aid_url', 'nacc_cert_url', 'vsc_url'];
   var BOOKING_KEYS = ['id', 'operator_id', 'client_name', 'client_email', 'client_phone', 'assigned_to', 'scheduled_date', 'scheduled_time', 'duration_minutes', 'status', 'status_reason', 'booking_type', 'notes', 'location', 'series_id', 'joint_booking_id', 'deleted_at', 'cancelled_by', 'cancellation_reason', 'agreement_id', 'engagement_id', 'shift_type'];
-  // System log rows for the activity feed, in the server's own event names (system_logs: event_type, event_source).
-  db.logs = db.logs || [];
+  // System log rows for the activity feed, as live writes them (extract 14, the 78 system_logs writers): each completed
+  // visit of the last three days has the visit_complete row POST /visit/checkout writes (17989: source /visit/checkout,
+  // the client's name, payload psw_name, hours_worked, incident; status success), at its check out time. Before A2 the
+  // demo seeded visit_checkin rows, which no live writer writes. The day's digest run row is daily_digest_run from
+  // /hq/daily-digest, status complete (27099); its 7 a.m. time is the demo's stand in (the cron's hour is not extracted).
+  db.logs = PX.asLogs(db.logs || []);
   (function seedLogs() {
-    db.visits.filter(function (v) { return v.visit_date >= addDays(today(), -3); }).forEach(function (v) {
-      db.logs.push({ event_type: 'visit_checkin', event_source: 'checkin', contact_name: v.psw_name, contact_email: null, status: 'success', created_at: v.checkin_time && v.checkin_time.length > 19 ? v.checkin_time : new Date(v.visit_date + 'T' + String(v.time_in).slice(0, 5) + ':00').toISOString() });
+    db.visits.filter(function (v) { return v.visit_date >= addDays(today(), -3) && v.visit_date <= today() && v.status === 'completed' && (v.checkout_time || v.time_out); }).forEach(function (v) {
+      var at = v.checkout_time ? new Date(v.checkout_time) : new Date(v.visit_date + 'T' + String(v.time_out).slice(0, 5) + ':00');
+      db.logs.push({ id: PX.uuid(), operator_id: OP, event_type: 'visit_complete', event_source: '/visit/checkout', contact_name: v.client_name, contact_email: null,
+        payload: { psw_name: v.psw_name, hours_worked: v.hours_worked, incident: !!v.incident_reported }, status: 'success', created_at: at.toISOString() });
     });
-    db.logs.push({ event_type: 'daily_digest_run', event_source: 'cron', contact_name: null, contact_email: null, status: 'success', created_at: new Date(today() + 'T07:00:00').toISOString() });
+    db.logs.push({ id: PX.uuid(), operator_id: OP, event_type: 'daily_digest_run', event_source: '/hq/daily-digest', contact_name: null, contact_email: null, payload: null,
+      status: 'complete', created_at: new Date(today() + 'T07:00:00').toISOString() });
   }());
   PX.addLog = function (type, source, name) { db.logs.push({ event_type: type, event_source: source, contact_name: name || null, contact_email: null, status: 'success', created_at: new Date().toISOString() }); };
 
@@ -726,7 +848,7 @@
     var clients = db.clients.filter(function (c) { return c.status != null && c.status !== 'inactive'; })
       .sort(function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0; }).map(function (c) { return pick(c, CLIENT_KEYS); });
     return { success: true, operator_id: OP, payments: PX.paymentsForOverview ? PX.paymentsForOverview() : [], leads: PX.leadsForOverview ? PX.leadsForOverview() : [], clients: clients, bookings: bookings, purchases: [],
-      messages: logs.filter(function (l) { return l.event_type === 'family_message'; }).slice(0, 10), recent_activity: logs.slice(0, 20),
+      messages: logs.filter(function (l) { return l.event_type === 'family_message'; }).slice(0, 10), recent_activity: logs.slice(0, 20).map(function (l) { return pick(l, ['event_type', 'event_source', 'contact_name', 'contact_email', 'status', 'created_at']); }),   // A2: the columns /hq/overview selects (10355)
       psws: db.psws.map(function (p) { return pick(p, PSW_KEYS); }), onboarding_step: 10, onboarding_completed_at: '2025-04-01T12:00:00.000+00:00',
       counts: { leads: PX.leadsCount ? PX.leadsCount() : 0, clients: clients.length, bookings_upcoming: bookings.length, purchases_total: 0,
         open_incidents: db.visits.filter(function (v) { return v.incident_reported && v.incident_resolved !== true; }).length,
@@ -806,8 +928,101 @@
     return { success: true, sentiment: s, agency_avg: null };
   });
   R('GET', '/hq/overtime-flags', function () { var pc = PX.periodFor(today()); return { success: true, flags: [], checked: db.psws.length, overtime_threshold: 44, overtime_premium: 0.5, period_start: pc.start, period_end: pc.end }; });
-  R('GET', '/hq/vitals', function () { return { success: true, vitals: [], total: 0, flagged_count: 0 }; });
-  R('GET', '/hq/gps-exceptions', function (q) { return { success: true, out_of_range: [], missing_gps: [], by_psw: [], threshold_m: parseInt(q.query.threshold_m, 10) || 300, days: parseInt(q.query.days, 10) || 14, total_exceptions: 0 }; });
+  // SU (extract 16, server 1bcf213 30003 to 30183; the five unchanged since extract 7). support_tickets as the live
+  // database has it (the owner's read only query, 2026-12-24): id, operator_id, agency_name, subject, message, priority
+  // (default medium), status (default open), reply, replied_at, replied_by, created_at, updated_at (both now()); no
+  // check on status or priority. The demo starts with none. Its emails (to the owner on a new ticket, to the agency on
+  // a reply) are not sent: the demo sends no email.
+  db.support_tickets = db.support_tickets || [];
+  // validateHQToken, as the two /support routes call it themselves (they are outside the /hq gate)
+  function hqTokenOp(q) { var h = q.headers || {}, t = h['x-hq-token'] || (q.query || {})._hqt || (q.query || {}).token; return PX.hqToken && t === PX.hqToken ? OP : null; }
+  R('POST', '/support/ticket', function (q) {
+    var a = hqTokenOp(q); if (!a) return err(401, { error: 'HQ session required' });
+    var b = q.body || {}, priority = b.priority === undefined ? 'medium' : b.priority;
+    if (!b.operator_id || !b.subject || !b.message) return err(400, { error: 'operator_id, subject and message required' });
+    if (a !== b.operator_id) return err(403, { error: 'Token does not match operator' });
+    var now = new Date().toISOString();
+    var t = { id: PX.uuid(), operator_id: b.operator_id, agency_name: db.agency.agency_name || b.operator_id, subject: b.subject, message: b.message, priority: priority,
+      status: 'open', reply: null, replied_at: null, replied_by: null, created_at: now, updated_at: now };
+    db.support_tickets.push(t);
+    return { success: true, ticket_id: t.id };
+  });
+  R('GET', '/support/tickets', function (q) {
+    var a = hqTokenOp(q); if (!a) return err(401, { error: 'HQ session required' });
+    var op = (q.query || {}).operator_id;
+    if (!op) return err(400, { error: 'operator_id required' });
+    if (a !== op) return err(403, { error: 'Token does not match operator' });
+    var rows = db.support_tickets.filter(function (t) { return t.operator_id === op; })
+      .map(function (t, i) { return [t, i]; }).sort(function (x, y) { return String(y[0].created_at).localeCompare(String(x[0].created_at)) || y[1] - x[1]; })
+      .slice(0, 50).map(function (x) { return x[0]; });
+    return { success: true, tickets: copy(rows) };
+  });
+  // the owner's three: only a session of proximity-care; the demo's is demo-op, so each is 403 here, as on live for every
+  // agency but that one (FINDINGS P164)
+  R('GET', '/hq/support/all', function (q) { return hqTokenOp(q) !== 'proximity-care' ? err(403, { error: 'Owner access only' }) : { success: true, tickets: [], open_count: 0 }; });
+  R('POST', '/hq/support/reply/:id', function (q) { return hqTokenOp(q) !== 'proximity-care' ? err(403, { error: 'Owner access only' }) : err(500, { error: 'not reachable' }); });
+  R('PATCH', '/hq/support/status/:id', function (q) { return hqTokenOp(q) !== 'proximity-care' ? err(403, { error: 'Owner access only' }) : err(500, { error: 'not reachable' }); });
+
+  // HE3: HQ's System check asks POST /system/run-tests, which runs every probe against the live system and streams the
+  // results (W1). The demo has no live system to probe and invents no results (the owner's pick "Keep it, demo says it
+  // can't run"), so it answers as a refused run, which HQ shows as "Scan failed: " and these words.
+  R('POST', '/system/run-tests', function () { return err(501, { success: false, error: 'The system check cannot run in the demo. It tests the live system.' }); });
+
+  // FD (extract 15, 14462 to 14535): the audit report, one CSV row per visit in the dates asked, oldest first.
+  // The session's agency is the one reported (the /hq gate has checked it); 400 without both dates; 404 with none.
+  // A client is matched by full name, lowercased; a care plan by the client's portal slug (the demo has one for
+  // every client, carePlanOf); a signed form by visit id (visit_forms).
+  R('GET', '/hq/audit-export', function (q) {
+    var o = q.query || {}, op = OP;
+    if (!o.from_date || !o.to_date) return err(400, { error: 'from_date and to_date required' });
+    var GPS_THRESHOLD_M = 300;
+    var vs = db.visits.filter(function (v) { return (v.operator_id || OP) === op && String(v.visit_date) >= o.from_date && String(v.visit_date) <= o.to_date; })
+      .map(function (v, i) { return [v, i]; }).sort(function (a, b) { return String(a[0].visit_date).localeCompare(String(b[0].visit_date)) || a[1] - b[1]; }).map(function (x) { return x[0]; });
+    if (!vs.length) return err(404, { error: 'No visits in this period' });
+    var byName = {}; db.clients.filter(function (c) { return (c.operator_id || OP) === op; }).forEach(function (c) { var n = ((c.first_name || '') + ' ' + (c.last_name || '')).trim().toLowerCase(); if (n) byName[n] = c; });
+    var plans = {}; db.clients.forEach(function (c) { if (carePlanOf(c.portal_slug)) plans[c.portal_slug] = true; });
+    var signed = {}; (db.visit_forms || []).filter(function (f) { return (f.operator_id || OP) === op; }).forEach(function (f) { if (f.visit_id) signed[f.visit_id] = true; });
+    var rows = [['Visit Date', 'PSW', 'Client', 'Time In', 'GPS Distance (m)', 'GPS Status', 'Entry Type', 'Hours', 'Visit Completed', 'Signed Form On File', 'Consent', 'Consent Date', 'Care Plan On File']];
+    vs.forEach(function (v) {
+      var c = byName[(v.client_name || '').trim().toLowerCase()];
+      var gps = v.entry_type === 'manual' ? 'Manual entry' : v.checkin_distance_m == null ? 'No GPS' : v.checkin_distance_m <= GPS_THRESHOLD_M ? 'In range' : 'Out of range';
+      rows.push([v.visit_date || '', v.psw_name || '', v.client_name || '', v.time_in || '', v.checkin_distance_m != null ? v.checkin_distance_m : '', gps, v.entry_type || '',
+        v.hours_worked != null ? v.hours_worked : '', (v.status === 'complete' || v.status === 'completed') ? 'Yes' : 'No', signed[v.id] ? 'Yes' : 'No',
+        c ? (c.consent_given ? 'Given' : 'Missing') : 'Unknown', c && c.consent_date ? c.consent_date : '', c && c.portal_slug ? (plans[c.portal_slug] ? 'Yes' : 'No') : 'Unknown']);
+    });
+    var csv = rows.map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
+    return { status: 200, file: { text: csv, type: 'text/csv' } };
+  });
+  // FD (extract 15, 24807 to 24824): the vitals table, newest visit date first, then newest written, 200 at most.
+  R('GET', '/hq/vitals', function (q) {
+    var o = q.query || {}, op = o.operator_id || 'proximity-care';
+    var rows = (db.vitals || []).filter(function (v) { return v.operator_id === op; })
+      .filter(function (v) { return !o.client_name || v.client_name === o.client_name; })
+      .filter(function (v) { return !o.from_date || String(v.visit_date) >= o.from_date; })
+      .filter(function (v) { return !o.to_date || String(v.visit_date) <= o.to_date; })
+      .filter(function (v) { return o.flagged_only !== 'true' || v.flagged === true; })
+      .sort(function (a, b) { return String(b.visit_date).localeCompare(String(a.visit_date)) || String(b.created_at).localeCompare(String(a.created_at)); })
+      .slice(0, 200);
+    return { success: true, vitals: copy(rows), total: rows.length, flagged_count: rows.filter(function (v) { return v.flagged; }).length };
+  });
+  // FD (extract 15, 24692 to 24753), live's as it is: the window starts at the UTC date, a visit is "missing GPS"
+  // when any client with a location has a name that contains the first word of the visit's client name (P162), and
+  // a manual entry has no check in location, so it is listed as missing GPS.
+  R('GET', '/hq/gps-exceptions', function (q) {
+    var o = q.query || {}, op = o.operator_id || 'proximity-care', th = parseInt(o.threshold_m == null ? 500 : o.threshold_m, 10), days = parseInt(o.days == null ? 14 : o.days, 10);
+    var since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    var done = function (v) { return v.operator_id === op && String(v.visit_date) >= since && (v.status === 'complete' || v.status === 'completed'); };
+    var newest = function (a, b) { return String(b.visit_date).localeCompare(String(a.visit_date)); };
+    var pick = function (v, ks) { var r = {}; ks.forEach(function (k) { r[k] = v[k] == null ? null : v[k]; }); return r; };
+    var oor = db.visits.filter(function (v) { return done(v) && v.checkin_distance_m != null && Number(v.checkin_distance_m) > th; }).sort(newest).slice(0, 50)
+      .map(function (v) { return pick(v, ['id', 'psw_name', 'client_name', 'visit_date', 'time_in', 'checkin_distance_m', 'checkin_lat', 'checkin_lng', 'entry_type']); });
+    var named = db.clients.filter(function (c) { return (c.operator_id || OP) === op && c.lat != null && c.lng != null; }).map(function (c) { return ((c.first_name || '') + ' ' + (c.last_name || '')).trim(); });
+    var missing = db.visits.filter(function (v) { return done(v) && v.checkin_lat == null; }).sort(newest).slice(0, 50)
+      .map(function (v) { return pick(v, ['id', 'psw_name', 'client_name', 'visit_date', 'time_in', 'entry_type']); })
+      .filter(function (v) { var w = (v.client_name || '').split(' ')[0].toLowerCase(); return named.some(function (n) { return n.toLowerCase().indexOf(w) >= 0; }); });
+    var by = {}; oor.forEach(function (v) { if (!by[v.psw_name]) by[v.psw_name] = { psw_name: v.psw_name, exceptions: [] }; by[v.psw_name].exceptions.push(v); });
+    return { success: true, out_of_range: oor, missing_gps: missing, by_psw: Object.keys(by).map(function (k) { return by[k]; }), threshold_m: th, days: days, total_exceptions: oor.length + missing.length };
+  });
   R('GET', '/hq/shift-offers', function () { return { success: true, offers: copy(db.offers), open_count: db.offers.length, total: db.offers.length }; });
   R('GET', '/hq/schedule-templates', function () { return { success: true, templates: [] }; });
   function bySlug(slug) { return db.clients.filter(function (c) { return c.portal_slug === slug; })[0]; }
@@ -905,7 +1120,7 @@
         warn = msg; } }
     var row = PX.bookingRow({ operator_id: OP, client_name: b.client_name, client_email: b.client_email || null, client_phone: b.client_phone || null, booking_type: b.booking_type, scheduled_date: b.scheduled_date,
       scheduled_time: b.scheduled_time, duration_minutes: b.duration_minutes || 60, assigned_to: b.assigned_to || null, location: b.location || null, notes: b.notes || null, status: 'scheduled',
-      created_by: b.created_by || 'lance', created_source: 'hq', series_id: b.series_id || null, joint_booking_id: b.joint_booking_id || null, recurring: false, created_at: new Date().toISOString() });
+      created_by: b.created_by || 'lance', created_source: 'hq', series_id: b.series_id || null, joint_booking_id: b.joint_booking_id || null, created_at: new Date().toISOString() });
     db.bookings.push(row); PX.notify('bookings', 'INSERT', row);
     logRow('booking_created', '/hq/booking', b.client_name, { booking_type: b.booking_type, scheduled_date: b.scheduled_date, scheduled_time: b.scheduled_time });
     if (b.assigned_to) officeNote(b.assigned_to, 'lance', 'New shift assigned: ' + b.client_name + ' on ' + b.scheduled_date + (b.scheduled_time ? ' at ' + b.scheduled_time : '') + '. Check your portal for details.');
@@ -1210,7 +1425,7 @@
   // SECTION 5, VISITS: CHECK, VERIFY AND PAY. The owner, 2026-12-10: "Yes, add them first". The rules of server.js 0505b4f4
   // PATCH /hq/visit/:id (11278), PATCH /hq/visit/:id/verify (11437), POST /hq/timesheet/preview (32435), POST
   // /hq/timesheet/approve (32560), POST and DELETE /hq/timesheet/lock (32621, 32643). Copied as they are, faults
-  // included: verify stamps 'lance' (FINDINGS P60) and the preview flags every visit whose tasks are text (P27, P61).
+  // included: verify stamps the owner's first name (FINDINGS P60) and the preview flags every visit whose tasks are text (P27, P61).
   // hours_worked is a generated column (BUILD_PLAN 4.24; its expression measured by the owner's SQL, 2026-12-10): every visit
   // row computes it from its own times (PX.generated, data.js), so these routes change the times and never the hours.
   // The demo has no email and no invoices, so the family email and the invoice review do nothing here.
@@ -1366,6 +1581,9 @@
       checkin_time: b.visit_date + 'T' + b.time_in + ':00', checkout_time: b.visit_date + 'T' + b.time_out + ':00',
       status: 'completed', entry_type: 'manual', manual_entry_reason: b.reason, updated_at: now, created_at: now });
     db.visits.push(v); PX.notify('visits', 'INSERT', v, null);
+    // FD (extract 15, 16031): live's row, its payload passed as a string (logSystem stores it one character per key, P163).
+    db.logs.push({ operator_id: OP, event_type: 'manual_visit_entry', event_source: '/hq/manual-visit', contact_name: b.psw_name,
+      payload: JSON.stringify({ client_name: b.client_name, visit_date: b.visit_date, time_in: b.time_in, time_out: b.time_out, hoursWorked: hoursWorked, reason: b.reason }), status: 'complete', created_at: now });
     return { success: true, visit_id: v.id, hours_worked: hoursWorked };
   });
   R('POST', '/hq/visit', function (q) {
@@ -1448,6 +1666,8 @@
     v.incident_resolved = true; v.incident_resolution_note = b.resolution_note; v.incident_resolved_at = nowStr; v.incident_report_url = 'incident-reports/' + ref + '.pdf'; v.incident_report_ref = ref; v.updated_at = nowStr;
     PX.notify('visits', 'UPDATE', v, before);
     (db.incidents || []).forEach(function (r) { if (r.visit_id === b.visit_id && (r.operator_id || OP) === OP) { r.resolved = true; r.resolved_at = nowStr; r.resolved_by = 'lance'; r.resolution_note = b.resolution_note; } });
+    // FD (extract 15, 19494): live's row; logSystem stores it as success with status_detail resolved.
+    db.logs.push({ operator_id: OP, event_type: 'incident_resolved', event_source: 'hq', status: 'resolved', payload: { visit_id: b.visit_id, resolution_note: b.resolution_note, report_ref: ref }, created_at: nowStr });
     return { success: true, visit_id: b.visit_id, resolved: true, report_url: v.incident_report_url, report_ref: ref };
   });
   R('POST', '/hq/flag-visits', function (q) {
@@ -1522,6 +1742,7 @@
   //  POST /hq/audit-log (23654): one system log row; never fails the caller.
   db.carePlanRows = db.carePlanRows || {}; db.carePlanVersions = db.carePlanVersions || []; db.familyContacts = db.familyContacts || [];
   var PLAN_ON_CLIENT = ['summary', 'goals', 'daily_routine', 'preferences'];
+  var CARE_PLAN_COLS = ['id', 'operator_id', 'client_slug', 'client_name', 'summary', 'goals', 'medical_notes', 'daily_routine', 'preferences', 'emergency_contact_name', 'emergency_contact_phone', 'assigned_psw', 'hours_per_week', 'start_date', 'last_updated_by', 'created_at', 'updated_at'];
   R('PATCH', '/client/care-plan', function (q) {
     var b = q.body, slug = b.client_slug, op = b.operator_id === undefined ? 'proximity-care' : b.operator_id, by = b.updated_by === undefined ? 'lance' : b.updated_by;
     if (!slug) return err(400, { error: 'client_slug required' });
@@ -1529,6 +1750,12 @@
     if (cur) db.carePlanVersions.push({ id: uuid(), client_slug: slug, operator_id: op, version_number: db.carePlanVersions.filter(function (v) { return v.client_slug === slug && v.operator_id === op; }).length + 1,
       content: JSON.stringify(cur), updated_by: by, updated_at: now, reason_for_change: b.reason_for_change || 'Care plan updated' });
     var up = {}; Object.keys(b).forEach(function (k) { if (['client_slug', 'operator_id', 'reason_for_change', 'updated_by'].indexOf(k) < 0) up[k] = b[k]; });
+    // P147 (extract 9, server.js e8a721e 12356 to 12496): live upserts { ...updates, client_slug, operator_id, updated_at }
+    // into care_plans, and a key that is not one of its columns fails the upsert: throw, 500 with the database's message, no
+    // mail. The version above is already written by then, as live's is. The columns are live care_plans' (schema
+    // 2026-12-20). The message is PostgREST's for an unknown column (PGRST204); its wording was not read on live.
+    var unknownKey = Object.keys(up).filter(function (k) { return CARE_PLAN_COLS.indexOf(k) < 0; })[0];
+    if (unknownKey) return err(500, { error: "Could not find the '" + unknownKey + "' column of 'care_plans' in the schema cache" });
     var row = Object.assign(cur || { id: uuid(), created_at: now }, up, { client_slug: slug, operator_id: op, updated_at: now });
     if (op === OP) { db.carePlanRows[slug] = row; var c = bySlug(slug); if (c) PLAN_ON_CLIENT.forEach(function (k) { if (up[k] !== undefined) c[k] = up[k]; }); }
     return { success: true, care_plan: copy(row) };
@@ -2560,6 +2787,43 @@
       return g.reduce(function (best, v) { return hoursOf(v) > hoursOf(best) ? v : best; }, g[0]); });
   }
 
+  // B77 (server.js e8a721e, extract 9): which live invoices a new one REPLACES (same caregiver, the exact same dates) and
+  // which it CLASHES with (shares a visit, or the same caregiver with overlapping dates). Copied line for line. An invoice
+  // with no dates is read by its month and year (_lastDayOfMonth, server.js 2133 to 2142, as extract 9B reports it).
+  function _lastDayOfMonth(y, m) { return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); }
+  // Only finished visits are billed (LI_BILLABLE_STATUSES, 2541, extract 9B); the rest are counted by status, never priced.
+  var LI_BILLABLE_STATUSES = ['complete', 'completed'];
+  function liBillableVisits(rows) { var kept = [], left_out = [];
+    (Array.isArray(rows) ? rows : []).forEach(function (v) { if (v && LI_BILLABLE_STATUSES.indexOf(v.status) >= 0) kept.push(v); else if (v) left_out.push(v); });
+    return { kept: kept, left_out: left_out }; }
+  function invoiceCoverage(inv) {
+    if (!inv) return null;
+    var s = inv.start_date ? String(inv.start_date).slice(0, 10) : null, e = inv.end_date ? String(inv.end_date).slice(0, 10) : null;
+    if (s && e) return { start: s, end: e };
+    var mo = parseInt(inv.month), yr = parseInt(inv.year);
+    if (!mo || !yr) return null;
+    return { start: yr + '-' + String(mo).padStart(2, '0') + '-01', end: _lastDayOfMonth(yr, mo) };
+  }
+  function invoiceClashes(live, next) {
+    var n = next || {}, ids = {}; (Array.isArray(n.visit_ids) ? n.visit_ids : []).forEach(function (v) { ids[String(v)] = true; });
+    var replace = [], clash = [];
+    (Array.isArray(live) ? live : []).forEach(function (inv) {
+      if (!inv || inv.status === 'superseded') return;
+      var cov = invoiceCoverage(inv), samePsw = String(inv.psw_name || '') === String(n.psw_name || '');
+      if (samePsw && cov && cov.start === n.start && cov.end === n.end) { replace.push(inv); return; }
+      var shared = (Array.isArray(inv.visit_ids) ? inv.visit_ids : []).filter(function (v) { return ids[String(v)]; }).length;
+      var overlap = samePsw && cov && cov.start <= n.end && cov.end >= n.start;
+      if (shared || overlap) clash.push({ id: inv.id, status: inv.status || null, start_date: cov ? cov.start : null, end_date: cov ? cov.end : null, shared_visits: shared });
+    });
+    return { replace: replace, clash: clash };
+  }
+  function invoiceClashReason(clash) { var c = (clash || [])[0]; return c ? 'Overlaps the invoice for ' + c.start_date + ' to ' + c.end_date : null; }
+  function invoiceClashRefusal(clientName, start, end, clash) { var c = clash[0];
+    return { error: clientName + ' already has an invoice for ' + c.start_date + ' to ' + c.end_date + ' that covers part of ' + start + ' to ' + end
+      + (c.shared_visits ? ' (' + c.shared_visits + ' of these visits are on it)' : '') + '. Regenerate that exact period, or choose dates that do not overlap it.', overlap: true, overlapping: clash }; }
+  function invoiceClashSummary(c) { return { replaces: (c.replace || []).map(function (i) { var cv = invoiceCoverage(i); return { id: i.id, status: i.status || null, start_date: cv ? cv.start : null, end_date: cv ? cv.end : null }; }), overlapping: c.clash || [] }; }
+  function liCountByStatus(rows) { var out = {}; (Array.isArray(rows) ? rows : []).forEach(function (v) { var k = (v && v.status) || 'none'; out[k] = (out[k] || 0) + 1; }); return out; }
+  PX.b77 = { invoiceCoverage: invoiceCoverage, invoiceClashes: invoiceClashes, invoiceClashReason: invoiceClashReason, invoiceClashRefusal: invoiceClashRefusal, invoiceClashSummary: invoiceClashSummary, liCountByStatus: liCountByStatus, liBillableVisits: liBillableVisits };
   // ── POST /invoice/preview (5533) ──
   R('POST', '/invoice/preview', function (q) {
     var s = session(q); if (s) return s;
@@ -2567,19 +2831,28 @@
     if (!client_name || !psw_name || !start_date || !end_date) return err(400, { error: 'client_name, psw_name, start_date, and end_date are all required' });
     if (start_date > end_date) return err(400, { error: 'start_date must be on or before end_date' });
     var clientRate = parseFloat(b.client_rate) || 22, pswRate = parseFloat(b.psw_rate) || 19, opId = b.operator_id || 'proximity-care';
-    var visits = db.visits.filter(function (v) { return v.operator_id === opId && v.client_name === client_name && v.psw_name === psw_name && v.visit_date >= start_date && v.visit_date <= end_date; }).sort(byDateAsc);
-    if (!visits.length) return { visits_count: 0, total_hours: 0, client_total: 0, psw_total: 0, visit_dates: [] };
+    // B77 (server.js e8a721e): only finished visits are priced, the others counted by status in the answer; the client's live
+    // invoices are read as generate reads them, so the answer says which one Send would replace and which it would refuse over.
+    var K = PX.b77, rows = db.visits.filter(function (v) { return v.operator_id === opId && v.client_name === client_name && v.psw_name === psw_name && v.visit_date >= start_date && v.visit_date <= end_date; }).sort(byDateAsc);
+    var bv = K.liBillableVisits(rows), visits = bv.kept;
+    var pvLive = db.invoices.filter(function (i) { return i.operator_id === opId && i.client_name === client_name && i.status !== 'superseded'; });
+    var pvLeft = { left_out_count: bv.left_out.length, left_out_by_status: K.liCountByStatus(bv.left_out) };
+    if (!visits.length) return Object.assign({ visits_count: 0, total_hours: 0, client_total: 0, psw_total: 0, visit_dates: [] }, pvLeft,
+      K.invoiceClashSummary(K.invoiceClashes(pvLive, { psw_name: psw_name, start: start_date, end: end_date, visit_ids: [] })));
     var ex = liExcludeVisits(dedup(visits), b.exclude_visit_ids), billingVisits = ex.kept;
     var totalHours = billingVisits.reduce(function (sum, v) { return sum + hoursOf(v); }, 0);
     var roundedHours = Math.round(totalHours * 100) / 100;
     var map = liLoadAgreementMap(billingVisits);
     var bill = liBillByAgreement(billingVisits, map, function (ag) { return resolveRates(ag, { client_rate: clientRate, psw_rate: pswRate }, null); }, {});
     if (bill.blocked) return err(409, { error: liBlockedMessage(bill), blocked: bill.blocked, detail: bill });
-    return { visits_count: billingVisits.length, total_hours: roundedHours, client_total: bill.client_total, psw_total: bill.psw_total, client_rate: clientRate, psw_rate: pswRate,
+    var out = { visits_count: billingVisits.length, total_hours: roundedHours, client_total: bill.client_total, psw_total: bill.psw_total, client_rate: clientRate, psw_rate: pswRate,
       visit_dates: visits.map(function (v) { return v.visit_date; }),
       visit_rows: billingVisits.map(function (v) { return { id: v.id, visit_date: v.visit_date, time_in: v.time_in || null, time_out: v.time_out || null, hours: hoursOf(v),
         edited: v.manual_hours_override != null, entry_type: v.entry_type || null, shift_type: v.shift_type || null }; }),
       excluded_count: ex.excluded.length };
+    // B77: the visits in the dates that are not finished, and the live invoices Send would replace or refuse over.
+    Object.assign(out, pvLeft, K.invoiceClashSummary(K.invoiceClashes(pvLive, { psw_name: psw_name, start: start_date, end: end_date, visit_ids: billingVisits.map(function (v) { return v.id; }) })));
+    return out;
   });
 
   // ── POST /invoice/generate (5650) ──
@@ -2591,21 +2864,31 @@
     var monthNum = (MONTHS.indexOf(month) + 1) || parseInt(month) || null;
     var opId = b.operator_id || 'proximity-care', todayStr = PX.torontoDate();
     var period = invoicePeriodFor(b, loadPayPeriods(opId, null), todayStr), startDate = period.start, endDate = period.end;
-    var prior = db.invoices.filter(function (i) { return i.operator_id === opId && i.client_name === client_name && i.month === monthNum && i.year === parseInt(year) && i.status !== 'superseded'; });
+    // B77 (server.js e8a721e): by dates and caregiver, not by month label. An overlap is refused here, before anything is
+    // read or written; a visit already on another live invoice is refused once the visits are known, below.
+    var K = PX.b77, prior = db.invoices.filter(function (i) { return i.operator_id === opId && i.client_name === client_name && i.status !== 'superseded'; });
+    var b77Dates = K.invoiceClashes(prior, { psw_name: psw_name, start: startDate, end: endDate, visit_ids: [] });
+    if (b77Dates.clash.length) return err(409, K.invoiceClashRefusal(client_name, startDate, endDate, b77Dates.clash));
     var idsToSupersede = [];
-    if (prior.length) {
-      var paid = prior.filter(function (i) { return i.status === 'paid'; })[0];
+    if (b77Dates.replace.length) {
+      var paid = b77Dates.replace.filter(function (i) { return i.status === 'paid'; })[0];
       if (paid && !b.force_generate) return err(409, { error: 'A paid invoice already exists for ' + client_name + ', ' + month + ' ' + year, duplicate: true, existing_invoice_id: paid.id, existing_status: 'paid', hint: 'Pass force_generate true to overwrite a paid invoice' });
-      idsToSupersede = b.force_generate ? prior.map(function (i) { return i.id; }) : prior.filter(function (i) { return i.status !== 'paid'; }).map(function (i) { return i.id; });
+      idsToSupersede = b.force_generate ? b77Dates.replace.map(function (i) { return i.id; }) : b77Dates.replace.filter(function (i) { return i.status !== 'paid'; }).map(function (i) { return i.id; });
     }
-    var visits = db.visits.filter(function (v) { return v.operator_id === opId && v.client_name === client_name && v.psw_name === psw_name && v.visit_date >= startDate && v.visit_date <= endDate; }).sort(byDateAsc);
-    if (!visits.length) return err(404, { error: 'No visits found for ' + psw_name + ' in ' + month + ' ' + year });
+    var all = db.visits.filter(function (v) { return v.operator_id === opId && v.client_name === client_name && v.psw_name === psw_name && v.visit_date >= startDate && v.visit_date <= endDate; }).sort(byDateAsc);
+    var gbv = K.liBillableVisits(all), visits = gbv.kept, genLeftOut = gbv.left_out;   // B77: only finished visits are billed
+    if (!visits.length) return err(404, { error: genLeftOut.length ? 'No finished visits for ' + psw_name + ' in ' + month + ' ' + year + '; ' + genLeftOut.length + ' in these dates are not finished'
+      : 'No visits found for ' + psw_name + ' in ' + month + ' ' + year, left_out_count: genLeftOut.length, left_out_by_status: K.liCountByStatus(genLeftOut) });
     // EC-15 (5753): the client found by FIRST NAME alone, case blind, maybeSingle (two matches is an error the catch
     // swallows, so the check passes; P99), and only status 'hospitalized' stops it.
     var first = String(client_name).split(' ')[0].toLowerCase();
     var same = db.clients.filter(function (c) { return (c.operator_id || OP) === opId && String(c.first_name || '').toLowerCase() === first; });
     if (same.length === 1 && same[0].status === 'hospitalized') return err(409, { error: client_name + ' is currently marked as hospitalized. Billing for visits during hospitalization may constitute fraud. Resolve client status before generating invoice.', hospitalized: true, hospitalized_visit_count: visits.length, hint: 'Update client status to active before invoicing, or contact your compliance officer.' });
     var ex = liExcludeVisits(dedup(visits), b.exclude_visit_ids), billingVisits = ex.kept;
+    // B77: no visit this invoice bills may already be on another live invoice, whatever its dates or caregiver; the ones this
+    // invoice replaces are not counted, their visits being what a regenerate bills again.
+    var b77Visits = K.invoiceClashes(prior, { psw_name: psw_name, start: startDate, end: endDate, visit_ids: billingVisits.map(function (v) { return v.id; }) });
+    if (b77Visits.clash.length) return err(409, K.invoiceClashRefusal(client_name, startDate, endDate, b77Visits.clash));
     var computedHours = Math.round(billingVisits.reduce(function (sum, v) { return sum + hoursOf(v); }, 0) * 100) / 100;
     var _ho = b.hours_override, hasHoursOverride = _ho !== undefined && _ho !== null && _ho !== '' && !isNaN(parseFloat(_ho)) && parseFloat(_ho) >= 0;
     var roundedHours = hasHoursOverride ? Math.round(parseFloat(_ho) * 100) / 100 : computedHours;
@@ -3235,8 +3518,13 @@
     var a = db.agency || {};
     return { client: parseFloat(a.default_client_rate) || 22, psw: parseFloat(a.default_psw_rate) || 19 };
   }
-  function insideRange(from_date, to_date) {   // .gte('start_date', from).lte('end_date', to), no status filter
-    return db.invoices.filter(function (i) { return i.operator_id === OP && i.start_date != null && i.end_date != null && i.start_date >= from_date && i.end_date <= to_date; });
+
+  // The B77 helpers live beside /invoice/generate (they run when the demo seeds its invoices, before this section loads).
+  var invoiceClashes = PX.b77.invoiceClashes, invoiceClashReason = PX.b77.invoiceClashReason;
+  // B77: every LIVE invoice whose dates overlap these, not only one wholly inside them, and never a superseded one
+  // (.neq('status', 'superseded').lte('start_date', to).gte('end_date', from)).
+  function liveOverlapping(from_date, to_date) {
+    return db.invoices.filter(function (i) { return i.operator_id === OP && i.status !== 'superseded' && i.start_date != null && i.end_date != null && i.start_date <= to_date && i.end_date >= from_date; });
   }
 
   R('POST', '/hq/invoices/batch-preview', function (q) {
@@ -3247,26 +3535,32 @@
     var clients = activeClients();
     if (!clients.length) return { success: true, clients: [], sendable_count: 0, total_billed: 0 };
     var allVisits = db.visits.filter(function (v) { return (v.operator_id || OP) === OP && (v.status === 'complete' || v.status === 'completed') && v.visit_date >= from_date && v.visit_date <= to_date; });
-    var existingMap = {}; insideRange(from_date, to_date).forEach(function (inv) { existingMap[inv.client_name] = inv; });
+    var existingMap = {}; liveOverlapping(from_date, to_date).forEach(function (inv) { (existingMap[inv.client_name] = existingMap[inv.client_name] || []).push(inv); });
     var op = opRates();
     var visitsByClient = {}; allVisits.forEach(function (v) { (visitsByClient[v.client_name] = visitsByClient[v.client_name] || []).push(v); });
     var agMap = B.liLoadAgreementMap(allVisits);
     var result = clients.map(function (client) {
       var clientName = (client.first_name + ' ' + client.last_name).trim();
       var clientRate = parseFloat(client.client_rate) || op.client, pswRate = parseFloat(client.psw_rate) || op.psw;
-      var raw = visitsByClient[clientName] || [];
+      // B77: the assigned caregiver's visits only, as batch send bills them through generate, which bills by caregiver.
+      var raw = (visitsByClient[clientName] || []).filter(function (v) { return v.psw_name === client.assigned_psw; });
       var groups = {}, order = [];
       raw.forEach(function (v) { var key = v.joint_visit_id || ('solo_' + v.id); if (!groups[key]) { groups[key] = []; order.push(key); } groups[key].push(v); });
       var billing = order.map(function (key) { var g = groups[key]; if (g.length === 1) return g[0]; return g.reduce(function (best, v) { return hrs(v) > hrs(best) ? v : best; }, g[0]); });
       var totalHours = billing.reduce(function (s, v) { return s + hrs(v); }, 0), roundedHours = Math.round(totalHours * 100) / 100;
       var bill = B.liBillByAgreement(billing, agMap, function (ag) { return B.resolveRates(ag, { client_rate: clientRate, psw_rate: pswRate }, null); }, {});
       var blockedMsg = bill.blocked ? B.liBlockedMessage(bill) : null;
-      var existing = existingMap[clientName] || null, noPsw = !client.assigned_psw, noVisits = billing.length === 0, alreadyDone = !!existing;
+      var bpC = invoiceClashes(existingMap[clientName] || [], { psw_name: client.assigned_psw, start: from_date, end: to_date, visit_ids: billing.map(function (v) { return v.id; }) });
+      var bpHit = bpC.clash[0] || bpC.replace[0] || null;
+      var existing = bpHit ? ((existingMap[clientName] || []).filter(function (i) { return i.id === bpHit.id; })[0] || bpHit) : null;
+      var noPsw = !client.assigned_psw, noVisits = billing.length === 0, alreadyDone = bpC.replace.length > 0 || bpC.clash.length > 0;
       return { client_name: clientName, psw_name: client.assigned_psw || null, family_email: client.family_email || null, client_rate: clientRate, psw_rate: pswRate,
         visits_count: billing.length, total_hours: roundedHours, client_total: bill.blocked ? null : bill.client_total, psw_total: bill.blocked ? null : bill.psw_total,
         blocked: blockedMsg, already_invoiced: alreadyDone, existing_invoice_id: existing ? existing.id : null, existing_total: existing ? existing.client_total || null : null,
-        existing_sent_at: existing ? existing.sent_at || null : null, can_send: !noPsw && !noVisits && !alreadyDone && !blockedMsg,
-        skip_reason: noPsw ? 'No assigned PSW' : noVisits ? 'No visits in period' : alreadyDone ? 'Already invoiced' : null };
+        existing_sent_at: existing ? existing.sent_at || null : null,
+        overlapping: bpC.clash, can_resend: bpC.replace.length > 0 && bpC.clash.length === 0 && !noPsw && !noVisits && !blockedMsg,   // B77: a clash cannot be re-sent
+        can_send: !noPsw && !noVisits && !alreadyDone && !blockedMsg,
+        skip_reason: noPsw ? 'No assigned PSW' : noVisits ? 'No visits in period' : bpC.clash.length ? invoiceClashReason(bpC.clash) : alreadyDone ? 'Already invoiced' : blockedMsg ? blockedMsg : null };
     });
     var ready = result.filter(function (r) { return r.can_send; });
     var totalBilled = ready.reduce(function (s, r) { return s + r.client_total; }, 0);
@@ -3282,7 +3576,7 @@
     var clients = activeClients();
     if (!clients.length) return { success: true, results: [], invoices_sent: 0, skipped_count: 0, failed_count: 0, total_billed: 0 };
     var op = opRates();
-    var alreadySent = {}; insideRange(from_date, to_date).forEach(function (i) { alreadySent[i.client_name] = true; });
+    var liveByClient = {}; liveOverlapping(from_date, to_date).forEach(function (i) { (liveByClient[i.client_name] = liveByClient[i.client_name] || []).push(i); });   // B77, as batch preview reads them
     var results = [], fromParts = from_date.split('-'), invoiceYear = fromParts[0], invoiceMonth = MONTHS[parseInt(fromParts[1]) - 1];
     var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     var chain = Promise.resolve();
@@ -3291,7 +3585,10 @@
         var clientName = (client.first_name + ' ' + client.last_name).trim();
         var clientRate = parseFloat(client.client_rate) || op.client, pswRate = parseFloat(client.psw_rate) || op.psw;
         if (!client.assigned_psw) { results.push({ client: clientName, skipped: 'No assigned PSW' }); return; }
-        if (!force && alreadySent[clientName]) { results.push({ client: clientName, skipped: 'Already invoiced' }); return; }
+        // B77: force re-sends only the same period; an overlapping invoice of other dates is skipped with its dates, force or not.
+        var bsC = invoiceClashes(liveByClient[clientName] || [], { psw_name: client.assigned_psw, start: from_date, end: to_date, visit_ids: [] });
+        if (bsC.clash.length) { results.push({ client: clientName, skipped: invoiceClashReason(bsC.clash) }); return; }
+        if (!force && bsC.replace.length) { results.push({ client: clientName, skipped: 'Already invoiced' }); return; }
         var rows = (db.psws || []).filter(function (p) { return (p.operator_id || OP) === OP && p.full_name === client.assigned_psw; }), pswRow = rows.length === 1 ? rows[0] : null;
         var body = { operator_id: OP, client_name: clientName, client_email: client.family_email || '', psw_name: client.assigned_psw, psw_email: (pswRow && pswRow.email) || '',
           month: invoiceMonth, year: invoiceYear, client_rate: clientRate, psw_rate: pswRate, start_date: from_date, end_date: to_date, force_generate: force };
@@ -3330,7 +3627,7 @@
     if (named.some(function (v) { return v !== OP; })) return err(403, { error: 'Token does not match operator.' });
     if (b) b.operator_id = OP; if (q.query) q.query.operator_id = OP; return null;
   }
-  db.logs = db.logs || [];
+  db.logs = PX.asLogs(db.logs || []);
   function rowsFor(operator_id, by, value) {   // .eq('operator_id', operator_id).eq(by, value)
     return db.psws.filter(function (p) { return (p.operator_id || OP) === operator_id && p[by] === value; });
   }
@@ -3407,7 +3704,7 @@
     if (named.some(function (v) { return v !== OP; })) return err(403, { error: 'Token does not match operator.' });
     if (b) b.operator_id = OP; if (q.query) q.query.operator_id = OP; return null;
   }
-  db.logs = db.logs || []; db.notes = db.notes || [];
+  db.logs = PX.asLogs(db.logs || []); db.notes = db.notes || [];
   var MIME_DOCS = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
   function pswNote(o) {   // the engine's psw_notes defaults (family.js, section 2), so every note is one shape
     var row = { id: PX.uuid(), operator_id: OP, direction: 'hq_to_psw', read: false, assigned: false, removed: false, entry_reason: null, sender_type: null, created_at: new Date().toISOString() };
@@ -3672,6 +3969,181 @@
     }, function (e) { return err(500, { error: e && e.message || String(e) }); });
   });
 }());
+/* HQ, SECTION 23, SETTINGS (Settings S1). GET and PATCH /hq/settings and POST /hq/settings/pin as server.js answers them
+   at 384004e2 (extract 7: 10818 to 10868, 10869 to 10991, 10992 to 11027), faults kept:
+    GET reads operator_config and operators for the session's agency. It does not select notification_email, so it is
+      always answered blank, though the column exists (live schema 2026-12-20; FINDINGS P156). The rates and pay rules
+      fall back to 22, 19 and OPERATOR_ESA_DEFAULTS (not yet extracted; the demo agency holds the column defaults, so the
+      fallback is never reached here).
+    PATCH writes only its whitelist: notification_email is left out (the server's comment says it is not a column), so
+      HQ's Notification Email is dropped and the save still answers success (P156). Pay schedules: last_friday,
+      fifteenth, monthly; HQ's own "Every two weeks" (bi_weekly) is refused 400 (P156). Each check in the server's order
+      and words; a log row as logSystem writes it.
+    POST /hq/settings/pin: the agency from the body (the gate has set it to the session's), 4 digits by isStrongPIN, the
+      current PIN compared as pinMatches compares it, then stored. The demo's sign in does not read the stored PIN (the
+      demo's /hq/auth answers any PIN), so a PIN changed here changes only what this route checks next time.
+   The demo agency's row (data.js) carries the operator_config and operators columns these read. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  function row(op) { return op === OP ? db.agency : null; }   // operator_config and operators for one agency: the demo has one
+  function sysLog(op, type, source, payload) { db.logs.push({ id: PX.uuid(), operator_id: op, event_type: type, event_source: source, contact_name: null, contact_email: null,
+    payload: payload || null, status: 'success', created_at: new Date().toISOString() }); }
+  function isStrongPIN(p) {   // server.js 8650 to 8657
+    var s = typeof p === 'number' ? String(p) : p;
+    if (typeof s !== 'string' || !/^[1-9][0-9]{3}$/.test(s)) return false;
+    if (/^([0-9])\1{3}$/.test(s)) return false;
+    if ('0123456789'.indexOf(s) >= 0 || '9876543210'.indexOf(s) >= 0) return false;
+    if (/^(19|20)[0-9]{2}$/.test(s)) return false;
+    return true;
+  }
+  function pinMatches(stored, typed) {   // server.js 518 to 535: equal strings of equal length
+    if (stored === null || stored === undefined) return false;
+    if (typeof stored !== 'string' && typeof stored !== 'number') return false;
+    if (typeof typed !== 'string' && typeof typed !== 'number') return false;
+    var a = String(stored), b = String(typed); if (!a.length || !b.length || a.length !== b.length) return false;
+    return a === b;
+  }
+  R('GET', '/hq/settings', function (q) {
+    var operator_id = q.query.operator_id; if (!operator_id) return err(400, { error: 'operator_id required' });
+    var cfg = row(operator_id), ops = cfg, n = function (v, d) { return v === null || v === undefined ? d : v; };
+    return { success: true, settings: {
+      agency_name: (cfg && cfg.agency_name) || '', owner_name: (cfg && cfg.owner_name) || '', owner_email: (cfg && cfg.owner_email) || '',
+      owner_phone: (cfg && cfg.owner_phone) || '', province: (cfg && cfg.province) || '',
+      notification_email: '',   // not in the server's select, so cfg?.notification_email is always undefined (P156)
+      contact_email: (cfg && cfg.contact_email) || '', payment_email: (cfg && cfg.payment_email) || '',
+      auto_invoice_reminders: !cfg || cfg.auto_invoice_reminders !== false,
+      pay_schedule: (ops && ops.pay_schedule) || 'last_friday', pay_timezone: (ops && ops.pay_timezone) || 'America/Toronto',
+      invoice_rate: n(cfg && cfg.invoice_rate, 22), psw_hourly_rate: n(cfg && cfg.psw_hourly_rate, 19),
+      overtime_threshold_hours: cfg && cfg.overtime_threshold_hours, pay_overtime_multiplier: cfg && cfg.pay_overtime_multiplier,
+      bill_overtime_multiplier: cfg && cfg.bill_overtime_multiplier, vacation_pay_percent: cfg && cfg.vacation_pay_percent,
+      stat_holiday_multiplier: cfg && cfg.stat_holiday_multiplier } };
+  });
+  R('PATCH', '/hq/settings', function (q) {
+    var b = q.body || {}, operator_id = b.operator_id; if (!operator_id) return err(400, { error: 'operator_id required' });
+    var PAY_SCHEDULES = ['last_friday', 'fifteenth', 'monthly'];
+    var cfgFields = ['agency_name', 'owner_name', 'owner_email', 'owner_phone', 'province', 'contact_email', 'payment_email'], cfgUpdates = {};
+    cfgFields.forEach(function (f) { if (b[f] !== undefined) cfgUpdates[f] = String(b[f]).trim(); });
+    var NUM_FIELDS = { invoice_rate: [0, 500, 'Client hourly rate'], psw_hourly_rate: [0, 500, 'Caregiver hourly rate'], overtime_threshold_hours: [1, 168, 'Overtime threshold'],
+      pay_overtime_multiplier: [1, 3, 'Pay overtime multiplier'], bill_overtime_multiplier: [1, 3, 'Bill overtime multiplier'], vacation_pay_percent: [0, 0.25, 'Vacation pay percent'],
+      stat_holiday_multiplier: [1, 3, 'Statutory holiday multiplier'] };
+    for (var f in NUM_FIELDS) {
+      if (b[f] === undefined) continue; var r = NUM_FIELDS[f], v = parseFloat(b[f]);
+      if (isNaN(v)) return err(400, { error: r[2] + ' must be a number' });
+      if (v < r[0] || v > r[1]) return err(400, { error: r[2] + ' must be between ' + r[0] + ' and ' + r[1] });
+      cfgUpdates[f] = v;
+    }
+    var mails = ['contact_email', 'payment_email'];
+    for (var i = 0; i < mails.length; i++) { var m = mails[i];
+      if (cfgUpdates[m] === '') cfgUpdates[m] = null;
+      else if (cfgUpdates[m] !== undefined && !EMAIL.test(cfgUpdates[m])) return err(400, { error: m === 'contact_email' ? 'Enter a valid contact email' : 'Enter a valid e-transfer email' });
+    }
+    if (b.auto_invoice_reminders !== undefined) {
+      var a = b.auto_invoice_reminders;
+      if (a === true || a === 'true') cfgUpdates.auto_invoice_reminders = true; else if (a === false || a === 'false') cfgUpdates.auto_invoice_reminders = false;
+      else return err(400, { error: 'Automatic reminders must be on or off' });
+    }
+    if (cfgUpdates.owner_email && !EMAIL.test(cfgUpdates.owner_email)) return err(400, { error: 'Enter a valid owner email' });
+    if (cfgUpdates.notification_email && !EMAIL.test(cfgUpdates.notification_email)) return err(400, { error: 'Enter a valid notification email' });
+    if (cfgUpdates.agency_name !== undefined && cfgUpdates.agency_name === '') return err(400, { error: 'Agency name cannot be empty' });
+    var opsUpdates = {};
+    if (b.pay_schedule !== undefined) { var ps = String(b.pay_schedule).trim();
+      if (PAY_SCHEDULES.indexOf(ps) < 0) return err(400, { error: 'Pay schedule must be one of ' + PAY_SCHEDULES.join(', ') }); opsUpdates.pay_schedule = ps; }
+    if (b.pay_timezone !== undefined) { var tz = String(b.pay_timezone).trim();
+      try { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); } catch (_) { return err(400, { error: 'Pay timezone must be a valid zone such as America/Toronto' }); }
+      opsUpdates.pay_timezone = tz; }
+    var keys = Object.keys(cfgUpdates).concat(Object.keys(opsUpdates));
+    if (!keys.length) return err(400, { error: 'Nothing to update' });
+    var target = row(operator_id);   // .update().eq(): another agency's row matches nothing and is not an error
+    if (target) { Object.keys(cfgUpdates).forEach(function (k) { target[k] = cfgUpdates[k]; }); Object.keys(opsUpdates).forEach(function (k) { target[k] = opsUpdates[k]; }); }
+    sysLog(operator_id, 'operator_settings_updated', 'PATCH /hq/settings', { fields: keys });
+    return { success: true, updated: keys };
+  });
+  R('POST', '/hq/settings/pin', function (q) {
+    var b = q.body || {}, operator_id = b.operator_id || 'proximity-care';
+    if (!b.current_pin || !b.new_pin) return err(400, { error: 'current_pin and new_pin required' });
+    var np = String(b.new_pin).trim();
+    if (!isStrongPIN(np)) return err(400, { error: 'The new PIN must be 4 digits and not easy to guess.' });
+    var cfg = row(operator_id); if (!cfg) return err(404, { error: 'Operator not found' });
+    if (!pinMatches(cfg.hq_pin, String(b.current_pin).trim())) return err(401, { error: 'Current PIN is incorrect' });
+    cfg.hq_pin = np;
+    sysLog(operator_id, 'operator_pin_changed', 'POST /hq/settings/pin', null);
+    return { success: true };
+  });
+}());
+/* HQ, SECTION 24, ACTIVITY (Activity A1). GET /hq/activity, GET /hq/recycle-bin and POST /hq/restore/:table/:id as
+   server.js 384004e2 answers them (extract 7: 24008 to 24026, 20377 to 20390, 20391 to 20408):
+    activity: the agency's system_logs, newest first, these seven columns, limit from the query (100 by default, at most
+      500; parseInt, so "abc" is 100).
+    recycle bin: bookings and clients with deleted_at in the last 30 days, newest deletion first, the columns it selects.
+    restore: bookings or clients only (else 400 'Invalid table'); sets deleted_at to null for that id in the agency and
+      nothing else (a booking deleted by DELETE /hq/booking/:id keeps the status that route gave it); answers success
+      even when no row matched, as .update().eq() does. */
+(function () {
+  'use strict';
+  var PX = window.PXDemo, R = PX.route, db = PX.db, OP = 'demo-op';
+  function err(status, e) { return { status: status, json: e }; }
+  function mine(row, op) { return (row.operator_id || OP) === op; }
+  function pick(r, keys) { var o = {}; keys.forEach(function (k) { o[k] = r[k] === undefined ? null : r[k]; }); return o; }
+  function newest(key) { return function (a, b) { return a[key] < b[key] ? 1 : a[key] > b[key] ? -1 : 0; }; }
+  R('GET', '/hq/activity', function (q) {
+    var op = q.query.operator_id || 'proximity-care', n = parseInt(q.query.limit, 10), limit = Math.min(n || 100, 500);
+    var logs = db.logs.filter(function (l) { return mine(l, op); }).slice().sort(newest('created_at')).slice(0, limit)
+      .map(function (l) { return pick(l, ['event_type', 'event_source', 'contact_name', 'contact_email', 'status', 'created_at', 'payload']); });
+    return { success: true, logs: logs };
+  });
+  R('GET', '/hq/recycle-bin', function (q) {
+    var op = q.query.operator_id || 'proximity-care', since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    var gone = function (r) { return mine(r, op) && r.deleted_at != null && r.deleted_at >= since; };
+    return { success: true,
+      bookings: db.bookings.filter(gone).sort(newest('deleted_at')).map(function (b) { return pick(b, ['id', 'client_name', 'scheduled_date', 'scheduled_time', 'assigned_to', 'deleted_at']); }),
+      clients: db.clients.filter(gone).sort(newest('deleted_at')).map(function (c) { return pick(c, ['id', 'first_name', 'last_name', 'portal_slug', 'deleted_at']); }) };
+  });
+  // A2: POST /hq/data-retention-run as server.js 384004e2 (extract 14, 25722 to 25904), behind the demo's /hq gate:
+  // operator_id required; inactive clients untouched for 7 years and inactive caregivers for 3 (by updated_at, not yet
+  // anonymized) have their personal fields cleared and their names replaced; system_logs rows older than 2 years are
+  // deleted. The demo's rows are all recent, so a run answers zeros, as a young agency's would. The audit_log row is not
+  // kept (the demo keeps no audit table).
+  R('POST', '/hq/data-retention-run', function (q) {
+    var b = q.body || {}, op = b.operator_id;
+    if (!op) return err(400, { error: 'operator_id required' });
+    var now = new Date(), cut = function (y) { var d = new Date(now); d.setFullYear(d.getFullYear() - y); return d.toISOString(); };
+    var res = { clients_anonymized: 0, psws_anonymized: 0, system_logs_deleted: 0, errors: [] }, c7 = cut(7), p3 = cut(3), l2 = cut(2);
+    db.clients.forEach(function (c) { if (mine(c, op) && c.status === 'inactive' && c.updated_at && c.updated_at < c7 && c.anonymized_at == null) {
+      var was = JSON.parse(JSON.stringify(c));
+      ['email', 'phone', 'address', 'date_of_birth', 'medications', 'allergies', 'care_notes', 'emergency_contact_1_name', 'emergency_contact_1_phone', 'emergency_contact_2_name',
+       'emergency_contact_2_phone', 'physician_name', 'physician_phone', 'family_email', 'family_contact_name', 'poa_name', 'poa_phone', 'insurance_provider', 'insurance_policy',
+       'home_access_instructions'].forEach(function (k) { c[k] = null; });
+      c.first_name = 'ANONYMIZED'; c.last_name = String(c.id).slice(-6).toUpperCase(); c.anonymized_at = now.toISOString(); res.clients_anonymized++; PX.notify('clients', 'UPDATE', c, was); } });
+    db.psws.forEach(function (p) { if (mine(p, op) && p.status === 'inactive' && p.updated_at && p.updated_at < p3 && p.anonymized_at == null) {
+      ['email', 'phone', 'address', 'emergency_contact', 'nacc_number', 'hscpoa_number', 'psw_pin'].forEach(function (k) { p[k] = null; });
+      p.pin = null;   // the server writes a placeholder here (masked in the extract); the demo writes none
+      p.full_name = 'FORMER-PSW-' + String(p.id).slice(-6).toUpperCase(); p.anonymized_at = now.toISOString(); res.psws_anonymized++; } });
+    var keep = db.logs.filter(function (l) { return !(mine(l, op) && l.created_at < l2); }); res.system_logs_deleted = db.logs.length - keep.length;
+    db.logs.length = 0; keep.forEach(function (l) { db.logs.push(l); });
+    return { success: true, operator_id: op, clients_anonymized: res.clients_anonymized, psws_anonymized: res.psws_anonymized, system_logs_deleted: res.system_logs_deleted,
+      errors: res.errors, ran_at: now.toISOString(), next_run: 'Monthly, automatic' };
+  });
+  // A2: POST /onboarding/run-leads and run-clients (extract 14, 9863 to 9917), behind requireOperatorSession: the agency's
+  // active onboarding_sequences rows of that kind are stepped through day 1 (or 0), 3 and 7, each step an email. The demo
+  // agency has no sequence rows and the demo sends no mail, so each run answers its counts as zeros, as live does for an
+  // agency with none. HQ's Sequences button shows "Sequences done" whatever these answer (FINDINGS P158c).
+  R('POST', '/onboarding/run-leads', function (q) {   // the session is checked at the gate (core.js SESS)
+    return { success: true, results: { day1: 0, day3: 0, day7: 0, skipped: 0, errors: 0 } };
+  });
+  R('POST', '/onboarding/run-clients', function (q) {   // the session is checked at the gate (core.js SESS)
+    return { success: true, results: { day0: 0, day3: 0, day7: 0, skipped: 0, errors: 0 } };
+  });
+  R('POST', '/hq/restore/:table/:id', function (q) {
+    var table = q.params.table, id = q.params.id, op = (q.body && q.body.operator_id) || 'proximity-care';
+    if (['bookings', 'clients'].indexOf(table) < 0) return err(400, { error: 'Invalid table' });
+    (table === 'bookings' ? db.bookings : db.clients).forEach(function (r) {
+      if (r.id === id && mine(r, op)) { var was = JSON.parse(JSON.stringify(r)); r.deleted_at = null; PX.notify(table, 'UPDATE', r, was); } });
+    return { success: true, restored: true };
+  });
+}());
 /* PSW APP. The routes the PSW app reads when it opens, its sign in, and today's visit (on my way, check in, check
    out, the note), each ported from server.js 0505b4f4. */
 (function () {
@@ -3797,21 +4269,51 @@
     var etaMin = (isFinite(+b.eta_minutes) && +b.eta_minutes > 0) ? Math.round(+b.eta_minutes) : 15, eta = new Date(Date.now() + etaMin * 60000);
     var etaStr = eta.toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: TZ });
     var today = torontoDate(), stub = db.visits.filter(function (v) { return v.psw_name === b.psw_name && v.client_name === PX.fullName(c) && v.visit_date === today && v.status === 'scheduled'; })[0];
-    if (!stub) { stub = PX.generated({ id: PX.uuid(), operator_id: 'demo-op', psw_name: b.psw_name, client_name: PX.fullName(c), visit_date: today, status: 'scheduled', created_at: new Date().toISOString() }); db.visits.push(stub); }
+    // POST /visit/en-route (server.js e8a721e): a new stub carries client_id from the client found by the first word of the name.
+    if (!stub) { stub = PX.generated({ id: PX.uuid(), operator_id: 'demo-op', psw_name: b.psw_name, client_name: PX.fullName(c), client_id: PX.checkinClientId(PX.fullName(c)), visit_date: today, status: 'scheduled', created_at: new Date().toISOString() }); db.visits.push(stub); }
     stub.visit_stage = 'en_route'; stub.eta = eta.toISOString(); stub.checkin_lat = b.latitude != null ? b.latitude : null; stub.checkin_lng = b.longitude != null ? b.longitude : null;
     stub.travel_distance_m = isFinite(+b.travel_distance_m) ? Math.round(+b.travel_distance_m) : null; stub.travel_duration_s = isFinite(+b.travel_duration_s) ? Math.round(+b.travel_duration_s) : null;
     PX.notify('visits', 'UPDATE', stub);
     return { success: true, sent: true, eta: etaStr };
   });
 
+  // SB1 (server.js e8a721e, POST /visit/checkin): the stub and joint visit updates now name the agency as well as the
+  // id. The demo updates the row it found in its one agency. A2: the joint visit link is modelled below.
+  // S2A (extract 15D, server 1bcf213, 134 to 155): a check in or checkout sent from the phone's queue carries how long ago
+  // she tapped (tapped_ago_ms) and is recorded at the tap. No tapped_ago_ms (every live portal today: neither sends it,
+  // measured 2026-12-23) is recorded at its arrival, as before, and writes no delay columns.
+  var VISIT_TAP_MAX_MS = 12 * 3600000;
+  function visitTap(now, raw) {
+    if (raw === undefined) return { at: now, delay_s: null, flag: null, sent: false };
+    var n = typeof raw === 'number' ? raw : (typeof raw === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(raw) ? Number(raw) : NaN);
+    if (!Number.isFinite(n)) return { at: now, delay_s: null, flag: 'not_a_number', sent: true };
+    var s = Math.round(n / 1000), delay_s = Math.abs(s) <= 2147483647 ? s : null;
+    if (n < 0) return { at: now, delay_s: delay_s, flag: 'below_zero', sent: true };
+    if (n > VISIT_TAP_MAX_MS) return { at: now, delay_s: delay_s, flag: 'over_12h', sent: true };
+    return { at: new Date(now.getTime() - n), delay_s: delay_s, flag: null, sent: true };
+  }
+  function visitTapCols(prefix, tap) { var o = {}; if (tap.sent) { o[prefix + '_delay_s'] = tap.delay_s; o[prefix + '_delay_flag'] = tap.flag; } return o; }
+  function tapFlagged(source, contact, visit_id, tap) {
+    if (!tap.flag) return;
+    db.logs.push({ operator_id: 'demo-op', event_type: 'visit.tap_flagged', event_source: source, contact_name: contact, status: 'warning',
+      payload: { visit_id: visit_id, flag: tap.flag, delay_s: tap.delay_s }, created_at: new Date().toISOString() });
+  }
   R('POST', '/visit/checkin', function (q) {
     var b = q.body; if (!b.psw_name) return { status: 400, json: { error: 'psw_name and pin required' } };
     if (!b.client_name) return { status: 400, json: { error: 'client_name required' } };
     if (b.latitude && b.longitude && typeof b.accuracy === 'number' && b.accuracy > 50) return { status: 400, json: { error: 'GPS signal too weak. Move closer to a window and try again.', code: 'GPS_ACCURACY_LOW', accuracy_m: Math.round(b.accuracy), max_allowed_m: 50 } };
-    var today = torontoDate(), now = new Date(), timeIn = torontoHM(now), c = client(b.client_name);
-    var same = db.visits.filter(function (v) { return v.psw_name === b.psw_name && v.client_name === b.client_name && v.visit_date === today && v.status === 'in_progress'; })[0];
+    // S2A (16759 to 16832): the tap, read once; the day, time_in and checkin_time are the tap's. When the tap's day and
+    // the arrival's differ, the resume and the other open visit checks look on both days, the arrival's day's row first;
+    // on one day they are maybeSingle (two rows find none).
+    var arrival = new Date(), tap = visitTap(arrival, b.tapped_ago_ms), today = torontoDate(tap.at), arrDay = torontoDate(arrival), now = new Date(), timeIn = torontoHM(tap.at), c = client(b.client_name);
+    var one = function (rows) { return rows.length === 1 ? rows[0] : null; };
+    var arrivalFirst = function (rows) { return rows.length ? (rows.filter(function (v) { return v.visit_date === arrDay; })[0] || rows[0]) : null; };
+    var days = today === arrDay ? [today] : [today, arrDay];
+    var sameRows = db.visits.filter(function (v) { return (v.operator_id || 'demo-op') === 'demo-op' && v.psw_name === b.psw_name && v.client_name === b.client_name && days.indexOf(v.visit_date) >= 0 && v.status === 'in_progress'; });
+    var same = today === arrDay ? one(sameRows) : arrivalFirst(sameRows);
     if (same) return { success: true, visit_id: same.id, time_in: same.time_in, checkin_time: same.checkin_time, resumed: true, message: 'Resuming existing visit' };
-    var other = db.visits.filter(function (v) { return v.psw_name === b.psw_name && v.status === 'in_progress'; })[0];
+    var otherRows = db.visits.filter(function (v) { return (v.operator_id || 'demo-op') === 'demo-op' && v.psw_name === b.psw_name && days.indexOf(v.visit_date) >= 0 && v.status === 'in_progress'; });
+    var other = today === arrDay ? one(otherRows) : arrivalFirst(otherRows);
     if (other) return { status: 409, json: { error: 'You have an active visit open with ' + other.client_name + '. Check out before starting a new visit.', visit_id: other.id, client_name: other.client_name, checkin_time: other.checkin_time } };
     var stub = db.visits.filter(function (v) { return v.psw_name === b.psw_name && v.client_name === b.client_name && v.visit_date === today && v.status === 'scheduled' && ['en_route', 'running_late', 'agreed'].indexOf(v.visit_stage) >= 0; })[0];
     var d = null, gf = null;
@@ -3835,47 +4337,151 @@
       if (tBlocked) { pl.requires_time_reason = true; pl.variance_min = variance; pl.reference_time = ref; pl.reference_source = src; pl.allowed_reasons = VARIANCE_REASONS; pl.time_negotiable = true; }
       return { status: 409, json: pl };
     }
-    var f = { time_in: timeIn, checkin_time: now.toISOString(), status: 'in_progress', visit_stage: 'in_progress', booking_id: bid, agreement_id: null, shift_type: null,
+    var f = { client_id: PX.checkinClientId(b.client_name), time_in: timeIn, checkin_time: tap.at.toISOString(), status: 'in_progress', visit_stage: 'in_progress', booking_id: bid, agreement_id: null, shift_type: null,
               checkin_lat: b.latitude || null, checkin_lng: b.longitude || null, joint_visit_id: null, checkin_distance_m: d, checkin_accuracy_m: b.accuracy ? Math.round(b.accuracy) : null,
               geofence_status: gf === 'fail' ? 'override' : gf, geofence_override_by: gf === 'fail' ? b.psw_name : null, geofence_override_reason: gf === 'fail' ? (b.geofence_override_reason || null) : null,
               arrival_variance_min: variance, variance_reason: b.variance_reason || null, entry_type: null };
+    var tc = visitTapCols('checkin', tap); for (var tk in tc) f[tk] = tc[tk];
+    // Joint visit detection (extract 7, 3179 to 3202): one other caregiver's in progress visit for this client today in the
+    // agency (maybeSingle: two or more find none) links both rows under one joint_visit_id, kept if it already has one.
+    // The solo warning that follows it (3208) reads clientRow.requires_two_psw, which the client select (3013) does not
+    // fetch, so it never fires live (FINDINGS P159) and the demo writes no such row.
+    var jv = db.visits.filter(function (x) { return (x.operator_id || 'demo-op') === 'demo-op' && x.client_name === b.client_name && x.visit_date === today && x.status === 'in_progress' && x.psw_name !== b.psw_name; });
+    if (jv.length === 1) { var jold = JSON.parse(JSON.stringify(jv[0])); f.joint_visit_id = jv[0].joint_visit_id || PX.uuid(); jv[0].joint_visit_id = f.joint_visit_id; PX.notify('visits', 'UPDATE', jv[0], jold); }
     var v = stub;
-    if (!v) { v = PX.generated({ id: PX.uuid(), operator_id: 'demo-op', psw_name: b.psw_name, client_name: b.client_name, visit_date: today, created_at: now.toISOString() }); db.visits.push(v); }
+    // an insert: the table fills every column it is not given, with its default or null (PX.visitRow)
+    if (!v) { v = PX.visitRow({ psw_name: b.psw_name, client_name: b.client_name, visit_date: today, created_at: now.toISOString() }); db.visits.push(v); }
     for (var k in f) v[k] = f[k];
     PX.notify('visits', stub ? 'UPDATE' : 'INSERT', v);
+    tapFlagged('checkin', b.client_name, v.id, tap);
     return { success: true, visit_id: v.id, time_in: timeIn, checkin_time: v.checkin_time };
   });
 
-  R('POST', '/visit/checkout', function (q) {
-    var b = q.body; if (!b.psw_name) return { status: 400, json: { error: 'psw_name and pin required' } };
+  // POST /visit/checkout as server.js a224ce07 has it (17383 to 18022, extract 12): the whole route, in its order. Every
+  // email, push and AI call in it is left out (the demo sends nothing); every row it writes is written here.
+  // FD (extract 15, 24759 to 24802): live's vitals writer, the only one. No portal calls it (P161): the caregiver
+  // portal sends its readings inside the check out, which drops them (P152). Kept so the demo answers as live does.
+  R('POST', '/visit/vitals', function (q) {
+    var b = q.body || {}, op = b.operator_id || 'proximity-care';
+    if (!b.psw_name || !b.pin) return { status: 400, json: { error: 'psw_name and pin required' } };
     if (!b.visit_id) return { status: 400, json: { error: 'visit_id required' } };
-    var v = db.visits.filter(function (x) { return x.id === b.visit_id && x.psw_name === b.psw_name && x.status === 'in_progress'; })[0];
-    if (!v) return { status: 404, json: { error: 'Active visit not found' } };
-    var c = client(v.client_name);
-    if (b.latitude && b.longitude && c && c.lat && c.lng) {
-      var d = distM(b.latitude, b.longitude, c.lat, c.lng);
-      if (d > GEOFENCE_RADIUS_M && !b.geofence_override_reason && !b.geofence_override_ack) return { status: 409, json: { error: 'You appear to be outside the expected location.', code: 'GEOFENCE_FAIL', distance_m: d, radius_m: GEOFENCE_RADIUS_M, requires_override: true, visit_id: v.id } };
-      v.checkout_lat = b.latitude; v.checkout_lng = b.longitude; v.checkout_distance_m = d; v.checkout_geofence_status = d <= GEOFENCE_RADIUS_M ? 'pass' : 'override';
+    var ok = b.pin === PX.pswPin && db.psws.some(function (p) { return p.full_name === b.psw_name && (p.operator_id || 'demo-op') === op; });
+    if (!ok) return { status: 401, json: { error: 'Invalid PIN' } };
+    var flags = [];
+    if (b.blood_pressure_systolic > 140) flags.push('BP systolic elevated: ' + b.blood_pressure_systolic);
+    if (b.blood_pressure_diastolic > 90) flags.push('BP diastolic elevated: ' + b.blood_pressure_diastolic);
+    if (b.oxygen_saturation < 95) flags.push('O2 saturation low: ' + b.oxygen_saturation + '%');
+    if (b.temperature > 38.5) flags.push('Temperature elevated: ' + b.temperature + '\u00b0C');
+    var row = { id: PX.uuid(), operator_id: op, visit_id: b.visit_id, client_name: b.client_name || null, psw_name: b.psw_name,
+      visit_date: new Date().toISOString().slice(0, 10), blood_pressure_systolic: b.blood_pressure_systolic || null, blood_pressure_diastolic: b.blood_pressure_diastolic || null,
+      pulse: b.pulse || null, temperature: b.temperature || null, oxygen_saturation: b.oxygen_saturation || null, weight: null, notes: b.notes || null,
+      flagged: flags.length > 0, created_at: new Date().toISOString() };
+    db.vitals = db.vitals || []; db.vitals.push(row);
+    return { success: true, flagged: row.flagged, flag_reasons: flags, vitals_id: row.id };
+  });
+  R('POST', '/visit/checkout', function (q) {
+    var b = q.body, OPC = 'demo-op';
+    if (!b.psw_name || !b.pin) return { status: 400, json: { error: 'psw_name and pin required' } };
+    if (!b.visit_id) return { status: 400, json: { error: 'visit_id required' } };
+    db.incidents = db.incidents || [];
+    // Part B (17427): incident_only writes the incident row and nothing else, found with no status filter.
+    if (b.incident_only) {
+      if (!b.incident_notes) return { status: 400, json: { error: 'incident_notes required' } };
+      var iv = db.visits.filter(function (x) { return x.id === b.visit_id && (x.operator_id || OPC) === OPC && x.psw_name === b.psw_name; })[0];
+      if (!iv) return { status: 404, json: { error: 'Visit not found' } };
+      var had = db.incidents.filter(function (r) { return (r.operator_id || OPC) === OPC && r.visit_id === b.visit_id; });
+      if (had.length === 1) return { success: true, incident_id: had[0].id, already_filed: true, message: 'This incident was already filed.' };
+      var ioNotes = b.incident_notes, ioM = ioNotes.match(/TYPE:\s*([^|]+)/i), ioType = ioM ? ioM[1].trim() : 'other';
+      var ioParts = ioNotes.split('|'), ioD = ioParts.filter(function (pt, i) { return i > 0 && !pt.match(/^\s*(TYPE|911|FAMILY|COORDINATOR)/i); })[0];
+      var io911 = /911 CALLED: Yes/i.test(ioNotes), ioSev = io911 ? 'HIGH' : 'MED';
+      var ioRow = { id: PX.uuid(), operator_id: OPC, visit_id: b.visit_id, client_name: iv.client_name, psw_name: b.psw_name, visit_date: iv.visit_date, incident_type: ioType,
+        description: ioD ? ioD.trim() : ioNotes, called_911: io911, family_notified: /FAMILY NOTIFIED: Yes/i.test(ioNotes), coordinator_notified: /COORDINATOR NOTIFIED: Yes/i.test(ioNotes),
+        severity: ioSev, resolved: false, resolved_at: null, resolved_by: null, resolution_note: null, created_at: new Date().toISOString() };
+      db.incidents.push(ioRow);
+      return { success: true, incident_id: ioRow.id, severity: ioSev };
     }
-    var now = new Date(), timeOut = torontoHM(now), ms = now - new Date(v.checkin_time), minutes = Math.round(ms / 60000), hours = (ms / 3600000).toFixed(2);
+    // SB65 (17508): the open visit in the caregiver's own agency.
+    var v = db.visits.filter(function (x) { return x.id === b.visit_id && (x.operator_id || OPC) === OPC && x.psw_name === b.psw_name && x.status === 'in_progress'; })[0];
+    if (!v) return { status: 404, json: { error: 'Active visit not found' } };
+    // B2 (17520): the client is found by the first word of the visit's name in the agency (maybeSingle: two matches find
+    // none), the radius is the client's own or 150, and a refused check out first writes the failed reading to the row.
+    var coGf = null;
+    if (b.latitude && b.longitude) {
+      var coFirst = String(v.client_name || '').trim().split(/\s+/)[0];
+      var coRows = db.clients.filter(function (c) { return (c.operator_id || OPC) === OPC && c.first_name === coFirst; }), coC = coRows.length === 1 ? coRows[0] : null;
+      if (coC && coC.lat && coC.lng) {
+        var dM = distM(coC.lat, coC.lng, b.latitude, b.longitude), radiusM = coC.geofence_radius_m || 150, gst = dM <= radiusM ? 'pass' : 'fail';
+        if (gst === 'fail' && !b.geofence_override_reason && !b.geofence_override_ack && !b.test_mode) {
+          v.checkout_lat = b.latitude; v.checkout_lng = b.longitude; v.checkout_distance_m = dM; v.checkout_geofence_status = 'fail'; PX.notify('visits', 'UPDATE', v);
+          return { status: 409, json: { error: 'You appear to be outside the expected location.', code: 'GEOFENCE_FAIL', distance_m: dM, radius_m: radiusM, requires_override: true, visit_id: v.id } };
+        }
+        coGf = { checkout_lat: b.latitude, checkout_lng: b.longitude, checkout_distance_m: dM, checkout_geofence_status: gst === 'pass' ? 'pass' : 'override' };
+        if (gst === 'fail' && b.geofence_override_reason) coGf.checkout_override_reason = b.geofence_override_reason;
+      } else coGf = { checkout_lat: b.latitude, checkout_lng: b.longitude, checkout_geofence_status: 'unverified' };
+    }
+    var now = new Date();
+    // S2A (17666 to 17707): a checkout sent late is recorded at the tap, which is at or before now; a tap before the check
+    // in is the arrival, flagged before_checkin.
+    var tap = visitTap(now, b.tapped_ago_ms);
+    if (!tap.flag && tap.sent && tap.at < new Date(v.checkin_time)) { tap.flag = 'before_checkin'; tap.at = now; }
+    // B26 (17597): a stated leave time is the most recent instant at that Toronto HH:MM, at or after check in and never
+    // after the tap, so it can only lower the hours. A bad format, a time after the tap (only when the tap is before now)
+    // or a time before check in is refused with a 400.
+    var effectiveOut = tap.at, statedOut = null, statedRejected = null, rawStated = String(b.stated_time_out || '').trim();
+    if (rawStated) {
+      var sm = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(rawStated);
+      if (!sm) statedRejected = 'invalid_format';
+      else {
+        var statedMins = parseInt(sm[1], 10) * 60 + parseInt(sm[2], 10), nowHM = torontoHM(tap.at).split(':').map(Number), nowMins = nowHM[0] * 60 + nowHM[1];
+        var backMins = ((nowMins - statedMins) + 1440) % 1440, cand = new Date(tap.at.getTime() - backMins * 60000);
+        var arrHM = torontoHM(now).split(':').map(Number), candNow = new Date(now.getTime() - ((((arrHM[0] * 60 + arrHM[1]) - statedMins) + 1440) % 1440) * 60000);
+        if (tap.at < now && Math.floor(candNow.getTime() / 60000) > Math.floor(tap.at.getTime() / 60000)) statedRejected = 'after_tap';
+        else if (cand < new Date(v.checkin_time)) statedRejected = 'before_checkin'; else { effectiveOut = cand; statedOut = rawStated; }
+      }
+    }
+    if (statedRejected) return { status: 400, json: { success: false, stated_time_rejected: statedRejected,
+      error: statedRejected === 'invalid_format' ? 'Enter the time as HH:MM, for example 14:30'
+        : (statedRejected === 'after_tap' ? 'That time is after you tapped Sign Out. Check the time and try again.' : 'That time is before you checked in. Check the time and try again.') } };
+    var timeOut = torontoHM(effectiveOut), ms = effectiveOut - new Date(v.checkin_time), hours = (ms / 3600000).toFixed(2), minutes = Math.round(ms / 60000);
+    var inM = (v.time_in || '').split(':').map(Number), outM = timeOut.split(':').map(Number);
+    var midnight = v.time_in && (outM[0] || 0) * 60 + (outM[1] || 0) < (inM[0] || 0) * 60 + (inM[1] || 0);
     var force = b.force_checkout === true || b.force_checkout === 'true';
     if (minutes < 8 && !force) return { success: false, sub_8_min: true, minutes_worked: minutes, warning: 'This visit is only ' + minutes + ' minute' + (minutes !== 1 ? 's' : '') + ' long. Visits under 8 minutes will be flagged for review and may be blocked from invoicing. Are you sure you want to check out?' };
-    var tasks = Array.isArray(b.tasks_completed) ? b.tasks_completed : (b.tasks_completed ? String(b.tasks_completed).split(',').map(function (t) { return t.trim(); }).filter(Boolean) : []);
-    var first = v.psw_name.split(' ')[0];
-    // CLAUDE: the real server writes this summary with AI; the demo writes it from the same facts.
-    var summary = v.psw_name + ' visited ' + v.client_name + ' from ' + v.time_in + ' to ' + timeOut + '. ' + (tasks.length ? 'Completed: ' + tasks.join(', ') + '. ' : '') + (b.client_mood ? 'Mood: ' + b.client_mood + '. ' : '') + (b.incident_reported ? 'An incident was reported.' : 'No incidents.');
-    var f = { time_out: timeOut, checkout_time: now.toISOString(), tasks_completed: JSON.stringify(tasks),   /* the array lands in a text column as JSON text */
-      client_mood: b.client_mood || null, incident_reported: !!b.incident_reported, incident_notes: b.incident_notes || null,
-              observations: b.observations || null, progress_note: b.progress_note || null, meds_given: (Array.isArray(b.meds_given) ? b.meds_given : (b.meds_given ? [b.meds_given] : [])).length ? (Array.isArray(b.meds_given) ? b.meds_given : [b.meds_given]) : null, task_photos: Array.isArray(b.task_photos) && b.task_photos.length ? b.task_photos : null, voice_note_url: b.voice_note_url || null, supply_needs: b.supply_needs || null, status: 'completed', visit_stage: 'complete', sub_8_min: minutes < 8, short_visit: minutes < 8, visit_summary: summary, updated_at: now.toISOString() };
-    // As the server (17319): a check out earlier in the day than the check in spans midnight, and the server sets the
-    // hours override to the wall clock hours (its comment expects the generated column to go negative there; the
-    // measured expression wraps instead, so the two agree).
-    var inM = (v.time_in || '').split(':').map(Number), outM = timeOut.split(':').map(Number);
-    if (v.time_in && (outM[0] || 0) * 60 + (outM[1] || 0) < (inM[0] || 0) * 60 + (inM[1] || 0)) f.manual_hours_override = parseFloat(hours);
+    var tasks = Array.isArray(b.tasks_completed) ? b.tasks_completed : [], tasksStr = tasks.join(', ') || 'General care provided';
+    var allNotes = [b.observations, b.supply_needs].filter(Boolean).join(' | '), incidentBool = b.incident_reported === true || b.incident_reported === 'true';
+    // 17670: the row first gets this plain summary; the AI one replaces it after the answer (below).
+    var summary = b.psw_name + ' completed a visit with ' + v.client_name + ' from ' + v.time_in + ' to ' + timeOut + '.';
+    var meds = Array.isArray(b.meds_given) ? b.meds_given : (b.meds_given ? [b.meds_given] : []), photos = Array.isArray(b.task_photos) ? b.task_photos : [];
+    var f = { time_out: timeOut, checkout_time: tap.at.toISOString(), tasks_completed: JSON.stringify(tasks),   /* the array lands in a text column as JSON text */
+      client_mood: b.client_mood || null, incident_reported: incidentBool, incident_notes: b.incident_notes || null, psw_observations: allNotes || null, progress_note: b.progress_note || null,
+      visit_summary: summary, meds_given: meds.length ? meds : null, task_photos: photos.length ? photos : null, voice_note_url: b.voice_note_url || null, sub_8_min: minutes < 8,
+      status: 'completed', visit_stage: 'complete', care_signals: null, updated_at: now.toISOString() };
+    if (statedOut) { f.original_time_out = torontoHM(tap.at); f.time_corrected_at = now.toISOString(); f.time_corrected_by = b.psw_name; }
+    if (coGf) for (var g in coGf) f[g] = coGf[g];
+    if (midnight) f.manual_hours_override = parseFloat(hours);
+    var tco = visitTapCols('checkout', tap); for (var tk2 in tco) f[tk2] = tco[tk2];
     for (var k in f) v[k] = f[k];
-    db.bookings.forEach(function (x) { if (x.id === v.booking_id) { x.time_in = v.time_in; x.time_out = timeOut; } });
     PX.notify('visits', 'UPDATE', v);
-    return { success: true, visit_id: v.id, time_out: timeOut, hours_worked: parseFloat(hours), summary: summary };
+    tapFlagged('checkout', v.client_name, b.visit_id, tap);
+    // CLAUDE: enrichVisitWithAI (17301) writes an AI summary and care signals in the background; the demo writes this
+    // plain stand in from the same facts, and no care signals.
+    v.visit_summary = v.psw_name + ' visited ' + v.client_name + ' from ' + v.time_in + ' to ' + timeOut + '. ' + (tasks.length ? 'Completed: ' + tasks.join(', ') + '. ' : '') + (b.client_mood ? 'Mood: ' + b.client_mood + '. ' : '') + (incidentBool ? 'An incident was reported.' : 'No incidents.');
+    PX.notify('visits', 'UPDATE', v);
+    // Build 20 (17729): short when under 80 per cent of the one scheduled booking of hers that day.
+    var rb = db.bookings.filter(function (x) { return (x.operator_id || OPC) === OPC && x.assigned_to === b.psw_name && x.scheduled_date === v.visit_date && x.status === 'scheduled'; });
+    if (rb.length === 1 && rb[0].duration_minutes && parseFloat(hours) < (rb[0].duration_minutes / 60) * 0.8) { v.short_visit = true; PX.notify('visits', 'UPDATE', v); }
+    // 17844: the incident row; 17890: one medication entry for each medication given.
+    if (incidentBool && b.incident_notes) {
+      var n = b.incident_notes, tm = n.match(/TYPE:\s*([^|]+)/i), parts = n.split('|'), dd = parts.filter(function (pt, i) { return i > 0 && !pt.match(/^\s*(TYPE|911|FAMILY|COORDINATOR)/i); })[0], c911 = /911 CALLED: Yes/i.test(n);
+      db.incidents.push({ id: PX.uuid(), operator_id: OPC, visit_id: b.visit_id, client_name: v.client_name, psw_name: b.psw_name, visit_date: v.visit_date, incident_type: tm ? tm[1].trim().replace(/^[^\w]+/, '') : 'General incident',
+        description: dd ? dd.trim() : n, called_911: c911, family_notified: /FAMILY NOTIFIED: Yes/i.test(n), coordinator_notified: /COORDINATOR NOTIFIED: Yes/i.test(n), severity: c911 ? 'HIGH' : 'MED',
+        resolved: false, resolved_at: null, resolved_by: null, resolution_note: null, created_at: now.toISOString() });
+    }
+    if (meds.length) { db.marEntries = db.marEntries || []; meds.forEach(function (m) { db.marEntries.push({ id: PX.uuid(), operator_id: OPC, visit_id: b.visit_id, client_name: v.client_name, psw_name: b.psw_name, visit_date: v.visit_date, medication_name: m, given: true, refused: false, time_given: timeOut, notes: null, created_at: now.toISOString() }); }); }
+    // 17989: the activity row.
+    db.logs.push({ id: PX.uuid(), operator_id: OPC, event_type: 'visit_complete', event_source: '/visit/checkout', contact_name: v.client_name, contact_email: null,
+      payload: { psw_name: b.psw_name, hours_worked: hours, incident: incidentBool }, status: 'success', created_at: now.toISOString() });   // hoursWorked is toFixed(2) text on live
+    return { success: true, visit_id: b.visit_id, time_out: timeOut, hours_worked: parseFloat(hours), summary: summary };
   });
 
   R('POST', '/visit/generate-note', function (q) {
@@ -4315,6 +4921,93 @@
       if (!same && !up && !down) return s; }
   }
   db.applicants = db.applicants || [];
+  // Applicants the demo starts with (invented people, .test addresses, 555 numbers). Live fills psw_applicants from the
+  // public application form and the onboarding routes; each row here carries every live column (schema 2026-12-20), with
+  // the table's defaults, and a status a live route writes (extract 10: apply 'applied', qualify 'qualified', init
+  // 'onboarding', upload 'documents_complete', hire 'hired'; no route writes 'rejected' or 'active', so none is seeded).
+  var APPLICANT_COLS = ['id', 'operator_id', 'first_name', 'last_name', 'email', 'phone', 'city', 'years_experience', 'availability', 'certifications', 'how_heard', 'message', 'status', 'qualified_at', 'created_at', 'psw_code', 'languages', 'vehicle', 'transfers', 'care_types', 'preferred_days', 'preferred_shifts', 'onboard_token', 'onboard_token_expires_at', 'onboard_started_at', 'onboard_completed_at', 'psw_cert_url', 'psw_cert_expiry', 'police_check_url', 'police_check_expiry', 'cpr_cert_url', 'cpr_cert_expiry', 'first_aid_url', 'first_aid_expiry', 'documents_complete', 'updated_at', 'resume_url', 'gov_id_url', 'gov_id_expiry', 'availability_json', 'hired_at', 'interview_slot', 'interview_zoom_url', 'interview_reminder_sent', 'docs_approved', 'docs_approved_at', 'interview_confirmed', 'interview_confirmed_at'];
+  function applicantRow(o, daysAgo) { var at = new Date(Date.now() - daysAgo * 86400000).toISOString();
+    var a = { id: PX.uuid(), operator_id: OP, status: 'applied', documents_complete: false, docs_approved: false, interview_confirmed: false, interview_reminder_sent: false, created_at: at, updated_at: at };
+    for (var k in o) a[k] = o[k]; APPLICANT_COLS.forEach(function (c) { if (!(c in a)) a[c] = null; }); return a; }
+  // An applicant past documents holds all six: live's POST /psw/onboard/upload sets documents_complete only once the six
+  // are in (extract 10). Demo paths, as the seeded caregivers' documents.
+  function applicantDocs(k) { var o = {}; ['psw_cert_url', 'resume_url', 'police_check_url', 'cpr_cert_url', 'first_aid_url', 'gov_id_url'].forEach(function (c) { o[c] = 'demo/applicant-' + k + '-' + c.replace(/_url$/, '').replace(/_/g, '-') + '.pdf'; }); return o; }
+  if (!db.applicants.length) [
+    applicantRow({ first_name: 'Noor', last_name: 'Haddad', email: 'noor.haddad@demohomecare.test', phone: '905 555 0164', city: 'Mississauga', years_experience: '4', availability: 'Weekdays|Mornings', certifications: 'PSW certificate, CPR, First Aid', how_heard: 'Indeed', message: 'I have four years with seniors at home and in long term care. I drive and can start next week.' }, 1),
+    applicantRow({ first_name: 'Tomas', last_name: 'Novak', email: 'tomas.novak@demohomecare.test', phone: '905 555 0147', city: 'Brampton', years_experience: '2', availability: 'Weekends|Evenings', certifications: 'PSW certificate, CPR', how_heard: 'A friend', message: 'Looking for weekend shifts close to Brampton.', status: 'qualified', qualified_at: new Date(Date.now() - 3 * 86400000).toISOString() }, 5),
+    applicantRow(Object.assign({ first_name: 'Esther', last_name: 'Mbeki', email: 'esther.mbeki@demohomecare.test', phone: '905 555 0173', city: 'Oakville', years_experience: '7', availability: 'Weekdays|Weekends', certifications: 'PSW certificate, CPR, First Aid, Dementia care', how_heard: 'Agency website', message: 'Seven years of dementia care. Comfortable with transfers and a Hoyer lift.', status: 'documents_complete', documents_complete: true }, applicantDocs('em')), 9),
+    applicantRow(Object.assign({ first_name: 'Rafael', last_name: 'Ortiz', email: 'rafael.ortiz@demohomecare.test', phone: '905 555 0159', city: 'Mississauga', years_experience: '5', availability: 'Weekdays', certifications: 'PSW certificate, CPR, First Aid', how_heard: 'Indeed', message: 'Available weekdays, speaks Spanish and English.', status: 'hired', documents_complete: true, docs_approved: true, hired_at: new Date(Date.now() - 1 * 86400000).toISOString() }, applicantDocs('ro')), 14),
+    applicantRow({ first_name: 'Lena', last_name: 'Marsh', email: 'lena.marsh@demohomecare.test', phone: '905 555 0136', city: 'Toronto', years_experience: '1', availability: 'Evenings', certifications: 'In school for PSW', how_heard: 'Kijiji', message: 'Finishing my PSW course in March.', status: 'onboarding', onboard_started_at: new Date(Date.now() - 4 * 86400000).toISOString() }, 20)
+  ].forEach(function (a) { db.applicants.push(a); });
+
+  // GET /psw/applicants and DELETE /psw/applicants/:id (server.js e8a721e 12915 to 12976, extract 7), behind
+  // requireOperatorSession (the demo's gate in core). The session's agency only, newest first; delete refuses an applicant
+  // of another agency with 404, removes the applicant's onboarding tokens first, then the applicant.
+  R('GET', '/psw/applicants', function (q) {
+    return { success: true, applicants: db.applicants.filter(function (a) { return (a.operator_id || OP) === OP; })
+      .slice().sort(function (x, y) { return x.created_at < y.created_at ? 1 : x.created_at > y.created_at ? -1 : 0; }).map(function (a) { return JSON.parse(JSON.stringify(a)); }) };
+  });
+  // The applicant actions HQ's screen calls (server.js e8a721e, extract 10). The demo sends no mail; each answer and each
+  // row written is live's. validateHQToken routes answer 401 "HQ session required" with no session (q, init, docs);
+  // /psw/hire sits behind requireOperatorSession (the demo's gate in core).
+  function hqSession(q) { var h = q.headers || {}, t = h['x-hq-token'] || (q.query || {})._hqt || (q.query || {}).token; return !!(PX.hqToken && t === PX.hqToken); }
+  function onboardToken() { var b = new Uint8Array(32); crypto.getRandomValues(b); return Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  // POST /psw/qualify (12730 to 12848). The applicant is read by id ALONE, any agency (P148), and the token is stored
+  // under the body's agency or 'proximity-care'.
+  R('POST', '/psw/qualify', function (q) {
+    if (!hqSession(q)) return err(401, { error: 'HQ session required' });
+    var b = q.body || {}, applicant_id = b.applicant_id, operator_id = b.operator_id || 'proximity-care';
+    if (!applicant_id) return err(400, { error: 'applicant_id required' });
+    var a = db.applicants.filter(function (x) { return x.id === applicant_id; })[0];
+    if (!a) return err(404, { error: 'Applicant not found' });
+    var token = onboardToken(), expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), now = new Date().toISOString();
+    db.pswOnboardTokens = db.pswOnboardTokens || [];
+    db.pswOnboardTokens.push({ id: PX.uuid(), operator_id: operator_id, applicant_id: applicant_id, psw_id: null, token: token, token_type: 'onboarding', expires_at: expiresAt, used_at: null, created_at: now });
+    a.status = 'qualified'; a.qualified_at = now; a.onboard_token = token; a.onboard_token_expires_at = expiresAt; a.onboard_started_at = now;
+    return { success: true, applicant_id: applicant_id, status: 'qualified', onboard_url: 'https://proximitycares.ca/psw-onboard.html?token=' + token };
+  });
+  // POST /psw/hire (12851 to 12912): the session's agency's applicant only, else 404.
+  R('POST', '/psw/hire', function (q) {
+    var b = q.body || {}, applicant_id = b.applicant_id;
+    if (!applicant_id) return err(400, { error: 'applicant_id required' });
+    var a = db.applicants.filter(function (x) { return x.id === applicant_id && (x.operator_id || OP) === OP; })[0];
+    if (!a) return err(404, { error: 'Applicant not found' });
+    a.status = 'hired'; a.hired_at = new Date().toISOString();
+    return { success: true, applicant_id: applicant_id, status: 'hired' };
+  });
+  // POST /psw/onboard/init (13836 to 13907): by id ALONE (P148); status 'onboarding', a status HQ's screen has no colour or
+  // step for (P150).
+  R('POST', '/psw/onboard/init', function (q) {
+    if (!hqSession(q)) return err(401, { error: 'HQ session required' });
+    var b = q.body || {}, applicant_id = b.applicant_id, operator_id = b.operator_id || 'proximity-care';
+    if (!applicant_id) return err(400, { error: 'applicant_id required' });
+    var a = db.applicants.filter(function (x) { return x.id === applicant_id; })[0];
+    if (!a) return err(404, { error: 'Applicant not found' });
+    var token = onboardToken(), expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), now = new Date().toISOString();
+    db.pswOnboardTokens = db.pswOnboardTokens || [];
+    db.pswOnboardTokens.push({ id: PX.uuid(), operator_id: operator_id, applicant_id: applicant_id, psw_id: null, token: token, token_type: 'onboarding', expires_at: expiresAt, used_at: null, created_at: now });
+    a.onboard_token = token; a.onboard_token_expires_at = expiresAt; a.onboard_started_at = now; a.status = 'onboarding';
+    var url = 'https://proximitycares.ca/psw-onboard.html?token=' + token;
+    return { success: true, token: token, onboard_url: url, expires_at: expiresAt };
+  });
+  // POST /psw/docs-approved (29098 to 29149): the session's agency; the body's is ignored.
+  R('POST', '/psw/docs-approved', function (q) {
+    if (!hqSession(q)) return err(401, { error: 'HQ session required' });
+    var applicant_id = (q.body || {}).applicant_id;
+    if (!applicant_id) return err(400, { error: 'applicant_id required' });
+    var a = db.applicants.filter(function (x) { return x.id === applicant_id && (x.operator_id || OP) === OP; })[0];
+    if (!a) return err(404, { error: 'Applicant not found' });
+    a.docs_approved = true; a.docs_approved_at = new Date().toISOString();
+    return { success: true };
+  });
+  R('DELETE', '/psw/applicants/:id', function (q) {
+    var id = q.params.id; if (!id) return err(400, { error: 'Missing id' });
+    var own = db.applicants.filter(function (a) { return a.id === id && (a.operator_id || OP) === OP; })[0];
+    if (!own) return err(404, { error: 'Applicant not found' });
+    db.pswOnboardTokens = (db.pswOnboardTokens || []).filter(function (t) { return !(t.applicant_id === id && (t.operator_id || OP) === OP); });
+    db.applicants = db.applicants.filter(function (a) { return !(a.id === id && (a.operator_id || OP) === OP); });
+    return { success: true };
+  });
 
   R('POST', '/psw/activate', function (q) {
     var s = session(q); if (s.stop) return s.stop;
@@ -4666,7 +5359,7 @@
 
   // SECTION 2, WHAT A FAMILY DOES. The rules of server.js 0505b4f4 /family/messages/read (8183), /family/message (8210),
   // /family/rate-visit (19185), /family/time-off (26102) and /family/private-note (27956). Nothing is emailed: the demo has no mail.
-  db.clientTimeOff = db.clientTimeOff || []; db.familyNotes = db.familyNotes || []; db.logs = db.logs || [];   // system_logs (the HQ engine seeds its own; step 4 shares one)
+  db.clientTimeOff = db.clientTimeOff || []; db.familyNotes = db.familyNotes || []; db.logs = PX.asLogs(db.logs || []);   // system_logs (the HQ engine seeds its own; step 4 shares one)
   function logRow(type, source, name, email, payload, status) { db.logs.push({ id: PX.uuid(), operator_id: OP, event_type: type, event_source: source, contact_name: name || null,
     contact_email: email || null, status: status || 'success', payload: payload || null, created_at: new Date().toISOString() }); }
   var pswNote = PX.pswNoteRow;   // psw_notes with the live table's defaults (msgs.js, section M1); each caller passes what its route sets
@@ -4693,7 +5386,11 @@
     if (!b.slug || !b.visit_id || !b.rating) return err(400, { error: 'slug, visit_id, rating required' });
     if (b.rating < 1 || b.rating > 5) return err(400, { error: 'Rating must be 1-5' });
     var f = famCheck(b.slug, pinFrom(q)); if (!f.ok) return err(f.status, { error: f.error });
-    var c = f.client, v = db.visits.filter(function (x) { return x.id === b.visit_id; })[0];   // the server matches the id and the agency only (P28)
+    // S8 (server.js e8a721e): the visit must be this client's. The update matches id, agency and the client's own id, and
+    // a visit that is not theirs, or not found, answers 404 before anything is logged. Visits with no client_id cannot be
+    // rated here. (Until main, the match was id and agency only: P28.)
+    var c = f.client, v = db.visits.filter(function (x) { return x.id === b.visit_id && (x.operator_id || 'demo-op') === 'demo-op' && x.client_id === c.id; })[0];
+    if (!v) return err(404, { error: 'Visit not found' });
     if (v) { v.satisfaction_rating = b.rating; v.satisfaction_comment = b.comment || null; v.satisfaction_rated_at = new Date().toISOString(); PX.notify('visits', 'UPDATE', v); }
     logRow('satisfaction_rating', 'family_portal', c.first_name, null, { visit_id: b.visit_id, rating: b.rating, comment: b.comment || '', psw: c.assigned_psw }, b.rating >= 4 ? 'positive' : b.rating === 3 ? 'neutral' : 'negative');
     return { success: true, rating: b.rating, visit_id: b.visit_id };

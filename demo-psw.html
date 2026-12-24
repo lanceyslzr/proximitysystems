@@ -20,6 +20,43 @@
   function json(status, obj) {
     return new Response(JSON.stringify(obj), { status: status, headers: { 'Content-Type': 'application/json' } });
   }
+  // FD (extract 15B, server 4786 to 4805; extract 7, logSystem 4780 to 4806): every system_logs row live writes goes
+  // through logSystem ("THROUGH THE HELPER, like the other seventy seven", extract 15 line 583). It stores the mapped
+  // status (success, error or skipped), keeps the caller's own word in payload.status_detail when it differs, and
+  // copies the payload with Object.assign({}, payload), so a payload passed as a string is stored one character per
+  // key (P163) and a missing payload as {}. The demo's logs table applies it to every row put into it (PX.asLogs), as
+  // live's one helper does, rather than each writer doing it by hand. The id and created_at are the table's defaults.
+  var SYSTEM_LOG_STATUS = {
+    complete: 'success', completed: 'success', ok: 'success', sent: 'success',
+    issued: 'success', received: 'success', accepted: 'success', resolved: 'success',
+    invited: 'success', alert_sent: 'success', success: 'success',
+    error: 'error', err: 'error', fail: 'error', failed: 'error',
+    crit: 'error', alert: 'error', warning: 'error', warn: 'error',
+    skipped: 'skipped', pending_review: 'skipped', pending: 'skipped', noop: 'skipped' };
+  PX.systemLogStatus = function (raw) {
+    var v = String(raw == null ? '' : raw).trim().toLowerCase();
+    if (!v) return 'success';
+    if (SYSTEM_LOG_STATUS[v]) return SYSTEM_LOG_STATUS[v];
+    return /err|fail|crit|alert|warn|danger|block/.test(v) ? 'error' : 'success';
+  };
+  PX.logSystem = function (row) {
+    var r = Array.isArray(row) ? row[0] : row, raw = r && r.status, mapped = PX.systemLogStatus(raw);
+    var payload = Object.assign({}, (r && r.payload) || {});
+    if (raw && String(raw) !== mapped) payload.status_detail = String(raw);
+    var out = Object.assign({}, r, { status: mapped, payload: payload });
+    if (out.id == null) out.id = PX.uuid ? PX.uuid() : String(Math.random()).slice(2);
+    if (out.created_at == null) out.created_at = new Date().toISOString();
+    // the table's columns (0003_operations_tables.sql): a column the insert leaves out is null when read back
+    ['operator_id', 'event_type', 'event_source', 'contact_name', 'contact_email', 'notes'].forEach(function (k) { if (out[k] === undefined) out[k] = null; });
+    return out;
+  };
+  PX.asLogs = function (a) {
+    if (a.__logSystem) return a;
+    for (var i = 0; i < a.length; i++) a[i] = PX.logSystem(a[i]);
+    Object.defineProperty(a, '__logSystem', { value: true });
+    Object.defineProperty(a, 'push', { value: function () { for (var j = 0; j < arguments.length; j++) Array.prototype.push.call(this, PX.logSystem(arguments[j])); return this.length; } });
+    return a;
+  };
   PX.route = function (method, pattern, fn) {
     var keys = [];
     var re = new RegExp('^' + pattern.replace(/:([a-z_]+)/g, function (_, k) { keys.push(k); return '([^/]+)'; }) + '$');
@@ -56,6 +93,20 @@
             if (plain) body.operator_id = OP;
             query.operator_id = OP;
           }
+        }
+        // Routes outside /hq that live guards with a session too (extracts 7 and 9): PATCH /client/care-plan has requireHQAuth
+        // (a named agency other than the session's is 403, then the body's and the query's are set to it); /invoice/preview and
+        // /invoice/generate have requireOperatorSession (app.use 3308, 3309: 403 likewise, the body's set only when it names
+        // none), and so do GET /psw/applicants, DELETE /psw/applicants/:id (extract 7), POST /psw/hire (extract 10) and POST /onboarding/run-leads and run-clients (extract 14). With no session each is 401 with the same words, before the route.
+        var SESS = u.origin === RAIL ? (({ '/client/care-plan': 'hq', '/invoice/preview': 'op', '/invoice/generate': 'op', '/psw/applicants': 'op', '/psw/hire': 'op', '/onboarding/run-leads': 'op', '/onboarding/run-clients': 'op' })[u.pathname] || (/^\/psw\/applicants\/[^/]+$/.test(u.pathname) ? 'op' : null)) : null;
+        if (SESS) {
+          var tok2 = (headers || {})['x-hq-token'] || query._hqt || query.token;
+          if (!(PX.hqToken && tok2 === PX.hqToken)) { entry.status = 401; return resolve({ status: 401, text: JSON.stringify({ error: 'HQ session required. Please log in.' }), entry: JSON.stringify(entry) }); }
+          var plain2 = body && typeof body === 'object' && !Array.isArray(body);
+          var named2 = [query.operator_id, plain2 ? body.operator_id : undefined].filter(function (v) { return v !== undefined && v !== null && v !== ''; });
+          if (named2.some(function (v) { return v !== 'demo-op'; })) { entry.status = 403; return resolve({ status: 403, text: JSON.stringify({ error: 'Token does not match operator.' }), entry: JSON.stringify(entry) }); }
+          if (plain2 && (SESS === 'hq' || !body.operator_id)) body.operator_id = 'demo-op';
+          if (SESS === 'hq') query.operator_id = 'demo-op';
         }
         // Not the demo's server: an outside service (the OSRM routing service). The demo has none, so it answers the
         // way an unreachable service does, and the app takes its own fallback (a straight line, a default ETA).
@@ -161,6 +212,11 @@
     return new Proxy(api, { get: function (t, k) { if (k in t) return t[k]; return typeof k === 'string' && k in d ? d[k] : undefined; },
       set: function (t, k, v) { if (k in t) return false; d[String(k)] = String(v); return true; }, deleteProperty: function (t, k) { delete d[String(k)]; return true; } }); }
   var memLocal = MemStorage(), memSession = MemStorage();
+  // THE CAREGIVER'S AGENCY. The caregiver portal takes its agency from ?op= in its link and keeps it in localStorage
+  // (psw_operator_id, pswOperatorId 2035), else proximity-care. A caregiver joins through her agency's link, so the demo's
+  // phone starts as one that opened demo-op's link; without it the demo caregiver sent every request as proximity-care,
+  // and routes that check the agency (POST /psw/message-hq, POST /visit/vitals) refused her or filed her rows there.
+  memLocal.setItem('psw_operator_id', 'demo-op');
   try { Object.defineProperty(window, 'localStorage', { configurable: true, get: function () { return memLocal; } }); } catch (e) { PX.storageError = String(e); }
   try { Object.defineProperty(window, 'sessionStorage', { configurable: true, get: function () { return memSession; } }); } catch (e) { PX.storageError = String(e); }
   try { Object.defineProperty(window, 'indexedDB', { configurable: true, get: function () { return { open: function () { var r = {}; setTimeout(function () { r.error = new DOMException('No offline storage in the demo', 'NotAllowedError'); if (r.onerror) r.onerror({ target: r }); }, 0); return r; },
@@ -194,7 +250,13 @@
   function fill(o, keys) { keys.forEach(function (k) { if (!(k in o)) o[k] = null; }); return o; }
   var db = PX.db = {
     agency: { agency_name: 'Demo Home Care', brand_primary: '#3d7a8a', brand_accent: '#c8a96e', logo_url: null,
-              owner_name: 'Demo Office', owner_phone: '905 555 0188' },   // CLAUDE: owner name (recorded value was a real name)
+              owner_name: 'Demo Office', owner_phone: '905 555 0188',   // CLAUDE: owner name (recorded value was a real name)
+              // operator_config and operators columns Settings reads (live schema 2026-12-20, each its column default where it has
+              // one): an invented .test address; the HQ PIN is the one the demo's own sign in types (hq.js), a stand in.
+              owner_email: 'office@demohomecare.test', province: 'ON', notification_email: null, contact_email: null, payment_email: null,
+              auto_invoice_reminders: true, invoice_rate: 22, psw_hourly_rate: 19, overtime_threshold_hours: 44, pay_overtime_multiplier: 1.5,
+              bill_overtime_multiplier: 1.5, vacation_pay_percent: 0.04, stat_holiday_multiplier: 1.5, pay_schedule: 'last_friday',
+              pay_timezone: 'America/Toronto', hq_pin: ['2', '0', '2', '6'].join(''), active: true },
     psws: [
       fill({ id: 'a1d0c9e2-5b3f-4e71-8c2a-0f9e8d7c6b01', full_name: 'Amara Osei', email: 'amara.osei@demohomecare.test', phone: '905 555 0121', status: 'active', psw_rate: 21.5, start_date: '2025-04-07', created_at: '2025-04-01T13:00:00.000+00:00',
         psw_cert_url: 'demo/psw-cert.pdf', psw_cert_expiry: null, police_check_url: 'demo/police-check.pdf', police_check_expiry: null,
@@ -282,7 +344,9 @@
   function hm(min) { return String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0'); }
   function clientByName(n) { return db.clients.filter(function (c) { return (c.first_name + ' ' + c.last_name) === n; })[0]; }
   // The visit row as the HQ recording lists it: every field, with nulls where the demo has nothing to say.
-  var VISIT_NULLS = ['original_time_in', 'original_time_out', 'entry_type', 'manual_entry_reason', 'task_photos', 'voice_note_url', 'incident_notes', 'incident_report_url', 'not_home_at', 'not_home_note',
+  // S2A, migration 0013 (extract 15D): four nullable columns, no default, null on every row sent live; applied before
+  // the S2A server drop, which the D4136 record says shipped and was field checked (the apply itself not measured here).
+  var VISIT_NULLS = ['checkin_delay_s', 'checkout_delay_s', 'checkin_delay_flag', 'checkout_delay_flag', 'original_time_in', 'original_time_out', 'entry_type', 'manual_entry_reason', 'task_photos', 'voice_note_url', 'incident_notes', 'incident_report_url', 'not_home_at', 'not_home_note',
     'satisfaction_rating', 'satisfaction_comment', 'checkout_distance_m', 'checkout_geofence_status', 'geofence_override_reason', 'geofence_override_by', 'checkout_override_reason', 'eta', 'travel_distance_m', 'travel_duration_s',
     'arrival_variance_min', 'variance_reason', 'agreed_time', 'agreed_with', 'agreed_method', 'agreed_by', 'agreed_note', 'hq_edited_by', 'hq_edited_at', 'hq_notes', 'psw_observations', 'verified_by', 'verified_at', 'joint_visit_id', 'booking_id', 'agreement_id', 'shift_type'];
   // hours_worked is GENERATED ALWAYS in the database (the owner's SQL on information_schema, 2026-12-10): null when either
@@ -294,11 +358,20 @@
     var a = p(tin), b = p(tout); if (a == null || b == null) return null; var d = b - a; if (d < 0) d += 86400; return d / 3600; };
   PX.generated = function (v) { delete v.hours_worked;
     Object.defineProperty(v, 'hours_worked', { enumerable: true, configurable: false, get: function () { return PX.genHours(this.time_in, this.time_out); } }); return v; };
+  // POST /visit/checkin (server.js e8a721e, extract 7): the client is found by the agency and the FIRST word of the name
+  // only, maybeSingle, so two clients sharing a first name give no row and the visit no client_id. Its id goes on the visit.
+  PX.checkinClientId = function (name) { var first = String(name || '').trim().split(/\s+/)[0];
+    var rows = db.clients.filter(function (c) { return (c.operator_id || 'demo-op') === 'demo-op' && c.first_name === first; });
+    return rows.length === 1 ? rows[0].id : null; };
   PX.visitRow = function (o) { var v = { id: uuid(), operator_id: 'demo-op', manual_hours_override: null, incident_reported: false, incident_resolved: false, not_home_resolved: false, sub_8_min: false, hq_edited: false, verified: false };
     for (var k in o) if (k !== 'hours_worked') v[k] = o[k]; return PX.generated(fill(v, VISIT_NULLS)); };
-  PX.bookingRow = function (o) { var b = { id: uuid(), operator_id: 'demo-op', client_email: null, client_phone: null, time_in: null, time_out: null, booking_type: 'regular', status: 'scheduled', status_reason: null,
-      recurring: true, series_id: null, joint_booking_id: null, notes: null, cancelled_by: null, cancellation_reason: null, cancelled_at: null, deleted_at: null, agreement_id: null, engagement_id: null, shift_type: null };
-    for (var k in o) b[k] = o[k]; return b; };
+  // A booking row holds only live bookings' columns (live schema, 2026-12-20). The seed passes psw_name, time_in and
+  // time_out for the visit made from it; they are dropped here, and recurring is not a column (extract 8C: no write in
+  // server.js sends it; the demo had invented it).
+  PX.bookingRow = function (o) { var b = { id: uuid(), operator_id: 'demo-op', client_email: null, client_phone: null, booking_type: 'regular', status: 'scheduled', status_reason: null,
+      series_id: null, joint_booking_id: null, notes: null, cancelled_by: null, cancellation_reason: null, cancelled_at: null, deleted_at: null, agreement_id: null, engagement_id: null, shift_type: null };
+    for (var k in o) if (BOOKING_DROP.indexOf(k) < 0) b[k] = o[k]; return b; };
+  var BOOKING_DROP = ['psw_name', 'time_in', 'time_out', 'recurring'];
   // Past visits: the last three weeks of every client's schedule, each in at 2 minutes past and out a minute after.
   (function seedVisits() {
     db.plans.forEach(function (pl) {
@@ -311,14 +384,14 @@
         var pb = PX.bookingRow({ client_name: pl.client, psw_name: pl.psw, assigned_to: pl.psw, scheduled_date: ds, scheduled_time: pl.time + ':00', duration_minutes: pl.minutes, location: c.address,
           created_at: addDays(ds, -7) + 'T14:00:00.000+00:00', time_in: tin, time_out: tout });
         db.bookings.push(pb);
-        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', status: 'completed', visit_stage: 'complete', booking_id: pb.id,
+        db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, client_id: PX.checkinClientId(pl.client), visit_date: ds, time_in: tin + ':00', time_out: tout + ':00', status: 'completed', visit_stage: 'complete', booking_id: pb.id,
           checkin_time: ds + 'T' + tin + ':00', created_at: ds + 'T' + tin + ':00.000-05:00', updated_at: ds + 'T' + tout + ':00.000-05:00', visit_notes: null, geofence_status: 'pass', checkin_distance_m: 6, checkin_lat: c.lat, checkin_lng: c.lng,
           tasks_completed: JSON.stringify(['Personal care', 'Meal prepared', 'Medication reminder']), client_mood: 'Good',   /* visits.tasks_completed is text in the live database; the server's array is stored as JSON text with no spaces (measured in the live database 2026-12-06: 149 of 149) */
           visit_summary: pl.psw + ' supported ' + pl.client + ' from ' + tin + ' to ' + tout + '. ' + first + ' noted a good visit with no concerns.' }));   // CLAUDE: summary
       }
     });
   }());
-  // Messages in the server's own formats (as recorded). The office writes as sender 'lance', the code the server
+  // Messages in the server's own formats (as recorded). The office writes as sender the owner's first name, the code the server
   // uses for the office (B65); the PSW app's unread badge counts only that sender. It is never shown on screen.
   // M1: rows hold psw_notes' own columns only; sender_type is added by the notes route (withSenderType, msgs.js). An
   // office note is stored read true, as POST /psw/note leaves it (the column's default), so none shows as unread (P123).
@@ -383,7 +456,7 @@
     // One instant for the check in: time_in's minute, so checkin_time (the map's elapsed, the activity log, the check
     // out's hours) and time_in (HQ's elapsed) always agree, also in the first 35 minutes after midnight.
     var tin = hm(startM), tinAt = new Date(now.getTime() - now.getSeconds() * 1000 - now.getMilliseconds() - (nowMin - startM) * 60000).toISOString();
-    db.visits.push(PX.visitRow({ psw_name: 'Yolanda Ferreira', client_name: 'Marguerite Sato', visit_date: today, time_in: tin + ':00', time_out: null, status: 'in_progress', visit_stage: 'in_progress',
+    db.visits.push(PX.visitRow({ psw_name: 'Yolanda Ferreira', client_name: 'Marguerite Sato', client_id: PX.checkinClientId('Marguerite Sato'), visit_date: today, time_in: tin + ':00', time_out: null, status: 'in_progress', visit_stage: 'in_progress',
       checkin_time: tinAt, created_at: tinAt, updated_at: tinAt,
       booking_id: mb.id, geofence_status: 'pass', checkin_distance_m: 4, checkin_lat: mg.lat + 0.00003, checkin_lng: mg.lng + 0.00002, arrival_variance_min: 0, tasks_completed: null, client_mood: null, visit_summary: null, visit_notes: null }));
     for (var d = 0; d <= 7; d++) {
@@ -395,7 +468,7 @@
         var bk = PX.bookingRow({ client_name: pl.client, psw_name: pl.psw, assigned_to: pl.psw, scheduled_date: ds, scheduled_time: pl.time + ':00', duration_minutes: pl.minutes, location: c.address, created_at: addDays(today, -7) + 'T14:00:00.000+00:00' });
         if (d === 0 && st + pl.minutes <= nowMin) {
           var a1 = hm(st + 2), a2 = hm(st + pl.minutes + 1); bk.time_in = a1; bk.time_out = a2;
-          db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, visit_date: ds, time_in: a1 + ':00', time_out: a2 + ':00', status: 'completed', visit_stage: 'complete',
+          db.visits.push(PX.visitRow({ psw_name: pl.psw, client_name: pl.client, client_id: PX.checkinClientId(pl.client), visit_date: ds, time_in: a1 + ':00', time_out: a2 + ':00', status: 'completed', visit_stage: 'complete',
             checkin_time: ds + 'T' + a1 + ':00', created_at: ds + 'T' + a1 + ':00.000-05:00', updated_at: ds + 'T' + a2 + ':00.000-05:00', booking_id: bk.id, geofence_status: 'pass', checkin_distance_m: 5, checkin_lat: c.lat, checkin_lng: c.lng,
             tasks_completed: JSON.stringify(['Personal care', 'Meal prepared']), client_mood: 'Good', visit_summary: pl.psw + ' visited ' + pl.client + ' from ' + a1 + ' to ' + a2 + '. No concerns.', visit_notes: null }));   // CLAUDE
         }
@@ -425,12 +498,12 @@
 
   // family_messages: one office message to Isolde's family, so the thread is not empty. Written as POST /hq/family-reply
   // writes it (server.js 23752): the row with sender 'hq', and the family_message log beside it, which is what HQ's family
-  // list reads (/hq/overview messages). Before M1 the row said 'lance' and had no log, so the list was empty.
+  // list reads (/hq/overview messages). Before M1 the row said the owner's first name and had no log, so the list was empty.
   (function () {
     var at = addDays(TODAY, -2) + 'T15:20:00.000+00:00', c = db.clients.filter(function (x) { return x.portal_slug === 'isolde-varga-kgwt'; })[0];
     var text = 'Hello Petra, this is the office. Amara will be with your mother on her usual days this week. Reply here any time.';   // CLAUDE
     db.famMessages = [{ id: uuid(), operator_id: 'demo-op', client_slug: 'isolde-varga-kgwt', sender: 'hq', read_at: null, message: text, created_at: at }];
-    db.logs = db.logs || [];
+    db.logs = PX.asLogs(db.logs || []);
     db.logs.push({ id: uuid(), operator_id: 'demo-op', event_type: 'family_message', event_source: '/hq/family-reply', contact_name: c.first_name + ' ' + c.last_name,
       contact_email: c.family_email || null, payload: { message: text, sender: 'hq' }, status: 'success', created_at: at });
   }());
@@ -592,6 +665,30 @@
     var rows = db.notes.filter(function (n) { return (n.operator_id || OP) === operator_id && n.psw_name === name && (n.direction == null || n.direction !== 'system_to_hq'); })
       .sort(function (a, b) { return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0; });
     return { success: true, notes: withSenderType(copy(rows)) };
+  });
+
+  // POST /psw/message-hq (extract 17, server 1bcf213 9345 to 9410): what a caregiver writes to her office, and since S2B the
+  // portal's written notice before a waiting visit is removed from her phone. psw_name and message are required (400), then
+  // verifyPSW (9169): the trimmed name, an active caregiver of that agency (status matched without case), her PIN; any miss
+  // is 401. The agency defaults to proximity-care when the body names none, as on live. The row is psw_notes with sender
+  // the caregiver, direction psw_to_hq and read false; then system_logs psw_message_hq with status received (stored as
+  // success, the word kept in status_detail) and the message's first 200 characters. Live evaluates message.slice before
+  // logSystem, outside its try, so a message that is not text is saved and then answers 500. Not in the demo: the email to
+  // the agency (sent inside its own try, so a failed email never fails the route) and verifyPSW's lock after repeated wrong
+  // PINs (its numbers, PSW_FAIL_MAX and PSW_FAIL_WINDOW_MS, have not been extracted).
+  R('POST', '/psw/message-hq', function (q) {
+    var b = q.body || {}, operator_id = b.operator_id === undefined ? 'proximity-care' : b.operator_id;
+    if (!b.psw_name || !b.message) return err(400, { error: 'psw_name and message required' });
+    var name = String(b.psw_name).trim();
+    var ok = !!b.pin && !!PX.pswPin && b.pin === PX.pswPin && db.psws.some(function (p) {
+      return (p.operator_id || OP) === operator_id && p.full_name === name && String(p.status || '').toLowerCase() === 'active'; });
+    if (!ok) return err(401, { error: 'Invalid PSW credentials' });
+    var now = new Date().toISOString();
+    PX.pswNoteRow({ operator_id: operator_id, psw_name: b.psw_name, sender: b.psw_name, message: b.message, direction: 'psw_to_hq', read: false, created_at: now });
+    if (typeof b.message.slice !== 'function') return err(500, { error: 'message.slice is not a function' });
+    db.logs.push({ operator_id: operator_id, event_type: 'psw_message_hq', event_source: '/psw/message-hq', contact_name: b.psw_name,
+      status: 'received', payload: { message: b.message.slice(0, 200) }, created_at: now });
+    return { success: true, message: 'Message sent to HQ', sent_at: now };
   });
 
   // POST /psw/note (9306). A caregiver (sender 'psw') gives her PIN; anyone else needs an HQ session, and an operator_id in
@@ -769,21 +866,51 @@
     var etaMin = (isFinite(+b.eta_minutes) && +b.eta_minutes > 0) ? Math.round(+b.eta_minutes) : 15, eta = new Date(Date.now() + etaMin * 60000);
     var etaStr = eta.toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: TZ });
     var today = torontoDate(), stub = db.visits.filter(function (v) { return v.psw_name === b.psw_name && v.client_name === PX.fullName(c) && v.visit_date === today && v.status === 'scheduled'; })[0];
-    if (!stub) { stub = PX.generated({ id: PX.uuid(), operator_id: 'demo-op', psw_name: b.psw_name, client_name: PX.fullName(c), visit_date: today, status: 'scheduled', created_at: new Date().toISOString() }); db.visits.push(stub); }
+    // POST /visit/en-route (server.js e8a721e): a new stub carries client_id from the client found by the first word of the name.
+    if (!stub) { stub = PX.generated({ id: PX.uuid(), operator_id: 'demo-op', psw_name: b.psw_name, client_name: PX.fullName(c), client_id: PX.checkinClientId(PX.fullName(c)), visit_date: today, status: 'scheduled', created_at: new Date().toISOString() }); db.visits.push(stub); }
     stub.visit_stage = 'en_route'; stub.eta = eta.toISOString(); stub.checkin_lat = b.latitude != null ? b.latitude : null; stub.checkin_lng = b.longitude != null ? b.longitude : null;
     stub.travel_distance_m = isFinite(+b.travel_distance_m) ? Math.round(+b.travel_distance_m) : null; stub.travel_duration_s = isFinite(+b.travel_duration_s) ? Math.round(+b.travel_duration_s) : null;
     PX.notify('visits', 'UPDATE', stub);
     return { success: true, sent: true, eta: etaStr };
   });
 
+  // SB1 (server.js e8a721e, POST /visit/checkin): the stub and joint visit updates now name the agency as well as the
+  // id. The demo updates the row it found in its one agency. A2: the joint visit link is modelled below.
+  // S2A (extract 15D, server 1bcf213, 134 to 155): a check in or checkout sent from the phone's queue carries how long ago
+  // she tapped (tapped_ago_ms) and is recorded at the tap. No tapped_ago_ms (every live portal today: neither sends it,
+  // measured 2026-12-23) is recorded at its arrival, as before, and writes no delay columns.
+  var VISIT_TAP_MAX_MS = 12 * 3600000;
+  function visitTap(now, raw) {
+    if (raw === undefined) return { at: now, delay_s: null, flag: null, sent: false };
+    var n = typeof raw === 'number' ? raw : (typeof raw === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(raw) ? Number(raw) : NaN);
+    if (!Number.isFinite(n)) return { at: now, delay_s: null, flag: 'not_a_number', sent: true };
+    var s = Math.round(n / 1000), delay_s = Math.abs(s) <= 2147483647 ? s : null;
+    if (n < 0) return { at: now, delay_s: delay_s, flag: 'below_zero', sent: true };
+    if (n > VISIT_TAP_MAX_MS) return { at: now, delay_s: delay_s, flag: 'over_12h', sent: true };
+    return { at: new Date(now.getTime() - n), delay_s: delay_s, flag: null, sent: true };
+  }
+  function visitTapCols(prefix, tap) { var o = {}; if (tap.sent) { o[prefix + '_delay_s'] = tap.delay_s; o[prefix + '_delay_flag'] = tap.flag; } return o; }
+  function tapFlagged(source, contact, visit_id, tap) {
+    if (!tap.flag) return;
+    db.logs.push({ operator_id: 'demo-op', event_type: 'visit.tap_flagged', event_source: source, contact_name: contact, status: 'warning',
+      payload: { visit_id: visit_id, flag: tap.flag, delay_s: tap.delay_s }, created_at: new Date().toISOString() });
+  }
   R('POST', '/visit/checkin', function (q) {
     var b = q.body; if (!b.psw_name) return { status: 400, json: { error: 'psw_name and pin required' } };
     if (!b.client_name) return { status: 400, json: { error: 'client_name required' } };
     if (b.latitude && b.longitude && typeof b.accuracy === 'number' && b.accuracy > 50) return { status: 400, json: { error: 'GPS signal too weak. Move closer to a window and try again.', code: 'GPS_ACCURACY_LOW', accuracy_m: Math.round(b.accuracy), max_allowed_m: 50 } };
-    var today = torontoDate(), now = new Date(), timeIn = torontoHM(now), c = client(b.client_name);
-    var same = db.visits.filter(function (v) { return v.psw_name === b.psw_name && v.client_name === b.client_name && v.visit_date === today && v.status === 'in_progress'; })[0];
+    // S2A (16759 to 16832): the tap, read once; the day, time_in and checkin_time are the tap's. When the tap's day and
+    // the arrival's differ, the resume and the other open visit checks look on both days, the arrival's day's row first;
+    // on one day they are maybeSingle (two rows find none).
+    var arrival = new Date(), tap = visitTap(arrival, b.tapped_ago_ms), today = torontoDate(tap.at), arrDay = torontoDate(arrival), now = new Date(), timeIn = torontoHM(tap.at), c = client(b.client_name);
+    var one = function (rows) { return rows.length === 1 ? rows[0] : null; };
+    var arrivalFirst = function (rows) { return rows.length ? (rows.filter(function (v) { return v.visit_date === arrDay; })[0] || rows[0]) : null; };
+    var days = today === arrDay ? [today] : [today, arrDay];
+    var sameRows = db.visits.filter(function (v) { return (v.operator_id || 'demo-op') === 'demo-op' && v.psw_name === b.psw_name && v.client_name === b.client_name && days.indexOf(v.visit_date) >= 0 && v.status === 'in_progress'; });
+    var same = today === arrDay ? one(sameRows) : arrivalFirst(sameRows);
     if (same) return { success: true, visit_id: same.id, time_in: same.time_in, checkin_time: same.checkin_time, resumed: true, message: 'Resuming existing visit' };
-    var other = db.visits.filter(function (v) { return v.psw_name === b.psw_name && v.status === 'in_progress'; })[0];
+    var otherRows = db.visits.filter(function (v) { return (v.operator_id || 'demo-op') === 'demo-op' && v.psw_name === b.psw_name && days.indexOf(v.visit_date) >= 0 && v.status === 'in_progress'; });
+    var other = today === arrDay ? one(otherRows) : arrivalFirst(otherRows);
     if (other) return { status: 409, json: { error: 'You have an active visit open with ' + other.client_name + '. Check out before starting a new visit.', visit_id: other.id, client_name: other.client_name, checkin_time: other.checkin_time } };
     var stub = db.visits.filter(function (v) { return v.psw_name === b.psw_name && v.client_name === b.client_name && v.visit_date === today && v.status === 'scheduled' && ['en_route', 'running_late', 'agreed'].indexOf(v.visit_stage) >= 0; })[0];
     var d = null, gf = null;
@@ -807,47 +934,151 @@
       if (tBlocked) { pl.requires_time_reason = true; pl.variance_min = variance; pl.reference_time = ref; pl.reference_source = src; pl.allowed_reasons = VARIANCE_REASONS; pl.time_negotiable = true; }
       return { status: 409, json: pl };
     }
-    var f = { time_in: timeIn, checkin_time: now.toISOString(), status: 'in_progress', visit_stage: 'in_progress', booking_id: bid, agreement_id: null, shift_type: null,
+    var f = { client_id: PX.checkinClientId(b.client_name), time_in: timeIn, checkin_time: tap.at.toISOString(), status: 'in_progress', visit_stage: 'in_progress', booking_id: bid, agreement_id: null, shift_type: null,
               checkin_lat: b.latitude || null, checkin_lng: b.longitude || null, joint_visit_id: null, checkin_distance_m: d, checkin_accuracy_m: b.accuracy ? Math.round(b.accuracy) : null,
               geofence_status: gf === 'fail' ? 'override' : gf, geofence_override_by: gf === 'fail' ? b.psw_name : null, geofence_override_reason: gf === 'fail' ? (b.geofence_override_reason || null) : null,
               arrival_variance_min: variance, variance_reason: b.variance_reason || null, entry_type: null };
+    var tc = visitTapCols('checkin', tap); for (var tk in tc) f[tk] = tc[tk];
+    // Joint visit detection (extract 7, 3179 to 3202): one other caregiver's in progress visit for this client today in the
+    // agency (maybeSingle: two or more find none) links both rows under one joint_visit_id, kept if it already has one.
+    // The solo warning that follows it (3208) reads clientRow.requires_two_psw, which the client select (3013) does not
+    // fetch, so it never fires live (FINDINGS P159) and the demo writes no such row.
+    var jv = db.visits.filter(function (x) { return (x.operator_id || 'demo-op') === 'demo-op' && x.client_name === b.client_name && x.visit_date === today && x.status === 'in_progress' && x.psw_name !== b.psw_name; });
+    if (jv.length === 1) { var jold = JSON.parse(JSON.stringify(jv[0])); f.joint_visit_id = jv[0].joint_visit_id || PX.uuid(); jv[0].joint_visit_id = f.joint_visit_id; PX.notify('visits', 'UPDATE', jv[0], jold); }
     var v = stub;
-    if (!v) { v = PX.generated({ id: PX.uuid(), operator_id: 'demo-op', psw_name: b.psw_name, client_name: b.client_name, visit_date: today, created_at: now.toISOString() }); db.visits.push(v); }
+    // an insert: the table fills every column it is not given, with its default or null (PX.visitRow)
+    if (!v) { v = PX.visitRow({ psw_name: b.psw_name, client_name: b.client_name, visit_date: today, created_at: now.toISOString() }); db.visits.push(v); }
     for (var k in f) v[k] = f[k];
     PX.notify('visits', stub ? 'UPDATE' : 'INSERT', v);
+    tapFlagged('checkin', b.client_name, v.id, tap);
     return { success: true, visit_id: v.id, time_in: timeIn, checkin_time: v.checkin_time };
   });
 
-  R('POST', '/visit/checkout', function (q) {
-    var b = q.body; if (!b.psw_name) return { status: 400, json: { error: 'psw_name and pin required' } };
+  // POST /visit/checkout as server.js a224ce07 has it (17383 to 18022, extract 12): the whole route, in its order. Every
+  // email, push and AI call in it is left out (the demo sends nothing); every row it writes is written here.
+  // FD (extract 15, 24759 to 24802): live's vitals writer, the only one. No portal calls it (P161): the caregiver
+  // portal sends its readings inside the check out, which drops them (P152). Kept so the demo answers as live does.
+  R('POST', '/visit/vitals', function (q) {
+    var b = q.body || {}, op = b.operator_id || 'proximity-care';
+    if (!b.psw_name || !b.pin) return { status: 400, json: { error: 'psw_name and pin required' } };
     if (!b.visit_id) return { status: 400, json: { error: 'visit_id required' } };
-    var v = db.visits.filter(function (x) { return x.id === b.visit_id && x.psw_name === b.psw_name && x.status === 'in_progress'; })[0];
-    if (!v) return { status: 404, json: { error: 'Active visit not found' } };
-    var c = client(v.client_name);
-    if (b.latitude && b.longitude && c && c.lat && c.lng) {
-      var d = distM(b.latitude, b.longitude, c.lat, c.lng);
-      if (d > GEOFENCE_RADIUS_M && !b.geofence_override_reason && !b.geofence_override_ack) return { status: 409, json: { error: 'You appear to be outside the expected location.', code: 'GEOFENCE_FAIL', distance_m: d, radius_m: GEOFENCE_RADIUS_M, requires_override: true, visit_id: v.id } };
-      v.checkout_lat = b.latitude; v.checkout_lng = b.longitude; v.checkout_distance_m = d; v.checkout_geofence_status = d <= GEOFENCE_RADIUS_M ? 'pass' : 'override';
+    var ok = b.pin === PX.pswPin && db.psws.some(function (p) { return p.full_name === b.psw_name && (p.operator_id || 'demo-op') === op; });
+    if (!ok) return { status: 401, json: { error: 'Invalid PIN' } };
+    var flags = [];
+    if (b.blood_pressure_systolic > 140) flags.push('BP systolic elevated: ' + b.blood_pressure_systolic);
+    if (b.blood_pressure_diastolic > 90) flags.push('BP diastolic elevated: ' + b.blood_pressure_diastolic);
+    if (b.oxygen_saturation < 95) flags.push('O2 saturation low: ' + b.oxygen_saturation + '%');
+    if (b.temperature > 38.5) flags.push('Temperature elevated: ' + b.temperature + '\u00b0C');
+    var row = { id: PX.uuid(), operator_id: op, visit_id: b.visit_id, client_name: b.client_name || null, psw_name: b.psw_name,
+      visit_date: new Date().toISOString().slice(0, 10), blood_pressure_systolic: b.blood_pressure_systolic || null, blood_pressure_diastolic: b.blood_pressure_diastolic || null,
+      pulse: b.pulse || null, temperature: b.temperature || null, oxygen_saturation: b.oxygen_saturation || null, weight: null, notes: b.notes || null,
+      flagged: flags.length > 0, created_at: new Date().toISOString() };
+    db.vitals = db.vitals || []; db.vitals.push(row);
+    return { success: true, flagged: row.flagged, flag_reasons: flags, vitals_id: row.id };
+  });
+  R('POST', '/visit/checkout', function (q) {
+    var b = q.body, OPC = 'demo-op';
+    if (!b.psw_name || !b.pin) return { status: 400, json: { error: 'psw_name and pin required' } };
+    if (!b.visit_id) return { status: 400, json: { error: 'visit_id required' } };
+    db.incidents = db.incidents || [];
+    // Part B (17427): incident_only writes the incident row and nothing else, found with no status filter.
+    if (b.incident_only) {
+      if (!b.incident_notes) return { status: 400, json: { error: 'incident_notes required' } };
+      var iv = db.visits.filter(function (x) { return x.id === b.visit_id && (x.operator_id || OPC) === OPC && x.psw_name === b.psw_name; })[0];
+      if (!iv) return { status: 404, json: { error: 'Visit not found' } };
+      var had = db.incidents.filter(function (r) { return (r.operator_id || OPC) === OPC && r.visit_id === b.visit_id; });
+      if (had.length === 1) return { success: true, incident_id: had[0].id, already_filed: true, message: 'This incident was already filed.' };
+      var ioNotes = b.incident_notes, ioM = ioNotes.match(/TYPE:\s*([^|]+)/i), ioType = ioM ? ioM[1].trim() : 'other';
+      var ioParts = ioNotes.split('|'), ioD = ioParts.filter(function (pt, i) { return i > 0 && !pt.match(/^\s*(TYPE|911|FAMILY|COORDINATOR)/i); })[0];
+      var io911 = /911 CALLED: Yes/i.test(ioNotes), ioSev = io911 ? 'HIGH' : 'MED';
+      var ioRow = { id: PX.uuid(), operator_id: OPC, visit_id: b.visit_id, client_name: iv.client_name, psw_name: b.psw_name, visit_date: iv.visit_date, incident_type: ioType,
+        description: ioD ? ioD.trim() : ioNotes, called_911: io911, family_notified: /FAMILY NOTIFIED: Yes/i.test(ioNotes), coordinator_notified: /COORDINATOR NOTIFIED: Yes/i.test(ioNotes),
+        severity: ioSev, resolved: false, resolved_at: null, resolved_by: null, resolution_note: null, created_at: new Date().toISOString() };
+      db.incidents.push(ioRow);
+      return { success: true, incident_id: ioRow.id, severity: ioSev };
     }
-    var now = new Date(), timeOut = torontoHM(now), ms = now - new Date(v.checkin_time), minutes = Math.round(ms / 60000), hours = (ms / 3600000).toFixed(2);
+    // SB65 (17508): the open visit in the caregiver's own agency.
+    var v = db.visits.filter(function (x) { return x.id === b.visit_id && (x.operator_id || OPC) === OPC && x.psw_name === b.psw_name && x.status === 'in_progress'; })[0];
+    if (!v) return { status: 404, json: { error: 'Active visit not found' } };
+    // B2 (17520): the client is found by the first word of the visit's name in the agency (maybeSingle: two matches find
+    // none), the radius is the client's own or 150, and a refused check out first writes the failed reading to the row.
+    var coGf = null;
+    if (b.latitude && b.longitude) {
+      var coFirst = String(v.client_name || '').trim().split(/\s+/)[0];
+      var coRows = db.clients.filter(function (c) { return (c.operator_id || OPC) === OPC && c.first_name === coFirst; }), coC = coRows.length === 1 ? coRows[0] : null;
+      if (coC && coC.lat && coC.lng) {
+        var dM = distM(coC.lat, coC.lng, b.latitude, b.longitude), radiusM = coC.geofence_radius_m || 150, gst = dM <= radiusM ? 'pass' : 'fail';
+        if (gst === 'fail' && !b.geofence_override_reason && !b.geofence_override_ack && !b.test_mode) {
+          v.checkout_lat = b.latitude; v.checkout_lng = b.longitude; v.checkout_distance_m = dM; v.checkout_geofence_status = 'fail'; PX.notify('visits', 'UPDATE', v);
+          return { status: 409, json: { error: 'You appear to be outside the expected location.', code: 'GEOFENCE_FAIL', distance_m: dM, radius_m: radiusM, requires_override: true, visit_id: v.id } };
+        }
+        coGf = { checkout_lat: b.latitude, checkout_lng: b.longitude, checkout_distance_m: dM, checkout_geofence_status: gst === 'pass' ? 'pass' : 'override' };
+        if (gst === 'fail' && b.geofence_override_reason) coGf.checkout_override_reason = b.geofence_override_reason;
+      } else coGf = { checkout_lat: b.latitude, checkout_lng: b.longitude, checkout_geofence_status: 'unverified' };
+    }
+    var now = new Date();
+    // S2A (17666 to 17707): a checkout sent late is recorded at the tap, which is at or before now; a tap before the check
+    // in is the arrival, flagged before_checkin.
+    var tap = visitTap(now, b.tapped_ago_ms);
+    if (!tap.flag && tap.sent && tap.at < new Date(v.checkin_time)) { tap.flag = 'before_checkin'; tap.at = now; }
+    // B26 (17597): a stated leave time is the most recent instant at that Toronto HH:MM, at or after check in and never
+    // after the tap, so it can only lower the hours. A bad format, a time after the tap (only when the tap is before now)
+    // or a time before check in is refused with a 400.
+    var effectiveOut = tap.at, statedOut = null, statedRejected = null, rawStated = String(b.stated_time_out || '').trim();
+    if (rawStated) {
+      var sm = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(rawStated);
+      if (!sm) statedRejected = 'invalid_format';
+      else {
+        var statedMins = parseInt(sm[1], 10) * 60 + parseInt(sm[2], 10), nowHM = torontoHM(tap.at).split(':').map(Number), nowMins = nowHM[0] * 60 + nowHM[1];
+        var backMins = ((nowMins - statedMins) + 1440) % 1440, cand = new Date(tap.at.getTime() - backMins * 60000);
+        var arrHM = torontoHM(now).split(':').map(Number), candNow = new Date(now.getTime() - ((((arrHM[0] * 60 + arrHM[1]) - statedMins) + 1440) % 1440) * 60000);
+        if (tap.at < now && Math.floor(candNow.getTime() / 60000) > Math.floor(tap.at.getTime() / 60000)) statedRejected = 'after_tap';
+        else if (cand < new Date(v.checkin_time)) statedRejected = 'before_checkin'; else { effectiveOut = cand; statedOut = rawStated; }
+      }
+    }
+    if (statedRejected) return { status: 400, json: { success: false, stated_time_rejected: statedRejected,
+      error: statedRejected === 'invalid_format' ? 'Enter the time as HH:MM, for example 14:30'
+        : (statedRejected === 'after_tap' ? 'That time is after you tapped Sign Out. Check the time and try again.' : 'That time is before you checked in. Check the time and try again.') } };
+    var timeOut = torontoHM(effectiveOut), ms = effectiveOut - new Date(v.checkin_time), hours = (ms / 3600000).toFixed(2), minutes = Math.round(ms / 60000);
+    var inM = (v.time_in || '').split(':').map(Number), outM = timeOut.split(':').map(Number);
+    var midnight = v.time_in && (outM[0] || 0) * 60 + (outM[1] || 0) < (inM[0] || 0) * 60 + (inM[1] || 0);
     var force = b.force_checkout === true || b.force_checkout === 'true';
     if (minutes < 8 && !force) return { success: false, sub_8_min: true, minutes_worked: minutes, warning: 'This visit is only ' + minutes + ' minute' + (minutes !== 1 ? 's' : '') + ' long. Visits under 8 minutes will be flagged for review and may be blocked from invoicing. Are you sure you want to check out?' };
-    var tasks = Array.isArray(b.tasks_completed) ? b.tasks_completed : (b.tasks_completed ? String(b.tasks_completed).split(',').map(function (t) { return t.trim(); }).filter(Boolean) : []);
-    var first = v.psw_name.split(' ')[0];
-    // CLAUDE: the real server writes this summary with AI; the demo writes it from the same facts.
-    var summary = v.psw_name + ' visited ' + v.client_name + ' from ' + v.time_in + ' to ' + timeOut + '. ' + (tasks.length ? 'Completed: ' + tasks.join(', ') + '. ' : '') + (b.client_mood ? 'Mood: ' + b.client_mood + '. ' : '') + (b.incident_reported ? 'An incident was reported.' : 'No incidents.');
-    var f = { time_out: timeOut, checkout_time: now.toISOString(), tasks_completed: JSON.stringify(tasks),   /* the array lands in a text column as JSON text */
-      client_mood: b.client_mood || null, incident_reported: !!b.incident_reported, incident_notes: b.incident_notes || null,
-              observations: b.observations || null, progress_note: b.progress_note || null, meds_given: (Array.isArray(b.meds_given) ? b.meds_given : (b.meds_given ? [b.meds_given] : [])).length ? (Array.isArray(b.meds_given) ? b.meds_given : [b.meds_given]) : null, task_photos: Array.isArray(b.task_photos) && b.task_photos.length ? b.task_photos : null, voice_note_url: b.voice_note_url || null, supply_needs: b.supply_needs || null, status: 'completed', visit_stage: 'complete', sub_8_min: minutes < 8, short_visit: minutes < 8, visit_summary: summary, updated_at: now.toISOString() };
-    // As the server (17319): a check out earlier in the day than the check in spans midnight, and the server sets the
-    // hours override to the wall clock hours (its comment expects the generated column to go negative there; the
-    // measured expression wraps instead, so the two agree).
-    var inM = (v.time_in || '').split(':').map(Number), outM = timeOut.split(':').map(Number);
-    if (v.time_in && (outM[0] || 0) * 60 + (outM[1] || 0) < (inM[0] || 0) * 60 + (inM[1] || 0)) f.manual_hours_override = parseFloat(hours);
+    var tasks = Array.isArray(b.tasks_completed) ? b.tasks_completed : [], tasksStr = tasks.join(', ') || 'General care provided';
+    var allNotes = [b.observations, b.supply_needs].filter(Boolean).join(' | '), incidentBool = b.incident_reported === true || b.incident_reported === 'true';
+    // 17670: the row first gets this plain summary; the AI one replaces it after the answer (below).
+    var summary = b.psw_name + ' completed a visit with ' + v.client_name + ' from ' + v.time_in + ' to ' + timeOut + '.';
+    var meds = Array.isArray(b.meds_given) ? b.meds_given : (b.meds_given ? [b.meds_given] : []), photos = Array.isArray(b.task_photos) ? b.task_photos : [];
+    var f = { time_out: timeOut, checkout_time: tap.at.toISOString(), tasks_completed: JSON.stringify(tasks),   /* the array lands in a text column as JSON text */
+      client_mood: b.client_mood || null, incident_reported: incidentBool, incident_notes: b.incident_notes || null, psw_observations: allNotes || null, progress_note: b.progress_note || null,
+      visit_summary: summary, meds_given: meds.length ? meds : null, task_photos: photos.length ? photos : null, voice_note_url: b.voice_note_url || null, sub_8_min: minutes < 8,
+      status: 'completed', visit_stage: 'complete', care_signals: null, updated_at: now.toISOString() };
+    if (statedOut) { f.original_time_out = torontoHM(tap.at); f.time_corrected_at = now.toISOString(); f.time_corrected_by = b.psw_name; }
+    if (coGf) for (var g in coGf) f[g] = coGf[g];
+    if (midnight) f.manual_hours_override = parseFloat(hours);
+    var tco = visitTapCols('checkout', tap); for (var tk2 in tco) f[tk2] = tco[tk2];
     for (var k in f) v[k] = f[k];
-    db.bookings.forEach(function (x) { if (x.id === v.booking_id) { x.time_in = v.time_in; x.time_out = timeOut; } });
     PX.notify('visits', 'UPDATE', v);
-    return { success: true, visit_id: v.id, time_out: timeOut, hours_worked: parseFloat(hours), summary: summary };
+    tapFlagged('checkout', v.client_name, b.visit_id, tap);
+    // CLAUDE: enrichVisitWithAI (17301) writes an AI summary and care signals in the background; the demo writes this
+    // plain stand in from the same facts, and no care signals.
+    v.visit_summary = v.psw_name + ' visited ' + v.client_name + ' from ' + v.time_in + ' to ' + timeOut + '. ' + (tasks.length ? 'Completed: ' + tasks.join(', ') + '. ' : '') + (b.client_mood ? 'Mood: ' + b.client_mood + '. ' : '') + (incidentBool ? 'An incident was reported.' : 'No incidents.');
+    PX.notify('visits', 'UPDATE', v);
+    // Build 20 (17729): short when under 80 per cent of the one scheduled booking of hers that day.
+    var rb = db.bookings.filter(function (x) { return (x.operator_id || OPC) === OPC && x.assigned_to === b.psw_name && x.scheduled_date === v.visit_date && x.status === 'scheduled'; });
+    if (rb.length === 1 && rb[0].duration_minutes && parseFloat(hours) < (rb[0].duration_minutes / 60) * 0.8) { v.short_visit = true; PX.notify('visits', 'UPDATE', v); }
+    // 17844: the incident row; 17890: one medication entry for each medication given.
+    if (incidentBool && b.incident_notes) {
+      var n = b.incident_notes, tm = n.match(/TYPE:\s*([^|]+)/i), parts = n.split('|'), dd = parts.filter(function (pt, i) { return i > 0 && !pt.match(/^\s*(TYPE|911|FAMILY|COORDINATOR)/i); })[0], c911 = /911 CALLED: Yes/i.test(n);
+      db.incidents.push({ id: PX.uuid(), operator_id: OPC, visit_id: b.visit_id, client_name: v.client_name, psw_name: b.psw_name, visit_date: v.visit_date, incident_type: tm ? tm[1].trim().replace(/^[^\w]+/, '') : 'General incident',
+        description: dd ? dd.trim() : n, called_911: c911, family_notified: /FAMILY NOTIFIED: Yes/i.test(n), coordinator_notified: /COORDINATOR NOTIFIED: Yes/i.test(n), severity: c911 ? 'HIGH' : 'MED',
+        resolved: false, resolved_at: null, resolved_by: null, resolution_note: null, created_at: now.toISOString() });
+    }
+    if (meds.length) { db.marEntries = db.marEntries || []; meds.forEach(function (m) { db.marEntries.push({ id: PX.uuid(), operator_id: OPC, visit_id: b.visit_id, client_name: v.client_name, psw_name: b.psw_name, visit_date: v.visit_date, medication_name: m, given: true, refused: false, time_given: timeOut, notes: null, created_at: now.toISOString() }); }); }
+    // 17989: the activity row.
+    db.logs.push({ id: PX.uuid(), operator_id: OPC, event_type: 'visit_complete', event_source: '/visit/checkout', contact_name: v.client_name, contact_email: null,
+      payload: { psw_name: b.psw_name, hours_worked: hours, incident: incidentBool }, status: 'success', created_at: now.toISOString() });   // hoursWorked is toFixed(2) text on live
+    return { success: true, visit_id: b.visit_id, time_out: timeOut, hours_worked: parseFloat(hours), summary: summary };
   });
 
   R('POST', '/visit/generate-note', function (q) {
@@ -2223,6 +2454,7 @@ a{color:inherit;text-decoration:none;}
   <div class="offline-banner" id="offline-banner">
     <svg width="12" height="12" viewBox="0 0 12 12" fill="none" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M7 1L3 7h4l-2 4 6-6H7L9 1z" fill="currentColor"/></svg><span>You're offline. Visits will sync when back online</span>
   </div>
+  <div class="offline-banner" id="queue-banner"><span id="queue-banner-text"></span><button type="button" id="queue-banner-btn" onclick="answerHeld()" style="display:none;margin-left:auto;min-height:44px;padding:0 14px;background:none;border:1px solid currentColor;border-radius:8px;color:inherit;font:inherit;cursor:pointer;touch-action:manipulation;">Answer</button></div>
 
   <!-- LIVING HOME: greeting + day ring -->
   <div class="home-hero" id="home-hero" style="display:none;">
@@ -3307,6 +3539,10 @@ let elapsedTimer = null;
 let idleTimer = null; // Build 6
 
 // ── NETWORK STATUS ──
+// PO1. The queue is tried every 30 seconds for as long as the page is open, signed in or not, locked or not: a dead spot
+// never fires 'online', and every action carries its own sign in. Lock App clears the schedule refresh's timer, never
+// this one. With nothing waiting, or no signal, a try ends at once.
+if (!window._po1QueueTimer) window._po1QueueTimer = setInterval(() => { flushQueue(); }, 30000);
 window.addEventListener('online', () => {
   showToast('Back online', 'ok');
   updateOfflineBanner(false);
@@ -3318,6 +3554,8 @@ window.addEventListener('offline', () => {
 });
 // Refetch when tab regains focus -- keeps data fresh after HQ edits
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) flushQueue(); // PO1: a dead spot never fires 'online', so the app coming back tries the queue, locked or not
+  if (document.hidden && (window._queueState || {}).n) _po1ArmSync(); // PO1: in the background the page slows and may close
   if (!document.hidden && appUnlocked) {
     loadSchedule();
     loadHomeData();
@@ -3343,12 +3581,198 @@ function openQueueDB() {
     req.onerror = e => reject(e.target.error);
   });
 }
-async function queueAction(type, url, payload) {
+// PO1 (OUTSTANDING item 51). A CHECK IN OR CHECK OUT IS SAVED OR WAITING, NEVER SILENTLY LOST.
+// Measured 2026-11-03 on this page and psw-sw.js in Chromium against a fake API (BUILD_PLAN section of PO1): in a dead
+// spot, where the phone shows signal and the request never arrives, the worker answered 200 success false and the page
+// read any 200 as saved, so a check in said "Signed in" and a check out "Visit Complete, undefinedh logged" with
+// nothing on the server and nothing queued; with no signal for the whole visit, the queued checkout carried the stand
+// in id of the queued check in and was refused forever ("Active visit not found"); and a queued action the server
+// answered without saving left the queue on any 200. Now every check in and check out goes through visitSend: an
+// answer the server gave is returned as it came, no answer is queued and shown as waiting, and an action leaves the
+// queue only on success true. The worker's replayQueue keeps the same rules. No answer is no response, the worker's own
+// offline answer, or a 502, 503 or 504, which the visit routes never send themselves (the host's answer while the
+// server restarts, as on every deploy).
+function _visitNoAnswer(res, d) { return !res || (d && d.offline === true) || (res.ok && d && d.success === false && d.error === 'Offline') || ((res.status === 502 || res.status === 503 || res.status === 504) && !(d && d.success === true)); }
+// A checkout the server saved, read back from its visit row. Only /visit/checkout writes checkout_time,
+// tasks_completed, incident_notes and meds_given on a visit that already exists (server.js; HQ's edit writes none of
+// them, and HQ's manual visits are new rows with new ids), so a completed row carrying this checkout's own tasks,
+// incident notes and medicines given is this checkout saved. A visit the office closed has no checkout_time: never
+// counted as saved, so what she wrote is never thrown away (measured by the PO1 v2 review). Values are compared the
+// way the server stores them; an object's keys in any order.
+const _po1Canon = (x) => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v)) ? Object.keys(v).sort().reduce((o, kk) => { o[kk] = v[kk]; return o; }, {}) : v);
+const _po1List = (x) => (x === null || x === undefined || x === '' || x === false) ? [] : (Array.isArray(x) ? x : [x]);
+function _visitSavedBy(v, p) {
+  return !!v && (v.status === 'completed' || v.status === 'complete') && !!v.checkout_time &&
+    _po1Canon(_po1List(v.tasks_completed)) === _po1Canon(Array.isArray(p.tasks_completed) ? p.tasks_completed : []) &&
+    (v.incident_notes || null) === (p.incident_notes || null) &&
+    _po1Canon(_po1List(v.meds_given)) === _po1Canon(_po1List(p.meds_given));
+}
+// The schedule as the action's own caregiver sees it, with the action's own PIN: right after a sign out on a shared
+// phone, or after the app signed itself out, the action is still read as the caregiver who made it.
+function _visitScheduleFor(p, from) {
+  return fetch(`${API}/psw/schedule-upcoming?psw_name=${encodeURIComponent(p.psw_name || pswName)}&operator_id=${encodeURIComponent(p.operator_id || pswOperatorId)}&from_date=${from}`, { headers: { 'x-psw-pin': p.pin || pswPin } });
+}
+// A checkout whose answer was lost after the server saved it (the signal went mid request) is refused when it is sent
+// again: "Active visit not found", a 404. true only when the visit list, 31 days back so a live in visit is found,
+// shows this visit saved by this checkout; anything else, no answer included, is false, and the action is held.
+async function _visitAlreadyClosed(action) {
+  try {
+    const p = action.payload || {};
+    const from = new Date(new Date(action.queued_at || Date.now()).getTime() - 31 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+    const res = await _visitScheduleFor(p, from);
+    const d = await res.json();
+    const id = String(p.visit_id);
+    return !!(d && d.success === true && (d.completed_visits || []).some(v => String(v.id) === id && _visitSavedBy(v, p)));
+  } catch (e) { return false; }
+}
+const _visitLostAnswer = (action, status) => action.type === 'checkout' && status === 404;
+// The stand in ids whose check ins have landed, by the page or the worker, kept so a checkout queued later still finds
+// its visit (the PO1 v2 review: the check in landed, the next schedule read failed, and the checkout went out with the
+// stand in id). Ids only, the last 20.
+function _po1Landed() { try { return JSON.parse(localStorage.getItem('psw_po1_landed') || '{}') || {}; } catch (e) { return {}; } }
+function _po1NoteLanded(map) {
+  const ks = Object.keys(map || {}); if (!ks.length) return;
+  const m = _po1Landed(); for (const k of ks) m[k] = map[k];
+  const keep = Object.keys(m).slice(-20), out = {}; for (const k of keep) out[k] = m[k];
+  try { localStorage.setItem('psw_po1_landed', JSON.stringify(out)); } catch (e) {}
+  if (activeVisit && map[String(activeVisit.id)] !== undefined) activeVisit.id = map[String(activeVisit.id)];
+}
+// An action still holding a stand in id whose check in is no longer waiting: its real id from the landed list, else
+// from the server's visit in progress for that caregiver and that client. null while there is no answer (it waits);
+// false when the server answers and shows no such visit (it is held, with that said).
+async function _visitResolveStandIn(action) {
+  const p = action.payload || {}, sid = String(p.visit_id || '');
+  const m = _po1Landed(); if (m[sid] !== undefined) return m[sid];
+  try {
+    const res = await _visitScheduleFor(p, new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' }));
+    const d = await res.json().catch(() => null);
+    if (_visitNoAnswer(res, d)) return null;
+    // S2B: the server refused the row's own PIN (changed since, a caregiver no longer active, or locked for a while after
+    // ten failed tries): held for her answer with those words, never tried for good every 30 seconds (each try a failed
+    // PIN check), so it can be sent again (a lock that has cleared then lets it through) or removed.
+    if (res.status === 401 || res.status === 403) return 'refused';
+    if (!d || d.success !== true) return null;
+    const v = d.active_visit, lv = action.local_visit;
+    return (v && lv && v.client_name === lv.client_name) ? v.id : false;
+  } catch (e) { return null; }
+}
+// S2B (OUTSTANDING item 51, Section 2). A queued check in or checkout keeps the moment she tapped (Date.now() on this
+// phone, on the row as tapped_at), and every send of it from the queue, by this page or the worker, adds tapped_ago_ms:
+// how long ago, measured on this phone at that send. The server takes it from its own clock and records the visit at
+// the tap (S2A), so the phone's clock is never compared with the server's (BUILD_PROMPT V7.12). A row queued before
+// S2B has no tapped_at and sends none (recorded when it arrives, as under PO1); an incident report alone sends none;
+// a direct online send sends none, so the agency's notice says "Sent from the phone's queue" only for a queued one.
+function _visitBody(action) {
+  const p = action.payload || {};
+  if ((action.type !== 'checkin' && action.type !== 'checkout') || typeof action.tapped_at !== 'number') return p;
+  return Object.assign({}, p, { tapped_ago_ms: Date.now() - action.tapped_at });
+}
+// S2B. Before a waiting visit is removed from this phone, its agency's office is told in writing, through the
+// message route it already reads. A visit of the agency she is signed in to is told as her, with the PIN she signed in
+// with: the route checks that PIN, so a PIN the office has since changed, or a caregiver no longer active, never
+// blocks a removal, and no try counts against another caregiver's PIN; a visit another caregiver queued on this phone
+// is named as hers. A visit queued for another agency is told to that agency as the caregiver who queued it, with the
+// PIN kept on its row, saying so when someone else removed it; when that agency refuses it (her PIN changed there, or she is no longer active), she is asked
+// once more, and on her OK it is removed without a written message, so no visit is kept on this phone for good. The
+// first words are fixed, so every waiting visit removed with a message can be counted (system_logs psw_message_hq,
+// its payload's message; logSystem keeps the first 200 characters, and the count reads only the first words): item
+// 51's count of queued visits that never arrived. The tap time is this phone's, in Toronto time, for the office to
+// read only. _visitTellRemoved answers { ok } or { ok: false, why: 'no_answer' | 'refused', other }. No answer in 30
+// seconds is no answer, so the message never holds her answer for long; that message may still reach the office
+// later, so from then on that visit is offered removal only (_s2bMaybeTold), and removing it then sends a second.
+const _VISIT_REMOVED_WORDS = 'Removed from my phone without sending: ';
+function _visitRemovedMessage(a, sender) {
+  const p = a.payload || {}, lv = a.local_visit || {};
+  const what = a.type === 'checkin' ? 'a sign in' : (a.type === 'incident' ? 'an incident report' : 'a sign out');
+  const at = typeof a.tapped_at === 'number' ? a.tapped_at : Date.parse(a.queued_at || '');
+  const when = Number.isFinite(at) ? new Date(at).toLocaleString('en-CA', { timeZone: 'America/Toronto', dateStyle: 'medium', timeStyle: 'short' }) + ' Toronto time' : 'time unknown';
+  const id = String(p.visit_id || '');
+  const whose = p.psw_name && p.psw_name !== sender ? ' (queued on this phone by ' + p.psw_name + ')' : '';
+  return _VISIT_REMOVED_WORDS + what + (lv.client_name ? ' for ' + lv.client_name : '') + whose + ', tapped ' + when + ' on this phone' + (id && !id.startsWith('queued-') ? ', visit ' + id : '') + '.';
+}
+async function _visitTellRemoved(a) {
+  const p = a.payload || {}, other = !!(p.operator_id && p.operator_id !== pswOperatorId);
+  const who = other ? { psw_name: p.psw_name, pin: p.pin, operator_id: p.operator_id } : { psw_name: pswName, pin: pswPin, operator_id: pswOperatorId };
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const tm = ctl ? setTimeout(() => ctl.abort(), 30000) : 0;
+  try {
+    const by = other && p.psw_name !== pswName ? ' Removed by another caregiver signed in on this phone, not by me.' : '';
+    const res = await fetch(`${API}/psw/message-hq`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl ? ctl.signal : undefined, body: JSON.stringify(Object.assign({}, who, { message: _visitRemovedMessage(a, who.psw_name) + by, subject: 'A waiting visit was removed from a phone' })) });
+    const d = await res.json().catch(() => null);
+    if (ctl && ctl.signal.aborted) return { ok: false, why: 'no_answer', other };
+    if (_visitNoAnswer(res, d)) return { ok: false, why: 'no_answer', other };
+    if (res.ok && d && d.success === true) return { ok: true, other };
+    return { ok: false, why: 'refused', other, words: (d && d.error) || ('answer ' + res.status) };
+  } catch (e) { return { ok: false, why: 'no_answer', other }; } finally { clearTimeout(tm); }
+}
+// One send of a check in or checkout. No answer comes back as noAnswer, and the caller queues it as its own no signal
+// path does; an answer the server gave comes back as it came.
+async function visitSend(url, payload) {
+  let res = null, d = null;
+  try {
+    res = await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    d = await res.json().catch(() => null);
+  } catch (e) { res = null; }
+  if (_visitNoAnswer(res, d)) return { noAnswer: true };
+  return { noAnswer: false, res, d: d || {} };
+}
+// The minute shown on her screen for a waiting sign in. Shown only: no queued action states a time from this phone's
+// clock, which the server would compare with its own (BUILD_PROMPT V7.12). A queued action carries the tap's age
+// instead (S2B, _visitBody), and the server records it at the tap from its own clock.
+function _visitTapHM() { return new Date().toLocaleTimeString('en-CA', { timeZone: 'America/Toronto', hour: '2-digit', minute: '2-digit', hour12: false }); }
+function _visitHoursText(d) { const h = Number(d && d.hours_worked); return Number.isFinite(h) && d.hours_worked !== null && d.hours_worked !== '' ? h + 'h logged.' : 'Visit saved.'; }
+function _queueAll() {
+  return openQueueDB().then(db => new Promise((ok) => { const r = db.transaction('actions', 'readonly').objectStore('actions').getAll(); r.onsuccess = () => ok((r.result || []).sort((a, b) => a.id - b.id)); r.onerror = () => ok([]); })).catch(() => []);
+}
+function _queueWrite(fn) {
+  return openQueueDB().then(db => new Promise((ok) => { const tx = db.transaction('actions', 'readwrite'); fn(tx.objectStore('actions')); tx.oncomplete = () => ok(true); tx.onerror = () => ok(false); })).catch(() => false);
+}
+// What a held action keeps of the server's answer: the fields its question reads, never the whole body.
+const _PO1_KEEP = ['requires_override', 'requires_time_reason', 'distance_m', 'radius_m', 'reference_source', 'reference_time', 'time_negotiable', 'variance_min', 'allowed_reasons', 'sub_8_min', 'minutes_worked', 'warning', 'stated_time_rejected'];
+function _visitAnswer(res, d) { const b = {}; for (const k of _PO1_KEEP) if (d && d[k] !== undefined) b[k] = d[k]; return { status: res ? res.status : 0, error: (d && d.error) || '', requires_override: !!(d && d.requires_override), requires_time_reason: !!(d && d.requires_time_reason), sub_8_min: !!(d && d.sub_8_min), body: b }; }
+function _visitIncidentOnly(p) { return { psw_name: p.psw_name, pin: p.pin, operator_id: p.operator_id, visit_id: p.visit_id, incident_notes: p.incident_notes, incident_only: true }; }
+// The worker tries the queue when the page cannot: asked again whenever the app goes to the background with actions
+// waiting, since a page in the background is slowed, then frozen, then may be closed.
+function _po1ArmSync() { try { if ('serviceWorker' in navigator && 'SyncManager' in window) navigator.serviceWorker.ready.then(r => r.sync.register('proximity-queue')).catch(() => {}); } catch (e) {} }
+// What the queue holds, kept in memory for loadSchedule: a check in still waiting is her visit until it lands, and a
+// visit whose checkout is waiting is over on this phone, whatever the server still shows. Only a check in of the
+// caregiver signed in is ever shown as her visit.
+window._queueState = { n: 0, held: null, checkin: null, checkout: [] };
+async function refreshQueueState() {
+  const all = await _queueAll();
+  const ci = all.find(a => a.type === 'checkin' && a.local_visit && a.payload && a.payload.psw_name === pswName);
+  window._queueState = { n: all.length, held: all.find(a => a.held) || null, checkin: ci ? ci.local_visit : null,
+    checkout: all.filter(a => a.type === 'checkout').map(a => String(a.payload && a.payload.visit_id)) };
+  updateQueueBanner();
+  return window._queueState;
+}
+function visitFromServer(v) {
+  const q = window._queueState || {};
+  const out = q.checkout || [];
+  if (v && out.includes(String(v.id))) return null;
+  if (!v && q.checkin && !out.includes(String(q.checkin.id))) return q.checkin;
+  return v || null;
+}
+function updateQueueBanner() {
+  const b = document.getElementById('queue-banner'); if (!b) return;
+  const q = window._queueState || {};
+  const t = document.getElementById('queue-banner-text'), btn = document.getElementById('queue-banner-btn');
+  if (!q.n) { b.classList.remove('show'); return; }
+  const busy = window._s2bBusyText || ''; // S2B: an answer on its way says so here, and Answer is hidden until it ends
+  if (t) t.textContent = busy || (q.held ? 'A visit waiting to send needs your answer.' : (q.n + ' visit' + (q.n > 1 ? 's' : '') + ' waiting to send. It sends by itself when the signal is back.'));
+  if (btn) btn.style.display = q.held && !busy ? 'inline-block' : 'none';
+  b.classList.add('show');
+}
+async function queueAction(type, url, payload, localVisit, tappedAt) {
   try {
     const db = await openQueueDB();
     const tx = db.transaction('actions', 'readwrite');
-    tx.objectStore('actions').add({ type, url, payload, queued_at: new Date().toISOString() });
+    const _row = { type, url, payload, queued_at: new Date().toISOString() };
+    if (localVisit) { _row.local_id = localVisit.id; _row.local_visit = localVisit; }
+    if (Number.isFinite(tappedAt)) _row.tapped_at = tappedAt; // S2B: the moment she tapped, read on this phone
+    tx.objectStore('actions').add(_row);
     await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = rej; });
+    refreshQueueState();
     // Register background sync if supported
     if ('serviceWorker' in navigator && 'SyncManager' in window) {
       const reg = await navigator.serviceWorker.ready;
@@ -3356,46 +3780,157 @@ async function queueAction(type, url, payload) {
     }
   } catch (e) { console.error('queueAction failed:', e); }
 }
+// PO1. In the order queued; stops at no answer (keeping the order) and at an action held for her answer. Called when
+// the phone says it is back online, every 30 seconds whether the app is locked or not (each action carries its own
+// PIN), and when the app comes back to the front, because in a dead spot the phone never says it went offline, so it
+// never says it came back.
+let _flushing = false;
 async function flushQueue() {
-  try {
-    const db = await openQueueDB();
-    const tx = db.transaction('actions', 'readwrite');
-    const store = tx.objectStore('actions');
-    const all = await new Promise((res, rej) => {
-      const req = store.getAll();
-      req.onsuccess = e => res(e.target.result || []);
-      req.onerror = rej;
-    });
-    if (!all.length) return;
-    let flushed = 0;
+  if (_flushing) return;
+  _flushing = true;
+  let flushed = 0;
+  const _run = async () => {
+    const all = await _queueAll();
+    const ids = {}; // stand in id to real id, for the actions read before the check in landed
     for (const action of all) {
+      if (action.held) {
+        // held by the worker, perhaps for a checkout the server had already saved: cleared only when its visit shows it
+        if (_visitLostAnswer(action, action.answer && action.answer.status) && await _visitAlreadyClosed(action)) { await _queueWrite(s => s.delete(action.id)); flushed++; continue; }
+        break;
+      }
+      if (action.payload && ids[action.payload.visit_id]) { action.payload.visit_id = ids[action.payload.visit_id]; await _queueWrite(s => s.put(action)); }
+      if (String((action.payload && action.payload.visit_id) || '').startsWith('queued-')) {
+        const real = await _visitResolveStandIn(action);
+        if (real === null) break; // no answer yet: it waits
+        if (real === false || real === 'refused') { action.held = true; action.answer = _visitAnswer(null, { error: real === 'refused' ? 'the office system did not accept the PIN saved with this visit (it may have changed, or too many tries may have locked it for a while)' : 'your sign in for this visit is not on the office system' }); await _queueWrite(s => s.put(action)); showToast('A waiting visit needs your answer. Tap Answer on Home.', 'warn'); break; }
+        action.payload.visit_id = real; await _queueWrite(s => s.put(action));
+      }
+      let res = null, d = null;
       try {
-        const res = await fetch(action.url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(action.payload)
-        });
-        if (res.ok) {
-          const delTx = db.transaction('actions', 'readwrite');
-          delTx.objectStore('actions').delete(action.id);
-          flushed++;
+        res = await fetch(action.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(_visitBody(action)) });
+        d = await res.json().catch(() => null);
+      } catch { res = null; }
+      // still no signal, or the server's limiter answered and did nothing: stop, keep the order, try again later
+      if (_visitNoAnswer(res, d) || res.status === 429) break;
+      if (_visitLostAnswer(action, res.status) && await _visitAlreadyClosed(action)) { await _queueWrite(s => s.delete(action.id)); flushed++; continue; }
+      if (res.ok && d && d.success === true) {
+        await _queueWrite(s => s.delete(action.id));
+        if (action.type === 'checkin' && action.local_id && d.visit_id) {
+          ids[action.local_id] = d.visit_id; _po1NoteLanded({ [action.local_id]: d.visit_id });
+          const rest = await _queueAll();
+          for (const a of rest) if (a.payload && a.payload.visit_id === action.local_id) { a.payload.visit_id = d.visit_id; await _queueWrite(s => s.put(a)); }
         }
-      } catch {}
+        flushed++;
+        continue;
+      }
+      // the checkout is saved and its incident report is not: the report alone is sent next, in this pass
+      if (action.type === 'checkout' && res.status === 500 && d && d.incident_failed === true && d.checkout_completed === true) {
+        action.type = 'incident'; action.payload = _visitIncidentOnly(action.payload); await _queueWrite(s => s.put(action));
+        all.push(action); // counted once, when the report lands, so one visit never reads as two sent
+        continue;
+      }
+      action.held = true;
+      action.answer = _visitAnswer(res, d);
+      await _queueWrite(s => s.put(action));
+      showToast('A waiting visit needs your answer. Tap Answer on Home.', 'warn');
+      break;
     }
-    if (flushed > 0) {
-      showToast(`${flushed} queued visit${flushed > 1 ? 's' : ''} synced ✓`, 'ok');
-      await loadSchedule();
-      loadHomeData();
-    }
-  } catch (e) { console.error('flushQueue failed:', e); }
-}
-// Listen for SW queue replayed message
-navigator.serviceWorker?.addEventListener('message', e => {
-  if (e.data?.type === 'QUEUE_REPLAYED') {
-    loadSchedule();
-    loadHomeData();
-    showToast('Offline visits synced ✓', 'ok');
+  };
+  // One replayer at a time, this page or the worker, by the same lock name, so no action is sent twice.
+  try { if (navigator.locks) await navigator.locks.request('proximity-queue', _run); else await _run(); }
+  catch (e) { console.error('flushQueue failed:', e); }
+  _flushing = false;
+  await refreshQueueState();
+  if (flushed > 0) {
+    showToast(`${flushed} waiting visit${flushed > 1 ? 's' : ''} sent ✓`, 'ok');
+    if (appUnlocked) { await loadSchedule(); loadHomeData(); }
   }
+}
+// PO1. The first held action, answered the way it would have been online: the location or arrival question for a
+// check in, the location reason or the under 8 minute question for a checkout. Anything else the server refused is
+// shown in its own words: she may send it again now (a refusal can pass, as a database error does), or, only after the
+// office has the visit, remove it from this phone.
+// S2B: one answer at a time. A second tap on Answer while an answer is still on its way (the removal's written message
+// on a weak signal, or a send again) is told to wait and does nothing else, so the office is never told twice of one
+// removal, or told of a removal that then did not happen (the sixth review measured both in Chromium).
+// While an answer is on its way the waiting line says so and Answer is hidden (_s2bBusy; the seventh review saw the
+// line ask for an answer it then refused).
+let _answering = false;
+function _s2bBusy(text) { window._s2bBusyText = text; updateQueueBanner(); }
+async function answerHeld() {
+  if (_answering) { showToast('Still working on your last answer. One moment.', 'warn'); return; }
+  _answering = true; _s2bBusy('Working on your last answer. One moment.');
+  try { await _answerHeldOnce(); } finally { _answering = false; _s2bBusy(''); }
+}
+// S2B: a waiting visit whose removal the office may already have in writing (its message got no answer, or this phone
+// could not save the removal after the office took it) is from then on offered removal only, never sent, so the office
+// is never left a removal message for a visit that then arrives (the seventh review measured v7 doing so). The mark is
+// kept on the row, and in memory for when this phone cannot save even that.
+const _s2bTold = new Set();
+async function _s2bMaybeTold(a) { _s2bTold.add(a.id); a.answer = Object.assign({}, a.answer, { no_resend: true, told_maybe: true }); await _queueWrite(s => s.put(a)); }
+async function _answerHeldOnce() {
+  const all = await _queueAll();
+  const a = all.find(x => x.held);
+  if (!a) { updateQueueBanner(); return; }
+  const ans = a.answer || {}, body = ans.body || {};
+  const rmOnly = !!ans.no_resend || _s2bTold.has(a.id), toldMaybe = !!ans.told_maybe || _s2bTold.has(a.id); // S2B: removal only, see _s2bMaybeTold
+  const resend = async (extra) => { a.payload = Object.assign({}, a.payload, extra); delete a.held; delete a.answer; await _queueWrite(s => s.put(a)); await flushQueue(); };
+  if (a.type === 'checkin' && (ans.requires_override || ans.requires_time_reason)) {
+    showVisitGate(body, async (gate) => {
+      const extra = {};
+      if (gate && gate.geofenceAck) { extra.geofence_override_ack = true; if (gate.geofenceReason) extra.geofence_override_reason = gate.geofenceReason; }
+      if (gate && gate.varianceReason) { extra.time_variance_ack = true; extra.variance_reason = gate.varianceReason; }
+      await resend(extra);
+    });
+    return;
+  }
+  if (a.type === 'checkout' && ans.requires_override) {
+    showGeofenceWarn('checkout', body.distance_m, async (reason) => { const extra = { geofence_override_ack: true }; if (reason) extra.geofence_override_reason = reason; await resend(extra); });
+    return;
+  }
+  if (a.type === 'checkout' && ans.sub_8_min) {
+    if (window.confirm((body.warning || 'This visit is under 8 minutes.') + '\n\nTap OK to check out anyway. This visit will be flagged for review.')) await resend({ force_checkout: true });
+    return;
+  }
+  if (!rmOnly && a.type === 'checkout' && body.stated_time_rejected && a.payload && a.payload.stated_time_out) {
+    // the leave time she typed is refused (before her sign in as the server holds it, or after she tapped Sign Out,
+    // S2A), so the same send is refused again: she can send her sign out without it, and give the office the time.
+    if (window.confirm('Your waiting sign out was not accepted: ' + (ans.error || 'the leave time you typed') + '\n\nTap OK to send it without the leave time you typed. Tell your office the time you left, so they can set it.')) {
+      const p = Object.assign({}, a.payload); delete p.stated_time_out; a.payload = p; await resend({}); return;
+    }
+  }
+  const what = a.type === 'checkin' ? 'sign in' : (a.type === 'incident' ? 'incident report' : 'sign out');
+  const words = ans.status >= 500 ? 'the office system could not save it just now' : (ans.error || ('answer ' + ans.status));
+  if (!rmOnly && window.confirm('Your waiting ' + what + ' was not accepted: ' + words + '.\n\nTap OK to send it again now.')) { await resend({}); return; } // S2B: never for one whose sign in was removed, or whose removal the office may have
+  if (window.confirm((toldMaybe ? 'The office may already have your written message that this ' + what + ' was removed, so it will not be sent from this phone.\n\n' : '') + 'Remove your waiting ' + what + ' from this phone?\n\nCall your office with the visit details first. Tap OK only after the office has it.')) {
+    _s2bBusy('Telling the office in writing. One moment.');
+    const told = await _visitTellRemoved(a); // S2B: the office told first
+    const officeHas = told.ok; _s2bBusy('Working on your last answer. One moment.');
+    if (!told.ok && told.why === 'refused' && told.other && window.confirm('The office of the agency this waiting ' + what + ' is for did not take a written message (' + told.words + ').\n\nRemove it from this phone anyway? Tap OK only after the office of that agency has the visit by phone.')) told.ok = true;
+    if (!told.ok) { if (told.why === 'no_answer') await _s2bMaybeTold(a); showToast(told.why === 'refused' ? 'Not removed: the office system did not take the message (' + told.words + '). Call your office, or try again later.' : 'Not removed: the office could not be told in writing just now. Try again when the signal is back.', 'warn'); return; }
+    // S2B: a removed sign in's sign out (and any action holding its stand in id) can never find its visit: each is held
+    // for her answer and offered removal only (sent again it could find a later visit with the same client and close
+    // it), so none waits for good. The holds and the removal are one write, so no pass of this page or the worker reads
+    // the queue between them: until that write, a pass stops at this held sign in, which is ahead of all of them.
+    const deps = a.type === 'checkin' && a.local_id ? (await _queueAll()).filter(r => r.id !== a.id && r.payload && String(r.payload.visit_id) === String(a.local_id)) : [];
+    for (const r of deps) { r.held = true; r.answer = _visitAnswer(null, { error: 'its sign in was removed from this phone' }); r.answer.no_resend = true; }
+    if (!await _queueWrite(s => { for (const r of deps) s.put(r); s.delete(a.id); })) { if (officeHas) await _s2bMaybeTold(a); showToast(officeHas ? 'Not removed: this phone could not save the change. Your office has the message. Try again.' : 'Not removed: this phone could not save the change. Try again.', 'warn'); return; }
+    await refreshQueueState();
+    await loadSchedule();
+  }
+}
+// PO1. The worker's replay, told as it went: a toast only for what it sent or held, never "synced" for a pass that sent
+// nothing (the old toast told her every pass had synced her visits; the PO1 v2 review saw it with the visit still
+// waiting). A check in it landed gives her visit its real id here too, so the checkout after it finds the visit.
+navigator.serviceWorker?.addEventListener('message', async e => {
+  if (e.data?.type !== 'QUEUE_REPLAYED') return;
+  const r = e.data.po1 || {};
+  _po1NoteLanded(r.landed || {});
+  await refreshQueueState();
+  if (r.sent > 0) {
+    showToast(`${r.sent} waiting visit${r.sent > 1 ? 's' : ''} sent ✓`, 'ok');
+    if (appUnlocked) { loadSchedule(); loadHomeData(); }
+  } else if (r.held) showToast('A waiting visit needs your answer. Tap Answer on Home.', 'warn');
 });
 
 // ── BUILD 2: GPS GEOFENCING (HAVERSINE) ──
@@ -3713,7 +4248,7 @@ function hydrateFromCache(){
     var sched = getCachedPSWData('sched', 24*60*60*1000); // up to 24h old, still better than blank
     if (sched && sched.success) {
       scheduleData = sched;
-      activeVisit = sched.active_visit || null;
+      activeVisit = visitFromServer(sched.active_visit || null); // PO1
       try { updateShiftUI(); } catch(e){}
       try { renderWeek(); } catch(e){}
       try { renderAvailableShifts(); } catch(e){}
@@ -3759,6 +4294,7 @@ function unlockApp() {
   // Show offline banner if already offline
   if (!navigator.onLine) updateOfflineBanner(true);
   hydrateFromCache(); // Pass 1: paint last-known data INSTANTLY, before network returns
+  refreshQueueState().then(() => flushQueue()); // PO1: what waits from before, shown and tried
   fetchPSWEmail();
   loadAll();
   // Route map fix: invalidate once home is visible and the map is built (prevents blank map after unlock)
@@ -3825,7 +4361,7 @@ async function loadSchedule() {
       SUPA_URL = (d.supabase.url || '').trim(); SUPA_ANON = (d.supabase.anon_key || '').trim();
       initPSWRealtime();
     }
-    activeVisit = d.active_visit || null;
+    activeVisit = visitFromServer(d.active_visit || null); // PO1: a waiting check in or checkout is the truth on this phone
     updateShiftUI();
     renderWeek();
     renderAvailableShifts(); // Build 7
@@ -4545,6 +5081,7 @@ async function doCheckIn() {
   if (activeVisit) { showToast('Already have an active visit', 'err'); return; }
   const btn = document.getElementById('signin-btn');
   btn.textContent = 'Signing in...'; btn.disabled = true;
+  const _tappedAt = Date.now(); // S2B: the moment she tapped Sign In, kept on a sign in queued below
   let latitude = null, longitude = null;
   try {
     const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, {timeout:8000,maximumAge:0}));
@@ -4557,12 +5094,14 @@ async function doCheckIn() {
 
   // Offline path, Build 1
   if (!navigator.onLine) {
+    // PO1: the stand in id goes into the queue with it, so the checkout after it can be found once it lands.
+    const _lv = { id: 'queued-' + Date.now(), client_name: clientName, time_in: _visitTapHM(), checkin_time: new Date().toISOString() };
     await queueAction('checkin', `${API}/visit/checkin`, {
       psw_name: pswName, pin: pswPin, operator_id: pswOperatorId,
       client_name: clientName, latitude, longitude, within_range
-    });
+    }, _lv, _tappedAt);
     // Store optimistic active visit locally
-    activeVisit = { id: 'queued-' + Date.now(), client_name: clientName, time_in: new Date().toTimeString().slice(0,5), checkin_time: new Date().toISOString() };
+    activeVisit = _lv;
     updateShiftUI(); renderWeek(); loadHomeData();
     haptic(200); // Build 3
     showToast('Queued, will sync when back online', 'warn');
@@ -4930,24 +5469,35 @@ async function submitAgreeTime(){
 async function confirmCheckin() {
   if (!_pendingCheckin) return;
   const { clientName, latitude, longitude, within_range, btn } = _pendingCheckin;
+  const _tappedAt = Date.now(); // S2B: the moment she confirmed her sign in, kept on a sign in queued below
   _pendingCheckin = null;
   document.getElementById('checkin-confirm-overlay').style.display = 'none';
   const directivesAcknowledged = !!(window._directivesRequired && document.getElementById('cc-ack-checkbox')?.checked);
 
-  // Offline path -- queue after directives acknowledged
+  // PO1. No signal, or a dead spot (below): queued with a stand in visit id the queue maps to the real one when it
+  // lands, so the checkout after it can be found. A queued check in sends no time_gate_supported: it reaches the
+  // server late, and the server then records the arrival variance without asking her to explain a lateness the
+  // queue made (server.js, Section B: a portal that does not send it is never blocked). behind: the signal is fine
+  // and an earlier action is still waiting, so this one goes after it.
+  const _queuedCheckin = async (body, behind) => {
+    const lv = { id: 'queued-' + Date.now(), client_name: clientName, time_in: _visitTapHM(), checkin_time: new Date().toISOString() };
+    const q = Object.assign({}, body); delete q.time_gate_supported;
+    await queueAction('checkin', `${API}/visit/checkin`, q, lv, _tappedAt);
+    activeVisit = lv;
+    updateShiftUI(); renderWeek(); loadHomeData();
+    haptic(200);
+    showToast(behind ? 'Your sign in is waiting to send, after an earlier visit' : 'No signal. Your sign in is waiting to send', 'warn');
+    injectClientChecklistTasks(clientName);
+    showSect('checklist');
+    if (btn) { btn.textContent = 'Sign In Now'; btn.disabled = false; }
+    if (behind) flushQueue();
+  };
   if (!navigator.onLine) {
-    await queueAction('checkin', `${API}/visit/checkin`, {
+    await _queuedCheckin({
       psw_name: pswName, pin: pswPin, operator_id: pswOperatorId,
       client_name: clientName, latitude, longitude, within_range,
       directives_acknowledged: directivesAcknowledged
     });
-    activeVisit = { id: 'queued-' + Date.now(), client_name: clientName, time_in: new Date().toTimeString().slice(0,5), checkin_time: new Date().toISOString() };
-    updateShiftUI(); renderWeek(); loadHomeData();
-    haptic(200);
-    showToast('Queued -- syncs when back online', 'warn');
-    injectClientChecklistTasks(clientName);
-    showSect('checklist');
-    if (btn) { btn.textContent = 'Sign In Now'; btn.disabled = false; }
     return;
   }
 
@@ -4959,11 +5509,10 @@ async function confirmCheckin() {
     if (gate && gate.geofenceAck) { body.geofence_override_ack = true; if (gate.geofenceReason) body.geofence_override_reason = gate.geofenceReason; }
     if (gate && gate.varianceReason) { body.time_variance_ack = true; body.variance_reason = gate.varianceReason; }
     try {
-      const res = await fetch(`${API}/visit/checkin`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify(body)
-      });
-      const d = await res.json();
+      if (!gate && (await _queueAll()).length) { await _queuedCheckin(body, true); return; } // PO1: in order, behind what waits
+      const _s = await visitSend(`${API}/visit/checkin`, body);
+      if (_s.noAnswer) { await _queuedCheckin(body); return; } // PO1: a dead spot, queued as no signal is
+      const res = _s.res, d = _s.d;
       if (res.status === 409 && (d.requires_override || d.requires_time_reason)) {
         showVisitGate(d, _doCheckin);
         if (btn) { btn.textContent = 'Sign In Now'; btn.disabled = false; }
@@ -5128,6 +5677,7 @@ async function doCheckOut() {
     pulse: pulse || undefined, temp: temp || undefined,
     o2: o2Sat || undefined, glucose: glucose || undefined
   } : null;
+  const _tappedAt = Date.now(); // S2B: the moment she tapped submit, read before photos upload and the location; kept on a sign out queued below (a direct send is recorded when it arrives)
   const btn = document.getElementById('co-submit-btn');
   btn.textContent = 'Submitting...'; btn.disabled = true;
   const medsArr = Array.from(document.querySelectorAll('#co-mar-boxes input[type="checkbox"]:checked')).map(cb => cb.value).filter(Boolean);
@@ -5275,7 +5825,8 @@ async function doCheckOut() {
     // This also fixes the OFFLINE case. A queued checkout syncs later and the
     // server stamps time_out from ITS clock at sync time, so leaving at 14:00
     // with no signal and syncing at 20:00 records 12 hours instead of 6.
-    // Stating the time survives the queue.
+    // Stating the time survives the queue. (S2B: a queued checkout now also
+    // carries its tap's age, and the server records it at the tap.)
     stated_time_out: (document.getElementById('co-time-out') || {}).value || undefined
   };
 
@@ -5287,30 +5838,62 @@ async function doCheckOut() {
     if (_coPos.coords.accuracy) payload.accuracy = _coPos.coords.accuracy;
   } catch(_) {}
 
-  // Offline path, Build 1
-  if (!navigator.onLine) {
-    await queueAction('checkout', `${API}/visit/checkout`, payload);
+  // PO1. No signal, or a dead spot (visitSend below): the checkout waits in the queue and the screen says it is
+  // waiting, never "Visit Complete". It carries only what she typed: no time is stated for her from this phone's clock
+  // (BUILD_PROMPT V7.12); it carries its tap's age (S2B, _visitBody). A stand in visit id goes with the visit's
+  // client, so the queue can find the real visit if its check in has landed. behind: the signal is fine and an earlier
+  // action is still waiting, or her visit has no real id on this phone yet.
+  const _queueCheckout = async (p, behind) => {
+    const q = Object.assign({}, p);
+    const _lv = String(q.visit_id || '').startsWith('queued-') && activeVisit ? { id: activeVisit.id, client_name: activeVisit.client_name } : null;
+    await queueAction('checkout', `${API}/visit/checkout`, q, _lv, _tappedAt);
     closeCheckout();
     activeVisit = null;
     stopElapsed(); resetChecklist(); updateShiftUI();
     haptic([100, 50, 100]); // Build 3
-    document.getElementById('success-title').textContent = 'Visit Queued';
-    document.getElementById('success-msg').textContent = 'No signal, visit will sync automatically when back online.';
+    document.getElementById('success-title').textContent = 'Sign Out Waiting To Send';
+    document.getElementById('success-msg').textContent = behind ? 'Your sign out is saved on this phone and sends right after your earlier visit.' : 'No signal. Your sign out is saved on this phone and sends by itself when the signal is back.';
     // Part B: the overlay is shared, so clear any incident refile state from a
     // previous failed checkout before showing a normal success.
     resetIncidentRefileUI();
     document.getElementById('success-overlay').classList.add('show');
     btn.textContent = 'Check Out + Submit Visit'; btn.disabled = false;
+    if (behind) flushQueue();
+  };
+  if (!navigator.onLine) {
+    await _queueCheckout(payload);
     return;
   }
 
+  // PO1. "Active visit not found" (404) for a checkout she just sent may mean it was saved and its answer lost: the
+  // browser itself sends a POST again when a connection it reused drops before any answer, and that second send
+  // finds the visit already closed. Measured in Chromium (the harness's H15, H25 and H26). Saved, if the visit shows
+  // this checkout saved: said so, never shown as an error. Every send of this checkout reads its answer through this:
+  // the first, the one after the location question and the one after the under 8 minute question.
+  const _savedAfterLost = async (p, r) => {
+    if (!(_visitLostAnswer({ type: 'checkout' }, r.status) && await _visitAlreadyClosed({ payload: p, queued_at: new Date().toISOString() }))) return false;
+    closeCheckout();
+    window._lastVisitId = p.visit_id || null;
+    window._lastVisitMeta = activeVisit ? `${activeVisit.client_name} · ${activeVisit.time_in || ''}` : '';
+    activeVisit = null;
+    stopElapsed(); resetChecklist(); updateShiftUI();
+    haptic([100, 50, 100]);
+    document.getElementById('success-title').textContent = 'Visit Complete';
+    document.getElementById('success-msg').textContent = 'Visit saved.';
+    resetIncidentRefileUI();
+    document.getElementById('success-overlay').classList.add('show');
+    await loadSchedule(); loadHomeData();
+    btn.textContent = 'Check Out + Submit Visit'; btn.disabled = false;
+    return true;
+  };
+
   // Online path
   try {
-    const res = await fetch(`${API}/visit/checkout`, {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify(payload)
-    });
-    const d = await res.json();
+    if (String(payload.visit_id || '').startsWith('queued-') || (await _queueAll()).length) { await _queueCheckout(payload, true); return; } // PO1: in order
+    const _s0 = await visitSend(`${API}/visit/checkout`, payload);
+    if (_s0.noAnswer) { await _queueCheckout(payload); return; } // PO1: a dead spot
+    const res = _s0.res, d = _s0.d;
+    if (await _savedAfterLost(payload, res)) return; // PO1: saved, its answer lost
 
     // B2: out of range on sign out. Warn, capture optional reason, then proceed.
     if (res.status === 409 && d.requires_override) {
@@ -5320,11 +5903,10 @@ async function doCheckOut() {
         const p = { ...window._gfCheckoutPayload, geofence_override_ack: true };
         if (reason) p.geofence_override_reason = reason;
         try {
-          const r2 = await fetch(`${API}/visit/checkout`, {
-            method: 'POST', headers: {'Content-Type':'application/json'},
-            body: JSON.stringify(p)
-          });
-          const d2 = await r2.json();
+          const _s2 = await visitSend(`${API}/visit/checkout`, p);
+          if (_s2.noAnswer) { await _queueCheckout(p); return; } // PO1
+          const r2 = _s2.res, d2 = _s2.d;
+          if (await _savedAfterLost(p, r2)) return; // PO1: saved, its answer lost
           if (handleIncidentFailedCheckout(d2, p)) return;
           if (!r2.ok) throw new Error(d2.error || 'Checkout failed');
           closeCheckout();
@@ -5334,7 +5916,7 @@ async function doCheckOut() {
           stopElapsed(); resetChecklist(); updateShiftUI();
           haptic([100, 50, 100]);
           document.getElementById('success-title').textContent = 'Visit Complete';
-          document.getElementById('success-msg').textContent = `${d2.hours_worked}h logged. Family notified with care summary.`;
+          document.getElementById('success-msg').textContent = `${_visitHoursText(d2)} Family notified with care summary.`;
           // Part B: the overlay is shared, so clear any incident refile state from a
           // previous failed checkout before showing a normal success.
           resetIncidentRefileUI();
@@ -5350,11 +5932,10 @@ async function doCheckOut() {
       btn.textContent = 'Check Out + Submit Visit'; btn.disabled = false;
       const confirmed = window.confirm(d.warning + '\n\nTap OK to check out anyway. This visit will be flagged for review.');
       if (!confirmed) return;
-      const res2 = await fetch(`${API}/visit/checkout`, {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ ...payload, force_checkout: true })
-      });
-      const d2 = await res2.json();
+      const _s3 = await visitSend(`${API}/visit/checkout`, { ...payload, force_checkout: true });
+      if (_s3.noAnswer) { await _queueCheckout({ ...payload, force_checkout: true }); return; } // PO1
+      const res2 = _s3.res, d2 = _s3.d;
+      if (await _savedAfterLost({ ...payload, force_checkout: true }, res2)) return; // PO1: saved, its answer lost
       if (handleIncidentFailedCheckout(d2, payload)) { btn.textContent = 'Check Out + Submit Visit'; btn.disabled = false; return; }
       if (!res2.ok) throw new Error(d2.error || 'Checkout failed');
       closeCheckout();
@@ -5365,7 +5946,7 @@ async function doCheckOut() {
       window._lastVisitMeta = activeVisit ? `${activeVisit.client_name} · ${activeVisit.time_in || '—'}` : '';
       activeVisit = null;
       document.getElementById('success-title').textContent = 'Visit Complete';
-      document.getElementById('success-msg').textContent = `${d2.hours_worked}h logged. Flagged for coordinator review (under 8 min).`;
+      document.getElementById('success-msg').textContent = `${_visitHoursText(d2)} Flagged for coordinator review (under 8 min).`;
       // Part B: the overlay is shared, so clear any incident refile state from a
       // previous failed checkout before showing a normal success.
       resetIncidentRefileUI();
@@ -5384,7 +5965,7 @@ async function doCheckOut() {
     stopElapsed(); resetChecklist(); updateShiftUI();
     haptic([100, 50, 100]); // Build 3
     document.getElementById('success-title').textContent = 'Visit Complete';
-    document.getElementById('success-msg').textContent = `${d.hours_worked}h logged. Family notified with care summary.`;
+    document.getElementById('success-msg').textContent = `${_visitHoursText(d)} Family notified with care summary.`;
     // Part B: the overlay is shared, so clear any incident refile state from a
     // previous failed checkout before showing a normal success.
     resetIncidentRefileUI();
@@ -7234,7 +7815,7 @@ function ago(str) {
 function showToast(msg, type='ok') {
   const t = document.getElementById('toast');
   t.textContent = msg; t.className = 'toast show '+type;
-  setTimeout(() => t.classList.remove('show'), 3000);
+  clearTimeout(window._toastTm); window._toastTm = setTimeout(() => t.classList.remove('show'), 3000); // S2B: each toast its full 3 seconds; an earlier toast's timer hid the next one early (the seventh review)
 }
 
 window.addEventListener('popstate', () => {
