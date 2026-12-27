@@ -4156,10 +4156,26 @@
   R('PATCH', '/psw/note/:id/read', function (q) { db.notes.forEach(function (n) { if (n.id === q.params.id && !n.read) { var old = JSON.parse(JSON.stringify(n)); n.read = true; PX.notify('psw_notes', 'UPDATE', n, old); } }); return { success: true }; });
   R('GET', '/psw/incidents', function () { return { success: true, incidents: db.incidents.slice() }; });
   R('GET', '/psw/shift-offers', function () { return { success: true, offers: db.offers.slice(), total: db.offers.length }; });
+  // GET /psw/clients/:psw_name, as server.js 191e6f6 12180 to 12264 (extract 19): her clients that are not inactive, the
+  // columns that route selects and nothing else (no dnr_status, no allergies), each merged with its care plan. dnr is
+  // sent as dnr || false. A care plan exists where the client carries summary, goals, routine or preferences (the demo
+  // keeps the care_plans row on the client, as family.js reads it). The demo does not check the PIN here.
   R('GET', '/psw/clients/:psw_name', function (q) {
-    var list = myClients(q.params.psw_name).map(function (c) {
-      var o = {}; for (var k in c) if (k !== 'assigned_psw') o[k] = c[k];
-      o.full_name = fullName(c); o.client_slug = c.portal_slug; o.client_name = fullName(c); return o; });
+    var name = q.params.psw_name;
+    var list = db.clients.filter(function (c) { return c.assigned_psw === name && c.status !== 'inactive'; }).map(function (c) {
+      var cp = (c.summary || c.goals || c.daily_routine || c.preferences) ? c : {}, full = fullName(c);
+      return { first_name: c.first_name || '', last_name: c.last_name || '', full_name: full, email: c.email || null, address: c.address || null,
+        lat: c.lat || null, lng: c.lng || null, portal_slug: c.portal_slug || null, status: c.status || 'active',
+        requires_two_psw: c.requires_two_psw || false, two_psw_reason: c.two_psw_reason || null, mobility_level: c.mobility_level || null,
+        cognitive_status: c.cognitive_status || null, care_type: c.care_type || null, date_of_birth: c.date_of_birth || null,
+        care_notes: c.care_notes || null, care_directives: c.care_directives || null, medications: c.medications || null, dnr: c.dnr || false,
+        family_contact_name: c.family_contact_name || null, family_phone: c.family_phone || null,
+        emergency_contact_1_name: c.emergency_contact_1_name || cp.emergency_contact_name || null,
+        emergency_contact_1_phone: c.emergency_contact_1_phone || cp.emergency_contact_phone || null,
+        emergency_contact_2_name: c.emergency_contact_2_name || null, emergency_contact_2_phone: c.emergency_contact_2_phone || null,
+        client_slug: c.portal_slug || null, client_name: full, summary: cp.summary || c.care_notes || null, goals: cp.goals || null,
+        hours_per_week: cp.hours_per_week || null, start_date: cp.start_date || null, daily_routine: cp.daily_routine || null, preferences: cp.preferences || null };
+    });
     return { success: true, clients: list, total: list.length };
   });
   var SCHED_CLIENT_KEYS = ['first_name', 'last_name', 'address', 'lat', 'lng', 'medications', 'care_notes', 'dnr', 'care_directives', 'portal_slug', 'requires_two_psw', 'two_psw_reason', 'mobility_level', 'cognitive_status', 'care_type', 'date_of_birth', 'emergency_contact_1_name', 'emergency_contact_1_phone', 'emergency_contact_2_name', 'emergency_contact_2_phone', 'family_contact_name', 'family_phone'];
@@ -4184,25 +4200,33 @@
     var rec = { employment_agreement_url: p.employment_agreement_url || null, employment_agreement_signed_at: p.employment_agreement_signed_at || null };
     ['psw_cert', 'police_check', 'cpr_cert', 'first_aid'].forEach(function (t) { rec[t + '_url'] = p[t + '_url'] || null; rec[t + '_expiry'] = p[t + '_expiry'] || null; rec[t + '_status'] = certStatusFor(t, p[t + '_url'], p[t + '_expiry']); });
     rec.start_date = p.start_date || null; rec.psw_rate = p.psw_rate;
-    var recent = db.visits.filter(function (v) { return v.psw_name === q.query.psw_name && v.status === 'completed'; }).slice(-5).reverse()
+    // As server.js 29547 (extract 19): her last 10 completed visits, newest visit_date first.
+    var recent = db.visits.filter(function (v) { return v.psw_name === q.query.psw_name && v.status === 'completed'; })
+      .sort(function (a, b) { return a.visit_date < b.visit_date ? 1 : a.visit_date > b.visit_date ? -1 : 0; }).slice(0, 10)
       .map(function (v) { return { id: v.id, visit_date: v.visit_date, client_name: v.client_name, time_in: v.time_in, time_out: v.time_out, visit_notes: v.visit_notes, visit_summary: v.visit_summary }; });
     return { success: true, psw_record: rec, recent_visits: recent };
   });
+  // As server.js 18095 (extract 15): visits with status complete or completed, the office's override where set, grouped
+  // into every pay period she has visits in (periods keyed by their end, newest first), the current and last period
+  // beside them, all time with the override too.
   R('GET', '/psw/pay-summary', function (q) {
-    var name = q.query.psw_name, p = psw(name) || {}, rate = p.psw_rate || 0;
-    var mine = db.visits.filter(function (v) { return v.psw_name === name && v.status === 'completed'; });
-    function sum(per) { var vs = mine.filter(function (v) { return v.visit_date >= per.start && v.visit_date <= per.end; });
-      var h = vs.reduce(function (a, v) { return a + (v.manual_hours_override || v.hours_worked || 0); }, 0);
-      return { vs: vs, hours: Math.round(h * 100) / 100, pay: Math.round(h * rate * 100) / 100 }; }
-    var cur = periodFor(TODAY), prev = periodFor(addDays(cur.start, -1)), c = sum(cur), pv = sum(prev);
-    var periods = [prev, cur].map(function (per) { var s = sum(per); return { period_key: per.end, period_start: per.start, period_end: per.end, pay_date: per.end, label: label(per, true),
-      visits: s.vs.map(function (v) { return { visit_date: v.visit_date, time_in: v.time_in, time_out: v.time_out, hours_worked: v.hours_worked, manual_hours_override: v.manual_hours_override, client_name: v.client_name, status: v.status }; }),
-      total_hours: s.hours, total_pay: s.pay, rate: rate, visit_count: s.vs.length }; }).filter(function (x) { return x.visit_count > 0; });
-    var all = mine.reduce(function (a, v) { return a + (v.hours_worked || 0); }, 0);
+    var name = q.query.psw_name, p = psw(name) || {}, rate = p.psw_rate || p.hourly_rate || 19;
+    var mine = db.visits.filter(function (v) { return v.psw_name === name && (v.status === 'complete' || v.status === 'completed'); })
+      .sort(function (a, b) { return a.visit_date < b.visit_date ? 1 : a.visit_date > b.visit_date ? -1 : 0; });
+    function hrs(v) { return v.manual_hours_override != null ? parseFloat(v.manual_hours_override) : parseFloat(v.hours_worked || 0); }
+    var groups = {};
+    mine.forEach(function (v) { if (!v.visit_date) return; var per = periodFor(v.visit_date), k = per.end;
+      if (!groups[k]) groups[k] = { period_key: k, period_start: per.start, period_end: per.end, pay_date: per.end, label: label(per, true), visits: [], total_hours: 0, total_pay: 0, rate: rate };
+      var h = hrs(v); groups[k].visits.push({ visit_date: v.visit_date, time_in: v.time_in, time_out: v.time_out, hours_worked: v.hours_worked, manual_hours_override: v.manual_hours_override, client_name: v.client_name, status: v.status });
+      groups[k].total_hours += h; groups[k].total_pay += h * rate; });
+    var periods = Object.keys(groups).sort().reverse().map(function (k) { var g = groups[k];
+      g.total_hours = Math.round(g.total_hours * 100) / 100; g.total_pay = Math.round(g.total_pay * 100) / 100; g.visit_count = g.visits.length; return g; });
+    function side(per, lbl) { var g = groups[per.end] || { total_hours: 0, total_pay: 0, visits: [] };
+      return { label: lbl, period_start: per.start, period_end: per.end, pay_date: per.end, total_hours: g.total_hours, total_pay: g.total_pay, visit_count: g.visits.length }; }
+    var cur = periodFor(TODAY), prev = periodFor(addDays(cur.start, -1));
     return { success: true, psw_name: name, rate: rate, pay_schedule: 'last_friday',
-      current_period: { label: label(cur, true), period_start: cur.start, period_end: cur.end, pay_date: cur.end, total_hours: c.hours, total_pay: c.pay, visit_count: c.vs.length },
-      previous_period: { label: label(prev, false), period_start: prev.start, period_end: prev.end, pay_date: prev.end, total_hours: pv.hours, total_pay: pv.pay, visit_count: pv.vs.length },
-      periods: periods, all_time: { total_hours: Math.round(all * 100) / 100, total_visits: mine.length } };
+      current_period: side(cur, label(cur, true)), previous_period: side(prev, label(prev, false)),
+      periods: periods, all_time: { total_hours: Math.round(mine.reduce(function (a, v) { return a + hrs(v); }, 0) * 100) / 100, total_visits: mine.length } };
   });
 
   // Pay statements for closed periods, in the fields server.js selects (id, start_date, end_date, period_label,
@@ -5434,7 +5458,7 @@
 <iframe id="f-family" title="The family portal"></iframe>
 <script>
 (function () {
-  var pages = [['f-hq', 'demo-hq-next.html'], ['f-psw', 'demo-psw.html'], ['f-family', 'demo-family.html']];
+  var pages = [['f-hq', 'demo-hq-next.html'], ['f-psw', 'demo-psw-next.html'], ['f-family', 'demo-family-next.html']];
   window.PXLinked = { loaded: [], text: {} };
   // product.html's tabs call this. Showing the family portal sets its page again from the copy already loaded.
   window.PXTabs = { shown: 'hq', show: function (name) {
