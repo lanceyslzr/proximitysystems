@@ -115,26 +115,28 @@ button { touch-action: manipulation; }
 .ps-guarantee strong { color: var(--ps-ink); font-weight: 600; }
 .ps-hero-media { display: flex; justify-content: center; min-width: 0; }
 .ps-phone-fig { display: flex; flex-direction: column; align-items: center; gap: 16px; margin: 0; }
-.ps-phone { --k: 1; position: relative; width: calc(280px * var(--k)); padding: calc(9px * var(--k)); border-radius: calc(47px * var(--k)); background: linear-gradient(135deg, #D3D5D8 0%, #8B8F95 18%, #5F636A 50%, #9A9EA4 82%, #E0E2E4 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 40px 70px -18px rgba(11, 31, 58, 0.38), 0 10px 18px -8px rgba(11, 31, 58, 0.28); }
-.ps-phone::before { content: ""; position: absolute; inset: calc(3px * var(--k)); border-radius: calc(44px * var(--k)); background: #050607; }
-.ps-phone-screen { position: relative; z-index: 1; display: flex; flex-direction: column; border-radius: calc(38px * var(--k)); overflow: hidden; background: #08090D; }
+/* NP3: the phone as in the reference post: a dark body, a 12 px bezel inside a 1.5 px grey rim, and a screen that is the app's
+   own colour edge to edge (the status bar and home bar dark on it, only the island black). The screen stays 262 wide. */
+.ps-phone { --k: 1; position: relative; box-sizing: border-box; width: calc(289px * var(--k)); padding: calc(12px * var(--k)); border: calc(1.5px * var(--k)) solid #8A949E; border-radius: calc(51px * var(--k)); background: #15181B; box-shadow: 0 40px 70px -18px rgba(11, 31, 58, 0.38), 0 10px 18px -8px rgba(11, 31, 58, 0.28); }
+.ps-phone-screen { position: relative; z-index: 1; display: flex; flex-direction: column; border-radius: calc(39px * var(--k)); overflow: hidden; background: #FFFFFF; transition: background-color 0.6s ease; }
+#psShots:has(.ps-screen-tab:nth-of-type(3)[aria-pressed="true"]) .ps-phone-screen { background: #FAF8F4; }
 .ps-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; transition: opacity 0.6s ease; }
 .ps-shot.is-on { opacity: 1; }
 .ps-shots { position: relative; aspect-ratio: 512 / 1001; }
-.ps-phone-bar { flex: none; display: flex; align-items: center; justify-content: space-between; height: calc(36px * var(--k)); padding: calc(2px * var(--k)) calc(26px * var(--k)) 0 calc(30px * var(--k)); color: #FFFFFF; font-family: var(--ps-sans); font-size: calc(13.5px * var(--k)); font-weight: 600; line-height: 1; letter-spacing: -0.01em; }
-.ps-phone-ic { display: flex; align-items: center; gap: calc(5px * var(--k)); }
-.ps-phone-ic svg { display: block; height: calc(11px * var(--k)); fill: currentColor; }
-.ps-phone-ic svg:nth-child(1) { width: calc(17px * var(--k)); }
-.ps-phone-ic svg:nth-child(2) { width: calc(15px * var(--k)); }
-.ps-phone-ic svg:nth-child(3) { width: calc(25px * var(--k)); }
+.ps-phone-bar { flex: none; display: flex; align-items: center; justify-content: space-between; height: calc(36px * var(--k)); padding: calc(2px * var(--k)) calc(24px * var(--k)) 0 calc(28px * var(--k)); color: #1E2420; font-family: var(--ps-sans); font-size: calc(12px * var(--k)); font-weight: 600; line-height: 1; letter-spacing: -0.01em; }
+.ps-phone-ic { display: flex; align-items: center; gap: calc(4px * var(--k)); }
+.ps-phone-ic svg { display: block; height: calc(9px * var(--k)); fill: currentColor; }
+.ps-phone-ic svg:nth-child(1) { width: calc(14px * var(--k)); }
+.ps-phone-ic svg:nth-child(2) { width: calc(12.5px * var(--k)); }
+.ps-phone-ic svg:nth-child(3) { width: calc(21px * var(--k)); }
 .ps-phone-island { position: absolute; top: calc(8px * var(--k)); left: 50%; width: calc(84px * var(--k)); height: calc(24px * var(--k)); border-radius: calc(14px * var(--k)); background: #000000; transform: translateX(-50%); }
 .ps-phone-home { flex: none; display: flex; align-items: center; justify-content: center; height: calc(22px * var(--k)); }
-.ps-phone-home i { width: calc(92px * var(--k)); height: calc(4px * var(--k)); border-radius: calc(3px * var(--k)); background: rgba(255, 255, 255, 0.82); }
-.ps-phone-keys i { position: absolute; width: calc(4px * var(--k)); border-radius: calc(2px * var(--k)); background: linear-gradient(90deg, #6D7177, #B9BCC0); }
-.ps-phone-keys i:nth-child(1) { left: calc(-3px * var(--k)); top: calc(96px * var(--k)); height: calc(22px * var(--k)); }
-.ps-phone-keys i:nth-child(2) { left: calc(-3px * var(--k)); top: calc(138px * var(--k)); height: calc(44px * var(--k)); }
-.ps-phone-keys i:nth-child(3) { left: calc(-3px * var(--k)); top: calc(192px * var(--k)); height: calc(44px * var(--k)); }
-.ps-phone-keys i:nth-child(4) { right: calc(-3px * var(--k)); top: calc(150px * var(--k)); height: calc(70px * var(--k)); }
+.ps-phone-home i { width: calc(92px * var(--k)); height: calc(4px * var(--k)); border-radius: calc(3px * var(--k)); background: #1E2420; }
+.ps-phone-keys i { position: absolute; width: calc(4px * var(--k)); border-radius: calc(2px * var(--k)); background: #2A2E33; }
+.ps-phone-keys i:nth-child(1) { left: calc(-4.5px * var(--k)); top: calc(96px * var(--k)); height: calc(22px * var(--k)); }
+.ps-phone-keys i:nth-child(2) { left: calc(-4.5px * var(--k)); top: calc(138px * var(--k)); height: calc(44px * var(--k)); }
+.ps-phone-keys i:nth-child(3) { left: calc(-4.5px * var(--k)); top: calc(192px * var(--k)); height: calc(44px * var(--k)); }
+.ps-phone-keys i:nth-child(4) { right: calc(-4.5px * var(--k)); top: calc(150px * var(--k)); height: calc(70px * var(--k)); }
 .ps-screen-ctl { display: none; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .ps-js .ps-screen-ctl { display: flex; }
 .ps-screen-tab, .ps-live-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--ps-line); border-radius: 100px; background: var(--ps-white); color: var(--ps-ink); font-family: var(--ps-sans); font-size: var(--ps-fs-small); cursor: pointer; }
@@ -528,7 +530,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .ps-btn, .ps-pill { transition: none; }
-  .ps-shot, .bld-modal-overlay, .bld-modal, .mf-submit { transition: none; }
+  .ps-shot, .ps-phone-screen, .bld-modal-overlay, .bld-modal, .mf-submit { transition: none; }
   .bld-cp-btn { transition: none; }
   .flow-node, .flow-label { transition: none; }
   .flow-fill, .flow-pulse { transition: none; }
