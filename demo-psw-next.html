@@ -2853,7 +2853,7 @@ html.pxl .drawer-overlay,html.pxl #drawer-overlay{background:rgba(30,36,32,.4)!i
 .px-sched{display:flex;flex-direction:column;gap:16px;padding:8px 16px 24px;max-width:560px;margin:0 auto}
 .px-sched .px-s-nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .px-sched .px-s-arrow{min-width:44px;padding:0;font-size:20px}
-.px-sched .px-s-week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.px-sched .px-s-week{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
 .px-sched .px-s-day{min-height:60px;padding:0;border:1px solid rgba(30,36,32,.12);border-radius:12px;background:#ffffff;font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#1e2420;cursor:pointer}
 .px-sched .px-s-day small{font-size:14px;line-height:18px;color:#4a5550}.px-sched .px-s-day b{font-size:18px;line-height:22px}
 .px-sched .px-s-day i{width:6px;height:6px;border-radius:50%;background:#3d7a8a}.px-sched .px-s-day i.px-s-none{background:transparent}
@@ -2955,6 +2955,40 @@ html.pxl .px-n #drawer-sync-status{font-size:14px!important;line-height:20px!imp
 .px-n .px-n-item{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:56px;padding:8px 0;border:0;border-bottom:1px solid rgba(30,36,32,.08);background:none;font:inherit;font-size:16px;color:#1e2420;text-align:left;width:100%;cursor:pointer}
 .px-n .px-n-bottom{margin-top:auto;padding-top:12px}
 .px-n .px-n-bottom .px-n-item{border-bottom:0;border-top:1px solid rgba(30,36,32,.08)}
+/* Narrow phones (NP1, 2026-12-27): measured at 390, 360 and 342 px. Lines break where a reader expects, never between
+   a value and its unit or before a lone last word; the bottom bar's labels never wrap (each item takes its label's
+   width, at least 44 px); the header keeps "Personal Support Worker" on one line; below 356 px the week's days join
+   into one strip so each stays 44 px wide. */
+html.pxl body,html.pxl body *{text-wrap:pretty}
+html.pxl .psw-role{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;text-wrap:balance!important}
+html.pxl .psw-info,html.pxl .psw-info > div{min-width:0}
+html.pxl .topbar{align-items:center!important;height:auto!important;min-height:52px!important;padding-top:6px!important;padding-bottom:6px!important;box-sizing:border-box}
+/* the header grows when the role takes two lines; Messages fills what is left under it, by the header's measured height
+   (--px-top, set by px-menu.js) where the portal assumed 52 px */
+html.pxl #sect-messages.active{height:calc(100dvh - var(--px-top, 52px) - 64px - env(safe-area-inset-bottom))!important}
+html.pxl #sect-messages > .section-header{flex-direction:column!important;align-items:flex-start!important;justify-content:flex-start!important;gap:2px!important}
+.px-docs .px-d-tile,.px-docs .px-d-tile *{text-wrap:balance}
+.px-docs .px-d-show{white-space:nowrap;flex-shrink:0}
+/* during a visit on a narrow phone the portal's "On Shift" pill takes the role's room: the header reads the name and
+   "On Shift" (the owner's pick keeps the role whole, so it is not squeezed to three lines) */
+@media (max-width:400px){html.pxl .topbar:has(#shift-status-pill[style*="block"]) .psw-role{display:none!important}}
+@media (max-width:380px){.px-docs .px-d-tiles{grid-template-columns:1fr}}
+html.pxl .bnav-item{flex:1 1 auto!important;width:auto!important;min-width:44px!important;padding-left:2px!important;padding-right:2px!important}
+html.pxl .bnav-lbl{white-space:nowrap!important}
+html.pxl .bottom-nav{grid-template-columns:repeat(5,minmax(max-content,1fr))!important}
+@media (max-width:380px){
+  html.pxl .topbar{padding-left:12px!important;padding-right:12px!important}
+  html.pxl .psw-info{gap:8px!important;min-width:0}
+  html.pxl .topbar .no-shrink{gap:6px!important}
+  html.pxl #lang-toggle-btn{padding:0 8px!important}
+}
+@media (max-width:356px){
+  .px-sched .px-s-week{gap:0}
+  .px-sched .px-s-day{border-radius:0;margin-left:-1px}
+  .px-sched .px-s-day:first-child{border-radius:12px 0 0 12px;margin-left:0}
+  .px-sched .px-s-day:last-child{border-radius:0 12px 12px 0}
+  .px-sched .px-s-day[aria-pressed="true"],.px-sched .px-s-day.px-s-today{position:relative;z-index:1}
+}
 </style>
 
 </head>
@@ -11396,7 +11430,9 @@ function addCustomTask() {
   }
   function mins(t) { var p = String(t || '').split(':'); return (parseInt(p[0], 10) || 0) * 60 + (parseInt(p[1], 10) || 0); }
   function fmtShort(ds) { return new Date(ds + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }).replace('.', ''); }
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = nb(text); return e; }
+  // a number stays on the line with its unit, a month with its day (no-break spaces, NP1)
+  function nb(t) { return String(t).replace(/(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, '$1\u00a0').replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g, '$1\u00a0'); }
   function btn(cls, text, fn) { var b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; }
   // The client for a booking: the full name first; the first name only when one client has it.
   function clientFor(name, clients) {
@@ -11580,7 +11616,9 @@ function addCustomTask() {
   var $ = function (id) { return document.getElementById(id); };
   var TZ = 'America/Toronto', data = null, view = 'current';
   function g(name) { try { if (name === 'sd') return scheduleData; } catch (e) {} return undefined; }
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = nb(text); return e; }
+  // a number stays on the line with its unit, a month with its day (no-break spaces, NP1)
+  function nb(t) { return String(t).replace(/(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, '$1\u00a0').replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g, '$1\u00a0'); }
   function money(n) { return '$' + (Math.round((n || 0) * 100) / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function hm(h) { var m = Math.round((h || 0) * 60), hh = Math.floor(m / 60), mm = m % 60; return hh + ' h' + (mm ? ' ' + mm + ' min' : ''); }
   function clock(t) { var p = String(t || '').split(':'), h = parseInt(p[0], 10), m = parseInt(p[1], 10) || 0; if (isNaN(h)) return '';
@@ -11672,7 +11710,9 @@ function addCustomTask() {
   var TZ = 'America/Toronto', prof = null, stubs = null;
   var URGENT = ['incident', 'critical_incident', 'medication_discrepancy', 'refusal_of_care'];
   var KEYS = ['psw_cert', 'police_check', 'cpr_cert', 'first_aid'], NAMES = ['PSW Certificate', 'Police Check', 'CPR Certification', 'First Aid'];
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = nb(text); return e; }
+  // a number stays on the line with its unit, a month with its day (no-break spaces, NP1)
+  function nb(t) { return String(t).replace(/(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, '$1\u00a0').replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g, '$1\u00a0'); }
   function today() { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); }
   function dy(ds) { return ds ? new Date(String(ds).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }).replace(/\./g, '') : ''; }
   function md(ds) { return ds ? new Date(String(ds).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }).replace(/\./g, '') : ''; }
@@ -11785,7 +11825,9 @@ function addCustomTask() {
   var $ = function (id) { return document.getElementById(id); };
   var TZ = 'America/Toronto';
   function g() { try { return scheduleData; } catch (e) { return null; } }
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = nb(text); return e; }
+  // a number stays on the line with its unit, a month with its day (no-break spaces, NP1)
+  function nb(t) { return String(t).replace(/(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, '$1\u00a0').replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g, '$1\u00a0'); }
   function today() { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); }
   function nm(c) { return ((c.first_name || '') + ' ' + (c.last_name || '')).trim() || c.full_name || c.client_name || ''; }
   function clock(t) { var p = String(t || '').split(':'), h = parseInt(p[0], 10), m = parseInt(p[1], 10) || 0; if (isNaN(h)) return '';
@@ -11917,7 +11959,9 @@ function addCustomTask() {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var TZ = 'America/Toronto';
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = nb(text); return e; }
+  // a number stays on the line with its unit, a month with its day (no-break spaces, NP1)
+  function nb(t) { return String(t).replace(/(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, '$1\u00a0').replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g, '$1\u00a0'); }
   function sd() { try { return scheduleData; } catch (e) { return null; } }
   function me() { try { return pswName; } catch (e) { return ''; } }
   function row(id, title, fn) { var b = el('button', 'px-n-item'); b.type = 'button'; b.id = id; b.appendChild(el('b', null, title)); var s = el('span', 'px-sm px-muted'); s.id = id + '-sub'; b.appendChild(s); b.onclick = fn; return b; }
@@ -11950,7 +11994,21 @@ function addCustomTask() {
     if (typeof od === 'function') window.openDrawer = function () { try { subs(); } catch (e) {} return od.apply(this, arguments); };
     subs();
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
+  // the header's real height for the screens that fill what is under it (NP1: the role can take two lines)
+  function top() { var t = document.querySelector('.topbar'); if (!t) return; var set = function () { document.documentElement.style.setProperty('--px-top', Math.round(t.getBoundingClientRect().height) + 'px'); };
+    set(); if (window.ResizeObserver) new ResizeObserver(set).observe(t); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { wire(); top(); }); else { wire(); top(); }
+  // NP1: in the text the rebuilt screens write (an element whose own id or class starts px- or fx-), a value stays with
+  // its unit and a month with its day: no-break spaces, applied as the screens draw and redraw. Portal text is left as is.
+  (function keepUnits() {
+    var RE1 = /(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, RE2 = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g;
+    function mine(e) { return e && e.nodeType === 1 && /(^|\s)(px|fx)-/.test((e.id ? e.id + ' ' : '') + (typeof e.className === 'string' ? ' ' + e.className : '')) && !/^(TEXTAREA|INPUT|SCRIPT|STYLE)$/.test(e.tagName); }
+    function fix(n) { if (!n || n.nodeType !== 3 || !mine(n.parentElement)) return; var t = n.nodeValue, u = t.replace(RE1, '$1\u00a0').replace(RE2, '$1\u00a0'); if (u !== t) n.nodeValue = u; }
+    function walk(root) { if (root.nodeType === 3) return fix(root); if (root.nodeType !== 1) return; var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) fix(w.currentNode); }
+    function start() { walk(document.body); new MutationObserver(function (ms) { ms.forEach(function (m) { if (m.type === 'characterData') fix(m.target); else m.addedNodes.forEach(walk); }); })
+      .observe(document.body, { childList: true, subtree: true, characterData: true }); }
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+  })();
   window.__pxMenu = { subs: subs };
 })();
 </script>

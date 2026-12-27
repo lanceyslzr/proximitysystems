@@ -2717,8 +2717,8 @@ html.pxl #ftab-billing .fx-b-card{padding:16px!important;display:flex;flex-direc
 html.pxl #ftab-billing .fx-b-note{margin:0;font-size:14px;line-height:20px;color:#2c5d6b}
 html.pxl #ftab-billing .fx-b-big{margin:0;font-size:28px;line-height:34px;font-weight:600;color:#1e2420}
 html.pxl #ftab-billing .fx-b-q,html.pxl #ftab-billing .fx-b-empty{margin:0;font-size:16px;line-height:22px;font-weight:600;color:#1e2420}
-html.pxl #ftab-billing .fx-b-pay{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:8px;align-items:center}
-html.pxl #ftab-billing .fx-b-mail{font-size:16px;line-height:22px;color:#1e2420;overflow-wrap:anywhere}
+html.pxl #ftab-billing .fx-b-pay{display:grid;grid-template-columns:minmax(0,1fr) 72px;gap:8px;align-items:center}
+html.pxl #ftab-billing .fx-b-mail{font-size:16px;line-height:22px;color:#1e2420;overflow-wrap:break-word}
 html.pxl #ftab-billing .fx-b-list .fx-b-card{gap:0;padding-top:4px!important;padding-bottom:4px!important}
 html.pxl #ftab-billing .fx-b-list .fx-b-card > .fx-b-note{padding-bottom:12px}
 html.pxl #ftab-billing .fx-b-list .fx-b-card > .fx-b-empty{padding-top:12px}
@@ -2738,7 +2738,12 @@ html.pxl #ftab-billing .fx-b-kv span:last-child{font-size:16px;line-height:22px;
 html.pxl #ftab-billing .fx-b-terms .fx-b-kv + .fx-b-note{border-top:1px solid rgba(30,36,32,.08);padding-top:8px}
 html.pxl #ftab-billing .fx-b-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 16px;border:1px solid rgba(30,36,32,.24);border-radius:12px;background:#ffffff;font:inherit;font-size:16px;font-weight:600;color:#1e2420!important;cursor:pointer;box-sizing:border-box;touch-action:manipulation}
 html.pxl #ftab-billing .fx-b-open,html.pxl #ftab-billing .fx-b-ask .fx-b-btn{width:100%}
-html.pxl #ftab-billing .fx-b-pay .fx-b-btn{width:88px;padding:0}
+html.pxl #ftab-billing .fx-b-pay .fx-b-btn{width:72px;padding:0}
+/* Narrow phones (NP1, 2026-12-27): lines break where a reader expects, never between a value and its unit or before a
+   lone last word; the Ask suggestions split their two lines evenly. */
+html.pxl body,html.pxl body *{text-wrap:pretty}
+html.pxl #ftab-ask .fx-a-sug button{text-wrap:balance}
+@media (max-width:380px){html.pxl .fx-h-contact > div:has(> .fx-h-msg){flex-direction:column!important;align-items:stretch!important}html.pxl .fx-h-contact > div:has(> .fx-h-msg) > *{width:100%!important;justify-content:center!important}}
 </style>
 
 </head>
@@ -6011,7 +6016,9 @@ function familyInvalidateMap() {
   var $ = function (id) { return document.getElementById(id); };
   var TZ = 'America/Toronto';
   function pd() { try { return portalData; } catch (e) { return null; } }
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = nb(text); return e; }
+  // a number stays on the line with its unit, a month with its day (no-break spaces, NP1)
+  function nb(t) { return String(t).replace(/(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, '$1\u00a0').replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g, '$1\u00a0'); }
   function today() { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); }
   function nowMin() { var s = new Date().toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).split(':'); return (+s[0]) * 60 + (+s[1]); }
   function clock(t) { var p = String(t || '').split(':'), h = parseInt(p[0], 10), m = parseInt(p[1], 10) || 0; if (isNaN(h)) return '';
@@ -6092,6 +6099,17 @@ function familyInvalidateMap() {
     return r;
   };
   window.__fxHome = { layout: layout, status: status };
+  // NP1: in the text the rebuilt screens write (an element whose own id or class starts px- or fx-), a value stays with
+  // its unit and a month with its day: no-break spaces, applied as the screens draw and redraw. Portal text is left as is.
+  (function keepUnits() {
+    var RE1 = /(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, RE2 = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g;
+    function mine(e) { return e && e.nodeType === 1 && /(^|\s)(px|fx)-/.test((e.id ? e.id + ' ' : '') + (typeof e.className === 'string' ? ' ' + e.className : '')) && !/^(TEXTAREA|INPUT|SCRIPT|STYLE)$/.test(e.tagName); }
+    function fix(n) { if (!n || n.nodeType !== 3 || !mine(n.parentElement)) return; var t = n.nodeValue, u = t.replace(RE1, '$1\u00a0').replace(RE2, '$1\u00a0'); if (u !== t) n.nodeValue = u; }
+    function walk(root) { if (root.nodeType === 3) return fix(root); if (root.nodeType !== 1) return; var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) fix(w.currentNode); }
+    function start() { walk(document.body); new MutationObserver(function (ms) { ms.forEach(function (m) { if (m.type === 'characterData') fix(m.target); else m.addedNodes.forEach(walk); }); })
+      .observe(document.body, { childList: true, subtree: true, characterData: true }); }
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+  })();
 })();
 </script>
 <script id="fx-visits-js">
@@ -6106,7 +6124,9 @@ function familyInvalidateMap() {
   var $ = function (id) { return document.getElementById(id); };
   var TZ = 'America/Toronto';
   function pd() { try { return portalData; } catch (e) { return null; } }
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = nb(text); return e; }
+  // a number stays on the line with its unit, a month with its day (no-break spaces, NP1)
+  function nb(t) { return String(t).replace(/(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, '$1\u00a0').replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g, '$1\u00a0'); }
   function today() { return new Date().toLocaleDateString('en-CA', { timeZone: TZ }); }
   function clock(t) { var p = String(t || '').split(':'), h = parseInt(p[0], 10), m = parseInt(p[1], 10) || 0; if (isNaN(h)) return '';
     return (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m + ' ' + (h < 12 ? 'a.m.' : 'p.m.'); }
@@ -6203,7 +6223,9 @@ function familyInvalidateMap() {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   function pd() { try { return portalData; } catch (e) { return null; } }
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = nb(text); return e; }
+  // a number stays on the line with its unit, a month with its day (no-break spaces, NP1)
+  function nb(t) { return String(t).replace(/(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, '$1\u00a0').replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g, '$1\u00a0'); }
   function clock(t) { var p = String(t || '').split(':'), h = parseInt(p[0], 10), m = parseInt(p[1], 10) || 0; if (isNaN(h)) return t;
     return (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m + ' ' + (h < 12 ? 'a.m.' : 'p.m.'); }
   function day(ds) { return new Date(String(ds).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }).replace(/\./g, ''); }
@@ -6273,7 +6295,9 @@ function familyInvalidateMap() {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   function pd() { try { return portalData; } catch (e) { return null; } }
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = nb(text); return e; }
+  // a number stays on the line with its unit, a month with its day (no-break spaces, NP1)
+  function nb(t) { return String(t).replace(/(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, '$1\u00a0').replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g, '$1\u00a0'); }
   function first(n) { n = String(n || '').trim(); return n && n !== 'Not yet assigned' ? n.split(/\s+/)[0] : ''; }
 
   function layout() {
@@ -6346,7 +6370,9 @@ function familyInvalidateMap() {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   function pd() { try { return portalData; } catch (e) { return null; } }
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = nb(text); return e; }
+  // a number stays on the line with its unit, a month with its day (no-break spaces, NP1)
+  function nb(t) { return String(t).replace(/(\d) (?=(a\.m\.|p\.m\.|h\b|h\)|hours?\b|min\b|s\b|km\b|%))/g, '$1\u00a0').replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?=\d)/g, '$1\u00a0'); }
   function money(n) { n = Number(n); return isNaN(n) ? '' : '$' + n.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function day(ds, yr) { var d = new Date(String(ds).slice(0, 10) + 'T12:00:00'); if (isNaN(d)) return '';
     return d.toLocaleDateString('en-CA', yr ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' }).replace(/\./g, ''); }
@@ -6370,7 +6396,10 @@ function familyInvalidateMap() {
     };
     return b;
   }
-  function payRow(email) { var r = el('div', 'fx-b-pay'); r.appendChild(el('span', 'fx-b-mail', email)); r.appendChild(copyBtn(email)); return r; }
+  function payRow(email) { var r = el('div', 'fx-b-pay'), m = el('span', 'fx-b-mail'), at = email.indexOf('@');
+    // a break point after the @, so a long address splits there and not mid word (NP1)
+    if (at > 0) { m.appendChild(document.createTextNode(email.slice(0, at + 1))); m.appendChild(document.createElement('wbr')); m.appendChild(document.createTextNode(email.slice(at + 1))); } else m.textContent = email;
+    r.appendChild(m); r.appendChild(copyBtn(email)); return r; }
 
   function layout() {
     var host = $('ftab-billing'), d = pd(); if (!host || !d || host.querySelector('.fx-b-mark')) return;

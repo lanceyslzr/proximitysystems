@@ -12,6 +12,9 @@
   iframe.on { visibility: visible; }
   /* The caregiver's app and the family portal are phone apps: a phone's width, centred, on a wide screen. */
   #f-psw, #f-family { max-width: 390px; left: 50%; transform: translateX(-50%); }
+  /* In the homepage phone (it marks this page data-fit="342"): the caregiver app and the family portal are drawn 342 px
+     wide and scaled up to fill the 378 px screen, so they read at the size of a phone in hand (NP2, the owner's pick). */
+  html[data-fit="342"] #f-psw, html[data-fit="342"] #f-family { max-width: none; left: 0; width: 342px; height: calc(100% * 342 / 378); transform: scale(1.1052632); transform-origin: 0 0; }
 </style>
 <script>window.PXServerOnly = true;</script>
 <script>
