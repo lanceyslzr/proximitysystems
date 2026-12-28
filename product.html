@@ -582,13 +582,43 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 .psv-sample{margin:0;font-size:var(--ps-fs-micro);color:var(--ps-muted);}
 /* PSV2-17 step 5a: the stage. Before Start, the tab's still (a photograph of the live demo); after, the demo itself. */
 .psv-live{position:relative;width:100%;height:clamp(560px,78vh,720px);border:1px solid var(--ps-line);border-radius:8px;overflow:hidden;background:#0d1114;}
-.psv-still{display:none;position:absolute;inset:0;}
-.psv-still.on{display:block;}
-.psv-still img{display:block;width:100%;height:100%;object-fit:cover;object-position:top center;}
 .psv-start{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 16px;text-align:center;background:rgba(13,17,20,.58);cursor:pointer;}
 .psv-start p{margin:0;max-width:30em;padding:8px 12px;border-radius:6px;background:rgba(13,17,20,.92);font-size:var(--ps-fs-micro);line-height:1.45;color:#dfe7ea;}
+/* WEB8 the showcase, the owner's pick C (2026-12-28): the three apps side by side as the phones they run on, the same
+   frame as the homepage hero phone, with the real demo captures; Try it live opens the live demo under them. On a
+   screen under 1000 px the phones scroll sideways. */
+.psv-head{align-items:center;margin:0 auto;text-align:center}
+.psv-three{display:flex;justify-content:center;gap:48px;margin-top:56px}
+.psv-col{display:flex;flex-direction:column;align-items:center;gap:20px;width:289px;margin:0;flex:none}
+.psv-col figcaption{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.psv-who{display:flex;align-items:center;gap:8px;margin:0;color:var(--ps-ink);font-size:var(--ps-fs-h3);font-weight:600}
+.psv-who i{width:8px;height:8px;border-radius:50%;flex:none}
+.psv-colline{margin:0;color:var(--ps-muted);font-size:15px;line-height:1.5;text-wrap:balance}
+.psv-head .ps-lead{text-wrap:balance}
+.psv-phone{--k:1;position:relative;box-sizing:border-box;width:calc(289px * var(--k));padding:calc(12px * var(--k));border:calc(1.5px * var(--k)) solid #8A949E;border-radius:calc(51px * var(--k));background:#15181B;box-shadow:0 40px 70px -18px rgba(11,31,58,.38),0 10px 18px -8px rgba(11,31,58,.28);flex:none}
+.psv-screen{position:relative;z-index:1;display:flex;flex-direction:column;border-radius:calc(39px * var(--k));overflow:hidden;background:#FFFFFF}
+.psv-screen.psv-cream{background:#FAF8F4}
+.psv-screen img{display:block;width:100%;height:auto;aspect-ratio:660/1240;object-fit:cover;object-position:top}
+.psv-bar8{flex:none;display:flex;align-items:center;justify-content:space-between;height:calc(36px * var(--k));padding:calc(2px * var(--k)) calc(24px * var(--k)) 0 calc(28px * var(--k));color:#1E2420;font:600 calc(12px * var(--k))/1 var(--ps-sans);letter-spacing:-.01em}
+.psv-ic{display:flex;align-items:center;gap:calc(4px * var(--k))}
+.psv-ic svg{display:block;height:calc(9px * var(--k));fill:currentColor}
+.psv-ic svg:nth-child(1){width:calc(14px * var(--k))}
+.psv-ic svg:nth-child(2){width:calc(12.5px * var(--k))}
+.psv-ic svg:nth-child(3){width:calc(21px * var(--k))}
+.psv-island{position:absolute;top:calc(8px * var(--k));left:50%;width:calc(84px * var(--k));height:calc(24px * var(--k));border-radius:calc(14px * var(--k));background:#000000;transform:translateX(-50%)}
+.psv-homebar{flex:none;display:flex;align-items:center;justify-content:center;height:calc(22px * var(--k))}
+.psv-homebar i{width:calc(92px * var(--k));height:calc(4px * var(--k));border-radius:calc(3px * var(--k));background:#1E2420}
+.psv-keys i{position:absolute;width:calc(4px * var(--k));border-radius:calc(2px * var(--k));background:#2A2E33}
+.psv-keys i:nth-child(1){left:calc(-4.5px * var(--k));top:calc(96px * var(--k));height:calc(22px * var(--k))}
+.psv-keys i:nth-child(2){left:calc(-4.5px * var(--k));top:calc(138px * var(--k));height:calc(44px * var(--k))}
+.psv-keys i:nth-child(3){left:calc(-4.5px * var(--k));top:calc(192px * var(--k));height:calc(44px * var(--k))}
+.psv-keys i:nth-child(4){right:calc(-4.5px * var(--k));top:calc(150px * var(--k));height:calc(70px * var(--k))}
+.psv-end{display:flex;flex-direction:column;align-items:center;gap:16px;margin-top:48px;text-align:center}
+.psv-btns{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
+#psv-stage{scroll-margin-top:96px}
+@media (max-width:1000px){.psv-three{overflow-x:auto;justify-content:flex-start;scroll-snap-type:x mandatory;margin-left:calc(var(--ps-gutter) * -1);margin-right:calc(var(--ps-gutter) * -1);padding:0 var(--ps-gutter) 24px;scroll-padding:0 var(--ps-gutter)}.psv-col{scroll-snap-align:start}}
+@media (max-width:600px){.psv-three{gap:20px}.psv-btns{flex-direction:column;width:100%}.psv-btns .ps-btn{width:100%}}
 #psv-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#0d1114;}
-.psv-cta{display:flex;flex-direction:column;align-items:center;gap:16px;margin-top:40px;text-align:center;}
 @media (prefers-reduced-motion: reduce){#portal-showcase *{animation:none!important;transition:none!important;}}
 </style>
 <style>
@@ -654,33 +684,31 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 <main id="main">
 <section class="ps-sec psv-sec" id="portal-showcase" aria-labelledby="psvTitle">
   <div class="ps-wrap">
-    <div class="ps-sec-head">
+    <div class="ps-sec-head psv-head">
       <h1 class="ps-h2" id="psvTitle">See exactly what you're buying. <em>Before you book a call.</em></h1>
-      <p class="ps-lead">Three portals. This is what runs inside your agency on day 8.</p>
+      <p class="ps-lead">The same three apps your office, your caregivers and your families use, at 8 a.m. on a Wednesday.</p>
     </div>
-    <div class="psv-stage">
+    <div class="psv-three"><figure class="psv-col"><div class="psv-phone"><span class="psv-keys" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="psv-screen"><div class="psv-bar8" aria-hidden="true"><span>8:00</span><span class="psv-ic"><svg viewBox="0 0 18 12" focusable="false"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" focusable="false"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.3-1.4C13.3 1.3 10.8.3 8 .3S2.7 1.3.7 3.2L2 4.6c1.6-1.5 3.7-2.4 6-2.4Z"/><path d="M8 5.6c1.4 0 2.6.5 3.6 1.4l1.3-1.4C11.6 4.4 9.9 3.7 8 3.7s-3.6.7-4.9 1.9L4.4 7c1-.9 2.2-1.4 3.6-1.4Z"/><path d="M8 9c.6 0 1.1.2 1.5.6L8 11.2 6.5 9.6C6.9 9.2 7.4 9 8 9Z"/></svg><svg viewBox="0 0 27 12" focusable="false"><rect x=".5" y=".5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="16" height="8" rx="2"/><path d="M24 4v4c.8-.3 1.4-1.1 1.4-2S24.8 4.3 24 4Z" opacity=".4"/></svg></span></div><i class="psv-island" aria-hidden="true"></i><img src="img/product/demo-hq-phone-1478cc5a.webp" width="660" height="1240" alt="HQ, the office, in the live demo: one visit running and the next at 8:10 a.m." decoding="async"><div class="psv-homebar" aria-hidden="true"><i></i></div></div></div><figcaption><p class="psv-who"><i class="ps-c-hq" aria-hidden="true"></i>HQ</p><p class="psv-colline">One visit running, and the next at 8:10 a.m.</p></figcaption></figure><figure class="psv-col"><div class="psv-phone"><span class="psv-keys" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="psv-screen"><div class="psv-bar8" aria-hidden="true"><span>8:00</span><span class="psv-ic"><svg viewBox="0 0 18 12" focusable="false"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" focusable="false"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.3-1.4C13.3 1.3 10.8.3 8 .3S2.7 1.3.7 3.2L2 4.6c1.6-1.5 3.7-2.4 6-2.4Z"/><path d="M8 5.6c1.4 0 2.6.5 3.6 1.4l1.3-1.4C11.6 4.4 9.9 3.7 8 3.7s-3.6.7-4.9 1.9L4.4 7c1-.9 2.2-1.4 3.6-1.4Z"/><path d="M8 9c.6 0 1.1.2 1.5.6L8 11.2 6.5 9.6C6.9 9.2 7.4 9 8 9Z"/></svg><svg viewBox="0 0 27 12" focusable="false"><rect x=".5" y=".5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="16" height="8" rx="2"/><path d="M24 4v4c.8-.3 1.4-1.1 1.4-2S24.8 4.3 24 4Z" opacity=".4"/></svg></span></div><i class="psv-island" aria-hidden="true"></i><img src="img/product/demo-psw-phone-d4312501.webp" width="660" height="1240" alt="The caregiver's app in the live demo: Amara's next visit in 10 minutes and the Sign In button" loading="lazy" decoding="async"><div class="psv-homebar" aria-hidden="true"><i></i></div></div></div><figcaption><p class="psv-who"><i class="ps-c-psw" aria-hidden="true"></i>PSW app</p><p class="psv-colline">Her next visit and one Sign In button.</p></figcaption></figure><figure class="psv-col"><div class="psv-phone"><span class="psv-keys" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="psv-screen psv-cream"><div class="psv-bar8" aria-hidden="true"><span>8:00</span><span class="psv-ic"><svg viewBox="0 0 18 12" focusable="false"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" focusable="false"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.3-1.4C13.3 1.3 10.8.3 8 .3S2.7 1.3.7 3.2L2 4.6c1.6-1.5 3.7-2.4 6-2.4Z"/><path d="M8 5.6c1.4 0 2.6.5 3.6 1.4l1.3-1.4C11.6 4.4 9.9 3.7 8 3.7s-3.6.7-4.9 1.9L4.4 7c1-.9 2.2-1.4 3.6-1.4Z"/><path d="M8 9c.6 0 1.1.2 1.5.6L8 11.2 6.5 9.6C6.9 9.2 7.4 9 8 9Z"/></svg><svg viewBox="0 0 27 12" focusable="false"><rect x=".5" y=".5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="16" height="8" rx="2"/><path d="M24 4v4c.8-.3 1.4-1.1 1.4-2S24.8 4.3 24 4Z" opacity=".4"/></svg></span></div><i class="psv-island" aria-hidden="true"></i><img src="img/product/demo-family-phone-89509636.webp" width="660" height="1240" alt="The family portal in the live demo: Amara arrives at 8:10 a.m., with a message and a call button" loading="lazy" decoding="async"><div class="psv-homebar" aria-hidden="true"><i></i></div></div></div><figcaption><p class="psv-who"><i class="ps-c-fam" aria-hidden="true"></i>Family portal</p><p class="psv-colline">When the caregiver arrives, and how to reach her.</p></figcaption></figure></div>
+    <div class="psv-end">
+      <p class="ps-lead">On a computer, HQ opens wide with the menu down the side.</p>
+      <div class="psv-btns"><button class="ps-btn ps-btn-gold ps-btn-lg" type="button" id="psv-try" aria-controls="psv-stage" aria-expanded="false">Try it live</button><a class="ps-btn ps-btn-navy ps-btn-lg" href="/#pricing">See pricing</a></div>
+    </div>
+    <div class="psv-stage" id="psv-stage" hidden>
       <div class="psv-bar">
-        <div class="psv-tabs" role="group" aria-label="Choose a portal">
-          <button class="ps-screen-tab psv-tab" type="button" aria-pressed="true" onclick="psShow('hq',this)"><i class="ps-c-hq" aria-hidden="true"></i>HQ Dashboard</button>
-          <button class="ps-screen-tab psv-tab" type="button" aria-pressed="false" onclick="psShow('psw',this)"><i class="ps-c-psw" aria-hidden="true"></i>PSW Portal</button>
-          <button class="ps-screen-tab psv-tab" type="button" aria-pressed="false" onclick="psShow('family',this)"><i class="ps-c-fam" aria-hidden="true"></i>Family Portal</button>
+        <div class="psv-tabs" role="group" aria-label="Choose an app">
+          <button class="ps-screen-tab psv-tab" type="button" aria-pressed="true" onclick="psShow('hq',this)"><i class="ps-c-hq" aria-hidden="true"></i>HQ</button>
+          <button class="ps-screen-tab psv-tab" type="button" aria-pressed="false" onclick="psShow('psw',this)"><i class="ps-c-psw" aria-hidden="true"></i>PSW app</button>
+          <button class="ps-screen-tab psv-tab" type="button" aria-pressed="false" onclick="psShow('family',this)"><i class="ps-c-fam" aria-hidden="true"></i>Family portal</button>
         </div>
         <p class="psv-sample">Sample data</p>
       </div>
       <div class="psv-live" id="psv-live">
-        <picture class="psv-still on" data-portal="hq"><source media="(max-width: 600px)" srcset="img/product/demo-hq-phone-1478cc5a.webp"><img src="img/product/demo-hq-desk-3d561707.webp" width="860" height="700" alt="HQ, the office, in the live demo: one visit running, the next at 8:10 a.m., and the live map"></picture>
-        <picture class="psv-still" data-portal="psw"><source media="(max-width: 600px)" srcset="img/product/demo-psw-phone-d4312501.webp"><img src="img/product/demo-psw-desk-6f4ace8b.webp" width="860" height="700" loading="lazy" alt="The caregiver's app in the live demo: Amara's next visit in 10 minutes, and today's route on the map"></picture>
-        <picture class="psv-still" data-portal="family"><source media="(max-width: 600px)" srcset="img/product/demo-family-phone-89509636.webp"><img src="img/product/demo-family-desk-ed0bc108.webp" width="860" height="700" loading="lazy" alt="The family portal in the live demo: Amara arrives at 8:10 a.m., and the live map"></picture>
         <div class="psv-start">
           <button class="ps-btn ps-btn-gold ps-btn-lg" type="button" id="psv-start">Start the live demo</button>
           <p id="psv-note">The real portals, on an invented agency. It runs in your browser and resets when you leave.</p>
         </div>
         <iframe id="psv-frame" title="Live demo" hidden></iframe>
       </div>
-    </div>
-    <div class="psv-cta">
-      <p class="ps-lead">This is what runs inside your agency on day 8. Want it installed by next week?</p>
-      <a class="ps-btn ps-btn-navy" href="/#pricing">See Pricing</a>
     </div>
   </div>
 </section>
@@ -1373,11 +1401,11 @@ document.addEventListener('keydown', function(e) {
 (function(){
   var live=document.getElementById('psv-live'); if(!live) return;
   var start=document.getElementById('psv-start'), cover=live.querySelector('.psv-start'), note=document.getElementById('psv-note'), frame=document.getElementById('psv-frame');
-  var shown='hq', started=false;
+  var shown='hq', started=false, stage=document.getElementById('psv-stage'), tryBtn=document.getElementById('psv-try');
+  if(tryBtn&&stage) tryBtn.addEventListener('click',function(){ stage.hidden=false; tryBtn.setAttribute('aria-expanded','true'); stage.scrollIntoView({behavior:'smooth',block:'start'}); start.click(); });
   window.psShow=function(name,el){
     document.querySelectorAll('.psv-tab').forEach(function(t){t.setAttribute('aria-pressed',String(t===el));});
     shown=name;
-    live.querySelectorAll('.psv-still').forEach(function(p){p.classList.toggle('on',p.getAttribute('data-portal')===name);});
     var w=frame.contentWindow; if(started&&w&&w.PXTabs)w.PXTabs.show(name);
   };
   // The whole cover starts the demo, so a tap on the still does what it looks like it should.
@@ -1387,7 +1415,7 @@ document.addEventListener('keydown', function(e) {
     fetch('demo-tabs.html',{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('demo-tabs.html '+r.status);return r.text();}).then(function(t){
       frame.onload=function(){
         var w=frame.contentWindow; if(w&&w.PXTabs&&shown!=='hq')w.PXTabs.show(shown);
-        frame.hidden=false; cover.hidden=true; live.querySelectorAll('.psv-still').forEach(function(p){p.hidden=true;});
+        frame.hidden=false; cover.hidden=true;
         frame.focus({preventScroll:true});
       };
       frame.srcdoc=t;
