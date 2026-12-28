@@ -2744,6 +2744,7 @@ html.pxl #ftab-billing .fx-b-pay .fx-b-btn{width:72px;padding:0}
 html.pxl body,html.pxl body *{text-wrap:pretty}
 html.pxl #ftab-ask .fx-a-sug button{text-wrap:balance}
 @media (max-width:380px){html.pxl .fx-h-contact > div:has(> .fx-h-msg){flex-direction:column!important;align-items:stretch!important}html.pxl .fx-h-contact > div:has(> .fx-h-msg) > *{width:100%!important;justify-content:center!important}}
+#ftab-home .fx-h-maptitle{font:600 18px/24px 'IBM Plex Sans',system-ui,sans-serif!important;letter-spacing:0!important;text-transform:none!important;color:#1e2420!important;margin-bottom:12px!important}#ftab-home .fx-h-maptitle svg{display:none}
 </style>
 
 </head>
@@ -6048,9 +6049,17 @@ function familyInvalidateMap() {
     card.id = 'fx-h-now';
   }
 
+  // MP1: the portal's live map shows whenever the client's home has real coordinates; without them the portal pins a
+  // made up home (P196), so then it stays hidden. Run on every Home, as the portal keeps Home between tabs.
+  function mapRule(map, d) {
+    if (!map || !d) return;
+    var cl = d.client || {}, real = isFinite(parseFloat(cl.latitude)) && isFinite(parseFloat(cl.longitude)) && +cl.latitude !== 0 && +cl.longitude !== 0;
+    map.classList.toggle('fx-h-hide', !real); map.classList.add('fx-h-map');
+    var t = map.firstElementChild; if (t && t.id !== 'home-map-container') t.classList.add('fx-h-maptitle');
+  }
   function layout() {
     var host = $('ftab-home'), d = pd(); if (!host || !d) return;
-    if (host.querySelector('.fx-h-mark')) { var w0 = $('care-week-card'), c0 = host.querySelector('.fx-h-contact') || host.querySelector('.status-card'); if (w0 && c0) c0.after(w0); return; }
+    if (host.querySelector('.fx-h-mark')) { var mc0 = $('home-map-container'); if (mc0) mapRule(mc0.parentNode, d); var w0 = $('care-week-card'), c0 = host.querySelector('.fx-h-contact') || host.querySelector('.status-card'); if (w0 && c0) { var m0 = host.querySelector('.fx-h-map:not(.fx-h-hide)'); (m0 || c0).after(w0); } return; }
     var card = host.querySelector('.status-card'); if (!card) return;
     host.classList.add('fx-h');
     var push = $('push-prompt'), incident = [].slice.call(host.children).filter(function (c) { return /flagged during a recent visit|reviewed and resolved/.test(c.textContent) && c.querySelector('svg'); })[0];
@@ -6079,10 +6088,11 @@ function familyInvalidateMap() {
     if (team) { var cards = team.querySelectorAll('.psw-card'), nm = contact && (contact.querySelector('div[style*="font-weight:600"]') || {}).textContent; team.classList.toggle('fx-h-hide', cards.length === 1 && (cards[0].querySelector('.psw-name') || {}).textContent === nm); }
     if (coord) { var ct = coord.querySelector('.section-title'); if (ct) ct.textContent = 'Messages with the office';
       var sb = coord.querySelector('.msg-send-btn'); if (sb && sb.textContent !== 'Send') { sb.textContent = 'Send'; sb.setAttribute('aria-label', 'Send to the office'); } }
-    // the map only while a visit is under way
-    if (map) map.classList.toggle('fx-h-hide', !(d.today_visit && d.today_visit.time_in && !d.today_visit.time_out));
-    // the order of the pick
-    [incident, card, voice, contact, two, week, push, map, recent, team, coord].forEach(function (n) { if (n && n.parentNode) host.appendChild(n); });
+    // MP1: the portal's live map, where the portal has it (after the caregiver), whenever the client's home has real
+    // coordinates. Without them the portal pins a made up home (P196), so then it stays hidden.
+    if (map) mapRule(map, d);
+    // the order of the pick, with the map back in the portal's place
+    [incident, card, voice, contact, two, map, week, push, recent, team, coord].forEach(function (n) { if (n && n.parentNode) host.appendChild(n); });
     var mk = el('span', 'fx-h-mark'); mk.hidden = true; host.appendChild(mk);
   }
 

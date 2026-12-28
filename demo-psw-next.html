@@ -2989,6 +2989,7 @@ html.pxl .bottom-nav{grid-template-columns:repeat(5,minmax(max-content,1fr))!imp
   .px-sched .px-s-day:last-child{border-radius:0 12px 12px 0}
   .px-sched .px-s-day[aria-pressed="true"],.px-sched .px-s-day.px-s-today{position:relative;z-index:1}
 }
+.px-home .route-card{margin:0!important;border-radius:16px!important}.px-home .route-hd{min-height:56px;box-sizing:border-box}.px-home .route-hd:focus-visible{outline:2px solid #3d7a8a;outline-offset:-2px}
 </style>
 
 </head>
@@ -11180,11 +11181,40 @@ function addCustomTask() {
     $('px-h-checklist').onclick = function () { showSect('checklist'); };
     $('px-h-signout').onclick = function () { openCheckout(); };
     $('px-h-msg-open').onclick = function () { showSect('messages'); };
+    // MP1: the portal's own Today's route card (its map, stops and fold) comes back on Home, under the next visit, as
+    // the portal has it: open until she folds it. Its header is a div, so it gets a button's role, keys and state here.
+    var rc = $('route-card'), nn = $('px-h-none');
+    if (rc && nn) {
+      nn.after(rc);
+      var hd = rc.querySelector('.route-hd');
+      if (hd) {
+        hd.setAttribute('role', 'button'); hd.setAttribute('tabindex', '0'); hd.setAttribute('aria-controls', 'route-body');
+        var sync = function () { hd.setAttribute('aria-expanded', String(!rc.classList.contains('min'))); };
+        sync(); new MutationObserver(sync).observe(rc, { attributes: true, attributeFilter: ['class'] });
+        hd.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (typeof toggleRouteCard === 'function') toggleRouteCard(); } });
+      }
+    }
     root().querySelectorAll('[data-period]').forEach(function (b) {
       b.onclick = function () { setPayCardPeriod(b.getAttribute('data-period')); };
     });
     render();
   }
+  // MP1: the route card's times and hours read as the rest of the rebuilt app: 8:10 a.m., 8.0 h.
+  (function tidyRoute() {
+    var orig = window.renderRouteCard; if (typeof orig !== 'function') return;
+    window.renderRouteCard = function () {
+      var r = orig.apply(this, arguments);
+      try {
+        var s = $('route-hd-s'); if (s) s.textContent = s.textContent.replace(/(\d)h\b/g, '$1\u00a0h');
+        [].slice.call(document.querySelectorAll('#route-stops .route-stop *')).forEach(function (e) {
+          if (e.children.length) return;
+          var t = e.textContent, u = t.replace(/\b(\d{1,2}):(\d{2})\s?(AM|PM)\b/g, function (m, h, mi, ap) { return h + ':' + mi + '\u00a0' + (ap === 'AM' ? 'a.m.' : 'p.m.'); });
+          if (u !== t) e.textContent = u;
+        });
+      } catch (e) {}
+      return r;
+    };
+  })();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
   window.__pxHome = { render: render, isDnr: isDnr, clientFor: clientFor };
 })();
