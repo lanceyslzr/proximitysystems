@@ -366,7 +366,7 @@ html:not(.ps-js) .flow-line { --flow-p: 1; }
 /* PSV2-9 security and the founder. Every word is the homepage's, with the held claims taken out (RECORD-PSV29.md). */
 .ps-secure-sec { padding: 88px 0 96px; }
 .ps-sec-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 40px 0 0; padding: 0; list-style: none; }
-.ps-sec-card { padding: 26px 24px; border: 1px solid var(--ps-line); border-left: 3px solid var(--ps-teal); border-radius: 12px; background: var(--ps-white); }
+.ps-sec-card { padding: 26px 24px; border: 1px solid var(--ps-line); border-radius: 12px; background: var(--ps-white); }
 .ps-sec-card-t { margin: 0 0 10px; color: var(--ps-ink); font-size: 19px; font-weight: 600; line-height: 1.3; }
 .ps-sec-card-b { margin: 0; color: var(--ps-muted); font-size: 15px; line-height: 1.6; }
 .ps-founder-sec { padding: 88px 0; border-top: 1px solid var(--ps-line); background: var(--ps-white); }
@@ -384,6 +384,21 @@ html:not(.ps-js) .flow-line { --flow-p: 1; }
 .ps-founder-figs dd { margin: 0; color: var(--ps-navy); font-size: 30px; font-weight: 500; letter-spacing: -0.02em; font-variant-numeric: tabular-nums lining-nums; }
 /* PSV2-10 the close, the page's #book: one large heading, the offer said once, the button and the phone. Every word is the homepage's. */
 .ps-cta-sec { padding: 112px 0 120px; }
+/* WEB4 the sections take turns, so each one reads as its own (the owner's pick B, 2026-12-28). Grey and white
+   alternate; each section's cards take the other colour; the problem and the founder sit on navy, in the demo band's
+   own navy styles, so the page has dark stops at the problem, the demo invite, the founder and the footer. */
+#reviews, #pricing, #how, #security, #book { background: var(--ps-white); border-top: 1px solid var(--ps-line); border-bottom: 1px solid var(--ps-line); }
+#product { background: var(--ps-page); border-top: 0; border-bottom: 0; }
+#reviews .ps-review, #pricing .ps-plan:not(.ps-plan-featured), #pricing .bld-compact-panel, #security .ps-sec-card { background: var(--ps-page); }
+#reviews .ps-stars { color: #7A5C17; }
+#product .flow-wrap { background: var(--ps-white); }
+#problem, #founder { background: var(--ps-navy); border-top: 0; border-bottom: 1px solid var(--ps-navy-line); }
+#problem .ps-h2, #problem .ps-pain-t, #problem .ps-pain-close, #founder h2, #founder dd, #founder cite, #founder blockquote { color: var(--ps-white); }
+#problem .ps-h2 em, #founder h2 em { color: var(--ps-navy-muted); }
+#problem .ps-lead, #problem .ps-pain-d, #founder p, #founder dt, #founder figcaption, #founder figcaption span, #founder li { color: var(--ps-navy-muted); }
+#problem .ps-pains li { border-top-color: var(--ps-navy-frame); }
+#problem .ps-pain-g { color: var(--ps-gold); }
+#founder * { border-color: var(--ps-navy-frame); }
 .ps-cta { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 56px; align-items: end; }
 .ps-cta-h2 { margin: 0; color: var(--ps-navy); font-size: var(--ps-fs-display); font-weight: 500; line-height: 1.04; letter-spacing: -0.035em; }
 .ps-cta-h2 em { color: var(--ps-gold-text); font-style: normal; }
