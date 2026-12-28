@@ -415,6 +415,8 @@ button { touch-action: manipulation; }
 #product { background: var(--ps-page); border-top: 0; border-bottom: 0; }
 #reviews .ps-review, #pricing .ps-plan:not(.ps-plan-featured), #pricing .bld-compact-panel, #security .ps-sec-card { background: var(--ps-page); }
 #reviews .ps-stars { color: #7A5C17; }
+/* WEB7 (2026-12-28): the two security cards only the server could prove are out; the one card left spans the text column. */
+#security .ps-sec-cards { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
 #problem, #founder { background: var(--ps-navy); border-top: 0; border-bottom: 1px solid var(--ps-navy-line); }
 #problem .ps-h2, #problem .ps-pain-t, #problem .ps-pain-close, #founder h2, #founder dd, #founder cite, #founder blockquote { color: var(--ps-white); }
 #problem .ps-h2 em, #founder h2 em { color: var(--ps-navy-muted); }
@@ -907,7 +909,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
       <div class="ps-apps-grp ps-apps-psw"><h3 class="ps-apps-who"><i class="ps-c-psw" aria-hidden="true"></i>For your caregivers</h3><ul class="ps-apps-list"><li>The next visit and one Sign In button.</li><li>The care plan and safety facts before she goes in.</li><li>A checklist, then a short check out.</li><li>Schedule, messages, pay and papers.</li><li>English or French.</li></ul></div>
       <div class="ps-apps-grp ps-apps-fam"><h3 class="ps-apps-who"><i class="ps-c-fam" aria-hidden="true"></i>For families</h3><ul class="ps-apps-list"><li>When the caregiver arrives, with an alert.</li><li>Every visit, coming up and done.</li><li>The care plan and health facts.</li><li>An assistant for questions.</li><li>What is still to pay, and how.</li></ul></div>
     </div>
-    <div class="ps-apps-web"><p><strong>And your website.</strong> A site with a chat that answers families’ questions and books calls around the clock, wired into HQ.</p><span class="ps-apps-tag">Free add-on</span></div>
+    <div class="ps-apps-web"><p><strong>And your website.</strong> A site built for your agency, with a chat that answers families’ questions.</p><span class="ps-apps-tag">Free add-on</span></div>
   </div>
 </section>
 <section class="ps-sec ps-how-sec" id="how" aria-labelledby="howTitle">
@@ -955,14 +957,6 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
       <p class="ps-lead">Home care runs on personal health information. Most small-agency tools treat that as an afterthought. We built Proximity Systems around it from day one.</p>
     </div>
     <ul class="ps-sec-cards">
-      <li class="ps-sec-card">
-        <h3 class="ps-sec-card-t">PHIPA-conscious by design</h3>
-        <p class="ps-sec-card-b">Client and caregiver names are replaced with codes before visit notes, summaries and family chat reach our AI, then restored in what comes back.</p>
-      </li>
-      <li class="ps-sec-card">
-        <h3 class="ps-sec-card-t">Hardened infrastructure</h3>
-        <p class="ps-sec-card-b">Invoices and pay stubs need a signed in session.</p>
-      </li>
       <li class="ps-sec-card">
         <h3 class="ps-sec-card-t">Built in Ontario, by a PSW</h3>
         <p class="ps-sec-card-b">Built in Mississauga by a personal support worker with eight years in home care, and used every day to run a live agency. Designed around Canadian privacy law.</p>
