@@ -6856,7 +6856,9 @@ body .topbar,body .stats-strip,body #sidebar,body #sidebar-overlay,body #sidebar
 /* Section 4, profit and the agency counts */
 .nx-t-period{display:flex;flex-direction:column;gap:16px}
 .nx-t-big{font-size:28px;line-height:36px;font-weight:600;color:#1e2420}.nx-t-up{color:#387444}.nx-t-down{color:#b3261e}
-.nx-t-left{align-self:flex-start;padding:0 12px;margin-left:-12px}
+/* The design system's rule (the owner's pick A, 2026-12-29): an action standing on its own is an outlined button; a text
+   button is used only beside a filled or outlined one (Cancel, Not now, Edit times next to Verify). */
+.nx-t-left{align-self:flex-start}
 .nx-t-seg{display:inline-flex;padding:2px;border-radius:12px;background:#f2f0eb}.nx-t-seg[hidden]{display:none}
 .nx-t-seg .nx-btn{min-height:44px;padding:0 12px;border:0;background:transparent;color:#2c5d6b;font-size:14px;line-height:20px;border-radius:10px}
 .nx-t-seg .nx-btn[aria-pressed="true"]{background:#ffffff;color:#1e2420;font-weight:600;box-shadow:0 1px 2px rgba(30,36,32,.16)}
@@ -7618,13 +7620,13 @@ html:has(#sect-hq-forms.active),body:has(#sect-hq-forms.active){background:#faf8
 <ul class="nx-t-maplist" id="nx-t-maplist"></ul>
 </section>
 <section class="nx-card nx-t-needs" id="nx-t-needs" aria-labelledby="nx-t-needsh">
-<div class="nx-t-cardhead"><h2 id="nx-t-needsh">Needs you <span class="nx-muted nx-t-sub" id="nx-t-needsub"></span></h2><button type="button" class="nx-btn nx-btn-t" id="nx-t-needsre">Refresh</button></div>
+<div class="nx-t-cardhead"><h2 id="nx-t-needsh">Needs you <span class="nx-muted nx-t-sub" id="nx-t-needsub"></span></h2><button type="button" class="nx-btn nx-btn-s" id="nx-t-needsre">Refresh</button></div>
 <div class="nx-t-items" id="nx-t-items"></div>
 </section>
 <section class="nx-card nx-t-period" id="nx-t-period" aria-labelledby="nx-t-perh">
 <div class="nx-t-cardhead"><h2 id="nx-t-perh">Profit</h2><div class="nx-t-seg" id="nx-t-seg" role="group" aria-label="Pay period"><button type="button" class="nx-btn" data-v="now">This period</button><button type="button" class="nx-btn" data-v="last">Last period</button></div></div>
 <div class="nx-t-who"><span class="nx-t-big" id="nx-t-profit"></span><span class="nx-muted" id="nx-t-plabel"></span></div>
-<button type="button" class="nx-btn nx-btn-t nx-t-left" id="nx-t-rev">View revenue</button>
+<button type="button" class="nx-btn nx-btn-s nx-t-left" id="nx-t-rev">View revenue</button>
 <h3 class="nx-t-h3s" id="nx-t-glh">Across the agency</h3>
 <div class="nx-t-glance" id="nx-t-glance" aria-labelledby="nx-t-glh"></div>
 </section>
@@ -8441,7 +8443,7 @@ html:has(#sect-hq-forms.active),body:has(#sect-hq-forms.active){background:#faf8
 <section class="nx-v-sec" aria-labelledby="nx-v-wh">
 <div class="nx-s-bar"><h2 class="nx-s-sp" id="nx-v-wh">To verify this week</h2><span class="nx-muted" id="nx-v-wsub"></span></div>
 <div class="nx-v-list" id="nx-v-week"></div>
-<button type="button" class="nx-btn nx-btn-t nx-v-more2" id="nx-v-earlier" aria-expanded="false" aria-controls="nx-v-earlist" hidden></button>
+<button type="button" class="nx-btn nx-btn-s nx-v-more2" id="nx-v-earlier" aria-expanded="false" aria-controls="nx-v-earlist" hidden></button>
 <div class="nx-v-list" id="nx-v-earlist" hidden></div>
 </section>
 </div>
@@ -9062,7 +9064,7 @@ html:has(#sect-hq-forms.active),body:has(#sect-hq-forms.active){background:#faf8
 <div class="nx-ac-acts"><button type="button" class="nx-btn nx-btn-s" id="nx-ac-seq">Send due emails now</button></div>
 <p class="nx-ac-out" id="nx-ac-sout" role="status"></p>
 <div><h3>Privacy clean up</h3><p class="nx-ac-hint">Removes the personal details of clients inactive 7 years and caregivers inactive 3 years, and deletes activity older than 2 years. It runs by itself every month. The audit log is never deleted.</p></div>
-<div class="nx-ac-acts" id="nx-ac-racts"><button type="button" class="nx-btn nx-btn-t" id="nx-ac-ret">Run it now</button></div>
+<div class="nx-ac-acts" id="nx-ac-racts"><button type="button" class="nx-btn nx-btn-s" id="nx-ac-ret">Run it now</button></div>
 <div class="nx-ac-confirm" id="nx-ac-rconf" hidden><span>Run the privacy clean up now? Details it removes cannot be brought back.</span><button type="button" class="nx-btn nx-btn-p" id="nx-ac-ry">Run it</button><button type="button" class="nx-btn nx-btn-t" id="nx-ac-rn">Not now</button></div>
 <p class="nx-ac-out" id="nx-ac-rout" role="status"></p>
 </section>
@@ -9182,7 +9184,7 @@ html:has(#sect-hq-forms.active),body:has(#sect-hq-forms.active){background:#faf8
 <div class="nx-s-attn" id="nx-s-attn" aria-live="polite"></div>
 <div class="nx-s-bar">
 <div class="nx-seg" role="group" aria-label="View"><button type="button" data-v="grid">Week</button><button type="button" data-v="cal">Calendar</button><button type="button" data-v="day">Day</button></div>
-<div class="nx-s-wk"><button type="button" class="nx-btn nx-btn-t" id="nx-s-prev" aria-label="Previous week">&#8249;</button><b id="nx-s-wklabel"></b><button type="button" class="nx-btn nx-btn-t" id="nx-s-next" aria-label="Next week">&#8250;</button><button type="button" class="nx-btn nx-btn-t" id="nx-s-this">This week</button></div>
+<div class="nx-s-wk"><button type="button" class="nx-btn nx-btn-s" id="nx-s-prev" aria-label="Previous week">&#8249;</button><b id="nx-s-wklabel"></b><button type="button" class="nx-btn nx-btn-s" id="nx-s-next" aria-label="Next week">&#8250;</button><button type="button" class="nx-btn nx-btn-s" id="nx-s-this">This week</button></div>
 <span class="nx-s-sp"></span>
 <button type="button" class="nx-btn nx-btn-s nx-s-ph" id="nx-s-filters" aria-expanded="false" aria-controls="nx-s-flt">Filters</button>
 <div class="nx-s-flt" id="nx-s-flt">
@@ -26307,7 +26309,7 @@ if ('serviceWorker' in navigator) {
     rows.forEach(function (r) { box.appendChild(card(r)); });
     var foot = $('nx-t-foot'); foot.textContent = '';
     foot.appendChild(document.createTextNode(total > rows.length ? (total - rows.length) + ' more today, in the schedule.' : rows.length ? 'Nothing else is booked today.' : ''));
-    var wk = el('button', 'nx-btn nx-btn-t', total > rows.length ? 'View schedule' : 'See the week'); wk.type = 'button'; wk.addEventListener('click', function () { showSect('schedule'); }); foot.appendChild(wk);
+    var wk = el('button', 'nx-btn nx-btn-s', total > rows.length ? 'View schedule' : 'See the week'); wk.type = 'button'; wk.addEventListener('click', function () { showSect('schedule'); }); foot.appendChild(wk);
     banners(); needs(); period();
   }
 
@@ -26822,7 +26824,7 @@ if ('serviceWorker' in navigator) {
   }
   function gpsDraw() {
     var box = $('nx-v-gps'); if (!box) return; box.textContent = ''; $('nx-v-gsub').textContent = '';
-    var again = function (label) { var b = el('button', 'nx-btn nx-btn-t nx-v-left', label); b.type = 'button'; b.addEventListener('click', gpsLoad); return b; };
+    var again = function (label) { var b = el('button', 'nx-btn nx-btn-s nx-v-left', label); b.type = 'button'; b.addEventListener('click', gpsLoad); return b; };
     if (gps.loading && !gps.r) { box.appendChild(el('p', 'nx-muted', 'Loading the check ins.')); return; }
     var r = gps.r; if (!r) return;
     if (!r.ok) { var ended = r.status === 401 || r.status === 403;
@@ -27642,7 +27644,7 @@ if ('serviceWorker' in navigator) {
     var closed = by('converted').concat(by('dead'), by('other')).filter(match).sort(newest);
     if (closed.length) {
       var cs = el('section', 'nx-l-grp'), bar = el('div', 'nx-s-bar'), h = el('h2', 'nx-l-sp', 'Closed');
-      var tb = el('button', 'nx-btn nx-btn-t', state.closed || q ? 'Hide' : 'Show ' + closed.length); tb.type = 'button'; tb.setAttribute('aria-expanded', String(state.closed || !!q));
+      var tb = el('button', 'nx-btn nx-btn-s', state.closed || q ? 'Hide' : 'Show ' + closed.length); tb.type = 'button'; tb.setAttribute('aria-expanded', String(state.closed || !!q));
       tb.addEventListener('click', function () { state.closed = !state.closed; render(); });
       bar.appendChild(h); if (!q) bar.appendChild(tb); cs.appendChild(bar);
       var c = by('converted').filter(match).length, d = by('dead').filter(match).length, o = by('other').filter(match).length;
@@ -28127,7 +28129,7 @@ if ('serviceWorker' in navigator) {
         } else lines.push('Hours did not load.');
         var b = [btn('nx-btn-s', 'Message', function () { openPSWMsg(name); }, 'Message ' + name), btn('nx-btn-s', 'Add a shift', function () { addShift(name); }, 'Add a shift for ' + name)];
         if (x.p.status === 'pending_review' || x.p.status === 'invited') b.push(btn('nx-btn-s', 'Approve', function () { approvePSW(name); }, 'Approve ' + name));
-        b.push(btn('nx-btn-t', 'Open', function () { openPage(x.p.id || name); }, 'Open ' + name));
+        b.push(btn('nx-btn-s', 'Open', function () { openPage(x.p.id || name); }, 'Open ' + name));
         e.appendChild(row(name, initials(name), lines, amt, b));
       });
     if (!info.length) e.appendChild(el('p', 'nx-b-empty', 'No caregivers yet. Invite one to start.'));
@@ -28506,7 +28508,7 @@ if ('serviceWorker' in navigator) {
       lines.push('Family. ' + (waiting ? when(x.last.created_at) + ', not answered.' : dot(when(x.last.created_at))) + (x.f.c && x.f.c.portal_slug ? '' : ' This family has no portal link yet, so the conversation cannot be opened.'));
     }
     var can = x.kind === 'cg' || (x.f.c && x.f.c.portal_slug);
-    var b = can ? [mk(btn(waiting ? 'nx-btn-p' : 'nx-btn-t', waiting ? 'Reply' : 'Open', function () { openThread(x); }, (waiting ? 'Reply to ' : 'Open the conversation with ') + x.name), x.key)] : [];
+    var b = can ? [mk(btn(waiting ? 'nx-btn-p' : 'nx-btn-s', waiting ? 'Reply' : 'Open', function () { openThread(x); }, (waiting ? 'Reply to ' : 'Open the conversation with ') + x.name), x.key)] : [];
     return row(x.key, x.name, lines, b, waiting && x.kind === 'cg' && x.unread > 0);
   }
   function markOpen() { [].slice.call(document.querySelectorAll('#nx-m-list .nx-b-row')).forEach(function (r) { r.classList.toggle('nx-m-on', !!state.open && r.getAttribute('data-thread') === state.open.key); }); }
@@ -28709,7 +28711,7 @@ if ('serviceWorker' in navigator) {
     w.appendChild(t); h.appendChild(w);
     var who = f.psw_name + '\u2019s ' + typeLabel(f.form_type).toLowerCase();
     if (f.status === 'submitted') h.appendChild(mk(btn('nx-btn-p', 'Answer', function () { openForm(f.id); }, 'Answer ' + who), f.id));
-    else h.appendChild(mk(btn('nx-btn-t', 'Open', function () { openForm(f.id); }, 'Open ' + who), f.id));
+    else h.appendChild(mk(btn('nx-btn-s', 'Open', function () { openForm(f.id); }, 'Open ' + who), f.id));
     r.appendChild(h); return r;
   }
   function mk(b, id) { b.setAttribute('data-focus', id); return b; }
@@ -29065,7 +29067,7 @@ if ('serviceWorker' in navigator) {
     if (st === 'hired' || st === 'active') return { g: 'hired', pill: st === 'active' ? 'Active' : 'Hired', cls: 'nx-p-on', line: a.hired_at ? 'Hired ' + when(a.hired_at) : 'Hired', step: 'login' };
     return { g: 'other', pill: cap(String(st).replace(/_/g, ' ')), cls: 'nx-p-done', line: 'Applied ' + when(a.created_at), step: null };
   }
-  var STEP = { qualify: ['Qualify', 'p'], resend: ['Send the link again', 't'], review: ['Review documents', 'p'], hire: ['Hire and give login', 'p'], hire2: ['Hire and give login', 's'], login: ['Send their login', 's'] };
+  var STEP = { qualify: ['Qualify', 'p'], resend: ['Send the link again', 's'], review: ['Review documents', 'p'], hire: ['Hire and give login', 'p'], hire2: ['Hire and give login', 's'], login: ['Send their login', 's'] };
 
   function badge() {
     var n = (state.apps || []).filter(function (a) { return stage(a).g === 'needs'; }).length, b = $('nx-a-badge');

@@ -2866,6 +2866,11 @@ html.pxl .drawer-overlay,html.pxl #drawer-overlay{background:rgba(30,36,32,.4)!i
 .px-sched .px-s-arrow{min-width:44px;padding:0;font-size:20px}
 .px-sched .px-s-week{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
 .px-sched .px-s-dayline{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+/* A Schedule card's way to her page: a row along the card's foot with an arrow (no loose words, pick A, 2026-12-29). */
+.px-sched .px-s-card{overflow:hidden}
+.px-sched .px-s-info{align-self:stretch;width:auto;max-width:none;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px;margin:0 -16px -16px;padding:0 16px;border:0;border-top:1px solid rgba(30,36,32,.12);background:transparent;font:inherit;font-size:16px;font-weight:600;color:#2c5d6b;text-align:left;cursor:pointer}
+.px-sched .px-s-info:active{background:#f4f6f5}
+.px-sched .px-s-info svg{flex:none}
 .px-sched .px-s-dayline .px-pill{white-space:nowrap}
 .px-sched .px-s-dayline .px-pill[hidden]{display:none}
 .px-sched .px-s-day{min-height:60px;padding:0;border:1px solid rgba(30,36,32,.12);border-radius:12px;background:#ffffff;font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#1e2420;cursor:pointer}
@@ -11574,7 +11579,11 @@ function addCustomTask() {
         two.appendChild(btn('px-btn', 'Can\u2019t make it', function () { openCancelShift(b.id || '', safe, b.scheduled_date, b.scheduled_time || ''); }));
         card.appendChild(two);
       }
-      card.appendChild(btn('px-link px-s-info', 'Client info and care notes', function () { openClientSheetByName(safe); }));
+      // The design system's rule (pick A, 2026-12-29): no loose words. Opening her page is a row along the card's foot
+      // with an arrow, the same as a row that goes somewhere.
+      var info = btn('px-s-info', 'Client info and care notes', function () { openClientSheetByName(safe); });
+      info.insertAdjacentHTML('beforeend', '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg>');
+      card.appendChild(info);
       box.appendChild(card);
     });
   }
