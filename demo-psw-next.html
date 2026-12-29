@@ -2708,6 +2708,11 @@ html:has(#sect-home.active),html:has(#sect-home.active) body{background:#faf8f4}
 #sect-home > :not(#px-home):not(#ptr-spinner){display:none!important}
 .px-home{display:flex;flex-direction:column;gap:16px;padding:16px 16px 24px;max-width:560px;margin:0 auto}
 .px-home .px-h-head{display:flex;flex-direction:column;gap:2px}
+/* The day at a glance (design system parts, 2026-12-29): the date, a done pill and today's hours on one line, wrapping whole. */
+.px-home .px-h-dayline{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.px-home .px-h-dayline .px-pill{white-space:nowrap}
+.px-home .px-h-dayline .px-sm{white-space:nowrap}
+.px-home .px-h-dayline [hidden]{display:none}
 .px-home .px-h-msg{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .px-home #px-h-banners:empty{display:none}
 .px-home .px-h-quick{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -2860,6 +2865,9 @@ html.pxl .drawer-overlay,html.pxl #drawer-overlay{background:rgba(30,36,32,.4)!i
 .px-sched .px-s-nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .px-sched .px-s-arrow{min-width:44px;padding:0;font-size:20px}
 .px-sched .px-s-week{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.px-sched .px-s-dayline{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.px-sched .px-s-dayline .px-pill{white-space:nowrap}
+.px-sched .px-s-dayline .px-pill[hidden]{display:none}
 .px-sched .px-s-day{min-height:60px;padding:0;border:1px solid rgba(30,36,32,.12);border-radius:12px;background:#ffffff;font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#1e2420;cursor:pointer}
 .px-sched .px-s-day small{font-size:14px;line-height:18px;color:#4a5550}.px-sched .px-s-day b{font-size:18px;line-height:22px}
 .px-sched .px-s-day i{width:6px;height:6px;border-radius:50%;background:#3d7a8a}.px-sched .px-s-day i.px-s-none{background:transparent}
@@ -3147,7 +3155,7 @@ html.pxl .bottom-nav{grid-template-columns:repeat(5,minmax(max-content,1fr))!imp
 <div class="section active ptr-wrap" id="sect-home">
 <div class="px px-home" id="px-home">
 <div id="px-h-banners"></div>
-<div class="px-h-head"><h1 id="px-h-greet">Hello</h1><p class="px-sm px-muted" id="px-h-day"></p></div>
+<div class="px-h-head"><h1 id="px-h-greet">Hello</h1><div class="px-h-dayline"><p class="px-sm px-muted" id="px-h-day"></p><span class="px-pill" id="px-h-prog" hidden></span><span class="px-sm px-muted" id="px-h-dayhrs" hidden></span></div></div>
 <section class="px-card" id="px-h-active" aria-labelledby="px-h-active-who" hidden>
 <div class="px-row"><span class="px-pill px-on">On shift</span><span class="px-sm px-muted" id="px-h-active-time"></span></div>
 <h2 id="px-h-active-who"></h2>
@@ -10958,7 +10966,7 @@ function addCustomTask() {
 <div class="px-s-nav"><button type="button" class="px-btn px-s-arrow" id="px-s-prev" aria-label="Last week">&#8249;</button><b id="px-s-range" aria-live="polite"></b><button type="button" class="px-btn px-s-arrow" id="px-s-next" aria-label="Next week">&#8250;</button></div>
 <div class="px-s-week" id="px-s-week" role="group" aria-label="Days of the week"></div>
 <div class="px-s-sum" id="px-s-sum" hidden><span class="px-sm px-muted">This week</span><b id="px-s-sum-text"></b></div>
-<div><h2 id="px-s-day"></h2><p class="px-sm px-muted" id="px-s-total"></p></div>
+<div><h2 id="px-s-day"></h2><div class="px-s-dayline"><span class="px-pill" id="px-s-prog" hidden></span><p class="px-sm px-muted" id="px-s-total"></p></div></div>
 <div class="px-s-cards" id="px-s-cards"></div>
 <button type="button" class="px-btn" id="px-s-add">+ Add a shift</button>
 </div>
@@ -11027,6 +11035,7 @@ function addCustomTask() {
     return Math.floor(all / 60) + ':' + (all % 60);
   }
   function hours(minutes) { return (Math.round((minutes || 0) / 6) / 10).toFixed(1) + ' h'; }
+  function nbh(t) { return String(t).replace(/(\d) h\b/, '$1\u00a0h'); }
   function money(n) { return '$' + Math.round(n || 0).toLocaleString('en-CA'); }
   // The portal's own let globals live in the shared global scope, not on window. The page's policy has no
   // unsafe-eval, so each is read by name.
@@ -11075,7 +11084,15 @@ function addCustomTask() {
     var t = today();
     var todays = ((sd && sd.bookings) || []).filter(function (b) { return b.scheduled_date === t && b.status !== 'cancelled' && b.status !== 'on_hold'; });
     var total = window._homeTotal || 0, left = Math.max(0, total - (window._homeDone || 0));
-    $('px-h-day').textContent = day + (sd ? ' \u00b7 ' + (total === 0 ? 'No visits today' : left === 0 ? 'All visits done' : left + ' visit' + (left === 1 ? '' : 's') + ' left today') : '');
+    // The day at a glance (design system parts, 2026-12-29): the date, then how many of today's visits are done, from the
+    // portal's own counts (updateTodayProgress: every booking today, and the visits with a time out), then today's hours
+    // from the bookings that will run (not cancelled, not on hold).
+    $('px-h-day').textContent = day;
+    var prog = $('px-h-prog'), hrs = $('px-h-dayhrs');
+    var dayMin = todays.reduce(function (s, b) { return s + (b.duration_minutes || 0); }, 0);
+    prog.hidden = !sd || total === 0; hrs.hidden = !sd;
+    if (sd && total > 0) { prog.className = 'px-pill ' + (left === 0 ? 'px-on' : 'px-next'); prog.textContent = left === 0 ? 'All done' : left === total ? total + ' visit' + (total === 1 ? '' : 's') + ' today' : (total - left) + ' of ' + total + ' done'; }
+    if (sd) hrs.textContent = total === 0 ? 'No visits today' : nbh(hours(dayMin)) + (left === total ? '' : ' today');
 
     // On shift: the portal's activeVisit decides, as updateShiftUI does.
     var a = $('px-h-active');
@@ -11513,6 +11530,11 @@ function addCustomTask() {
     var dayV = visits.filter(function (v) { return v.visit_date === sel; });
     var tH = dayBk.filter(function (b) { return b.status !== 'cancelled'; }).reduce(function (s, b) { return s + (b.duration_minutes || 0) / 60; }, 0);
     $('px-s-total').textContent = tH > 0 ? tH.toFixed(1) + ' h scheduled' : '';
+    // The day at a glance (design system parts, 2026-12-29): on today, the same done count Home shows, from the portal's
+    // own updateTodayProgress (every booking today, and the visits with a time out).
+    var pg = $('px-s-prog'), tot = window._homeTotal || 0, dn = window._homeDone || 0;
+    pg.hidden = !(isToday && tot > 0);
+    if (!pg.hidden) { pg.className = 'px-pill ' + (dn >= tot ? 'px-on' : 'px-next'); pg.textContent = dn >= tot ? 'All done' : dn === 0 ? tot + ' visit' + (tot === 1 ? '' : 's') + ' today' : dn + ' of ' + tot + ' done'; }
 
     var box = $('px-s-cards'); box.textContent = '';
     if (!dayBk.length && !dayV.length) { box.appendChild(el('p', 'px-card px-sm px-muted px-s-empty', 'No shifts scheduled')); return; }
@@ -11931,7 +11953,7 @@ function addCustomTask() {
     if (c.care_directives || c.dnr || c.requires_two_psw) {
       var h = el('div', 'px-c-heads'); h.appendChild(el('b', null, 'Before you go in'));
       if (c.requires_two_psw) {
-        var w = el('div', 'px-c-two-psw'); w.appendChild(el('span', 'px-c-dnrline', '2-Person Visit Required' + (c.two_psw_reason ? ' \u00b7 ' + c.two_psw_reason : '')));
+        var w = el('div', 'px-c-two-psw'); w.appendChild(el('span', 'px-c-dnrline', '2 people needed' + (c.two_psw_reason ? ' \u00b7 ' + c.two_psw_reason : '')));
         w.appendChild(el('span', 'px-sm', 'This client requires two PSWs present for safety. Do not perform this visit alone.'));
         var sd2 = g(), me = (function () { try { return pswName; } catch (e) { return ''; } })();
         var joint = ((sd2 && sd2.bookings) || []).filter(function (x) { return x.scheduled_date === today() && String(x.client_name || '').toLowerCase() === full.toLowerCase() && x.assigned_to && x.assigned_to !== me; })[0];
@@ -11941,7 +11963,7 @@ function addCustomTask() {
           w.appendChild(pr); }
         h.appendChild(w);
       }
-      if (c.dnr) h.appendChild(el('span', 'px-c-dnrline', 'DNR ON FILE \u00b7 Do Not Resuscitate'));
+      if (c.dnr) h.appendChild(el('span', 'px-c-dnrline', 'DNR order on file \u00b7 Do not resuscitate'));   // sentence case, not capitals (design system Never list, 2026-12-29); the same words as Home's DNR order pill
       if (c.care_directives) h.appendChild(el('span', 'px-sm', c.care_directives));
       out.appendChild(h);
     }
