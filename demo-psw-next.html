@@ -2710,7 +2710,13 @@ html:has(#sect-home.active),html:has(#sect-home.active) body{background:#faf8f4}
 .px-home .px-h-head{display:flex;flex-direction:column;gap:2px}
 .px-home .px-h-msg{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .px-home #px-h-banners:empty{display:none}
-.px-home .px-h-quick{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+.px-home .px-h-quick{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+/* The owner's pick A (2026-12-29): the four messages to the office are one group, under a heading, as tiles that look tappable. */
+.px-home .px-h-tell{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid rgba(30,36,32,.12)}
+.px-home .px-h-tell-h{margin:0;font-size:14px;line-height:20px;font-weight:600;color:#1e2420}
+.px .px-chip{min-height:44px;padding:0 8px;border:1px solid rgba(30,36,32,.12);border-radius:10px;background:#f4f6f5;font:inherit;font-size:15px;line-height:20px;font-weight:500;color:#2c5d6b;text-align:center;cursor:pointer}
+.px .px-chip:active{background:#e9f1f3}
+.px .px-chip[aria-expanded="true"]{border-color:#3d7a8a;background:#e9f1f3}
 .px-home #px-h-later-list{display:flex;flex-direction:column;gap:8px}
 /* The visit flow: Confirm Sign In covers the screen, as the portal's own overlay does, with its buttons docked. */
 .px [tabindex="-1"]:focus{outline:none}
@@ -3157,7 +3163,7 @@ html.pxl .bottom-nav{grid-template-columns:repeat(5,minmax(max-content,1fr))!imp
 <div class="px-row" id="px-h-safe"></div>
 <button type="button" class="px-go" id="px-h-signin">Sign In</button>
 <div class="px-two"><button type="button" class="px-btn" id="px-h-dir">Directions</button><button type="button" class="px-btn" id="px-h-cant">I can&#8217;t make it</button></div>
-<div class="px-h-quick"><button type="button" class="px-link" id="px-h-omw">On my way</button><button type="button" class="px-link" id="px-h-late" aria-expanded="false" aria-controls="px-h-latepick">Running late</button><button type="button" class="px-link" id="px-h-agree">Agree a time</button><button type="button" class="px-link" id="px-h-nothome">Client not home</button></div>
+<div class="px-h-tell" role="group" aria-labelledby="px-h-tell-h"><p class="px-h-tell-h" id="px-h-tell-h">Tell the office</p><div class="px-h-quick"><button type="button" class="px-chip" id="px-h-omw">On my way</button><button type="button" class="px-chip" id="px-h-late" aria-expanded="false" aria-controls="px-h-latepick">Running late</button><button type="button" class="px-chip" id="px-h-agree">Agree a time</button><button type="button" class="px-chip" id="px-h-nothome">Client not home</button></div></div>
 <div class="px-row" id="px-h-latepick" hidden><span class="px-sm px-muted">How late?</span><button type="button" class="px-btn" data-late="10">10 min</button><button type="button" class="px-btn" data-late="15">15 min</button><button type="button" class="px-btn" data-late="20">20 min</button><button type="button" class="px-btn" data-late="30">30 min</button></div>
 </section>
 <section class="px-card" id="px-h-none" hidden><h2>No more visits today</h2><p class="px-sm px-muted" id="px-h-none-sub"></p></section>
