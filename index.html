@@ -398,6 +398,12 @@ button { touch-action: manipulation; }
 .ps-sec-card { padding: 26px 24px; border: 1px solid var(--ps-line); border-radius: 12px; background: var(--ps-white); }
 .ps-sec-card-t { margin: 0 0 10px; color: var(--ps-ink); font-size: 19px; font-weight: 600; line-height: 1.3; }
 .ps-sec-card-b { margin: 0; color: var(--ps-muted); font-size: 15px; line-height: 1.6; }
+/* PS2 (2026-12-30). The three security points are rows, not three boxes in a row: title on the left, the
+   detail on the right, a rule between them. On phones they stack. */
+.ps-sec-cards { display: block; margin: 40px 0 0; border-top: 1px solid var(--ps-line); }
+.ps-sec-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px 40px; padding: 24px 0; border: 0; border-bottom: 1px solid var(--ps-line); border-radius: 0; background: none; }
+.ps-sec-card-t { margin: 0; }
+@media (max-width: 760px) { .ps-sec-card { grid-template-columns: minmax(0, 1fr); } }
 .ps-founder-sec { padding: 88px 0; border-top: 1px solid var(--ps-line); background: var(--ps-white); }
 .ps-founder { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 56px; align-items: center; }
 .ps-founder-quote { margin: 0; }
@@ -418,7 +424,7 @@ button { touch-action: manipulation; }
    own navy styles, so the page has dark stops at the problem, the demo invite, the founder and the footer. */
 #reviews, #pricing, #how, #security, #book { background: var(--ps-white); border-top: 1px solid var(--ps-line); border-bottom: 1px solid var(--ps-line); }
 #product { background: var(--ps-page); border-top: 0; border-bottom: 0; }
-#reviews .ps-review, #pricing .ps-plan:not(.ps-plan-featured), #pricing .bld-compact-panel, #security .ps-sec-card { background: var(--ps-page); }
+#reviews .ps-review, #pricing .ps-plan:not(.ps-plan-featured), #pricing .bld-compact-panel { background: var(--ps-page); }  /* PS2: #security .ps-sec-card left out, the security points are rows with no box */
 #reviews .ps-stars { color: #7A5C17; }
 #problem, #founder { background: var(--ps-navy); border-top: 0; border-bottom: 1px solid var(--ps-navy-line); }
 #problem .ps-h2, #problem .ps-pain-t, #problem .ps-pain-close, #founder h2, #founder dd, #founder cite, #founder blockquote { color: var(--ps-white); }
@@ -555,14 +561,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
   .ix-overlay { padding: 0; }
   .ix-modal { width: 100%; height: 100dvh; border: 0; border-radius: 0; }
 }
-/* PSV2-16 section 3, Lance's pick "Headings only": each section heading rises 8 px and fades in once as it reaches
-   view, its emphasised half 0.15 s after. Only when the script ran and motion is allowed (ps-rv on html); without it
-   every heading is simply there. The hero headline is left still. */
-.ps-rv .ps-reveal { transition: opacity .5s ease-out, transform .5s cubic-bezier(.2,.7,.2,1); }
-.ps-rv .ps-reveal em { transition: opacity .5s ease-out .15s; }
-.ps-rv .ps-reveal:not(.in) { opacity: 0; transform: translateY(8px); }
-.ps-rv .ps-reveal:not(.in) em { opacity: 0; }
-@media print { .ps-rv .ps-reveal, .ps-rv .ps-reveal em { opacity: 1 !important; transform: none !important; } }
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .ps-btn, .ps-pill { transition: none; }
@@ -570,6 +569,47 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
   .bld-cp-btn { transition: none; }
   .ix-bubble { transition: none; }
   .ix-typing span { animation: none; }
+}
+
+/* PS4 (2026-12-30). The builder sits behind one button, under the three plans. Shown only with the script, like the
+   builder itself. */
+.ps-bld-more { display: none; margin: 32px 0 0; }
+.ps-js .ps-bld-more { display: block; }
+.ps-bld-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; min-height: 52px; padding: 10px 20px; border: 1px solid var(--ps-line); border-radius: 12px; background: var(--ps-white); color: var(--ps-muted); font-size: 15px; cursor: pointer; list-style: none; }
+.ps-bld-sum::-webkit-details-marker { display: none; }
+.ps-bld-sum span { color: var(--ps-navy); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.ps-bld-sum:hover { border-color: var(--ps-navy); }
+.ps-bld-sum:focus-visible { outline: 2px solid var(--ps-navy); outline-offset: 2px; }
+.ps-bld-more[open] .ps-bld-sum { margin-bottom: 24px; }
+.ps-bld-more[open] .ps-bld-sum span { text-decoration: none; }
+#bldCount { display: inline-block; }  /* so the count can pulse */
+
+/* PS3 (2026-12-30). Crafted interactions, from Lance's UI/UX tips and transitions lists. Everything here is
+   plain CSS plus the browser's own animation; nothing moves under prefers-reduced-motion.
+   1. Pill glide: one ring slides between HQ, PSW app and Family portal instead of each pill switching its own.
+   2. Icon crossfade with blur: the pause and play icons trade places instead of popping.
+   3. Button to progress: Reserve My Spot fills like a bar while it sends.
+   4. Pulse to confirm: a ticked system's box gives one small pulse (script below).
+   5. Origin-aware menu and booking window: both grow out of the button that opened them (script below). */
+.ps-screen-ctl { position: relative; }
+.ps-glide-ring { position: absolute; left: 0; top: 0; z-index: 2; border: 2px solid var(--ps-navy); border-radius: 100px; pointer-events: none; opacity: 0;
+  transition: transform .32s cubic-bezier(.3,.7,.2,1), width .32s cubic-bezier(.3,.7,.2,1), height .32s cubic-bezier(.3,.7,.2,1), opacity .2s ease; }
+.ps-glide .ps-glide-ring { opacity: 1; }
+.ps-glide .ps-screen-tab[aria-pressed="true"] { border-color: var(--ps-line); box-shadow: none; }
+.ps-screen-pause { position: relative; }
+.ps-screen-pause .ps-ic-play, .ps-screen-pause .ps-ic-pause, .ps-screen-pause.is-paused .ps-ic-play, .ps-screen-pause.is-paused .ps-ic-pause {
+  display: block; position: absolute; left: 50%; top: 50%; margin: -7px 0 0 -7px; transition: opacity .22s ease, filter .22s ease, transform .22s ease; }
+.ps-screen-pause .ps-ic-play, .ps-screen-pause.is-paused .ps-ic-pause { opacity: 0; filter: blur(3px); transform: scale(.6); }
+.ps-screen-pause .ps-ic-pause, .ps-screen-pause.is-paused .ps-ic-play { opacity: 1; filter: none; transform: none; }
+.mf-submit { position: relative; overflow: hidden; }
+.mf-submit.is-busy:disabled { background: var(--ps-gold); color: var(--ps-ink); cursor: progress; }
+.mf-submit.is-busy::before { content: ""; position: absolute; inset: 0; background: rgba(11, 31, 58, 0.16); transform: scaleX(0); transform-origin: left center;
+  animation: psFill 2.4s cubic-bezier(.1,.6,.3,1) forwards; }
+@keyframes psFill { to { transform: scaleX(.92); } }
+@media (prefers-reduced-motion: reduce) {
+  .ps-glide-ring, .ps-screen-pause .ps-ic-play, .ps-screen-pause .ps-ic-pause { transition: none; }
+  .ps-screen-pause .ps-ic-play, .ps-screen-pause.is-paused .ps-ic-pause { filter: none; transform: none; }
+  .mf-submit.is-busy::before { animation: none; transform: scaleX(.92); }
 }
 </style>
 <script type="application/ld+json">
@@ -679,7 +719,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
   <div class="ps-wrap ps-hero-in">
     <div class="ps-hero-copy">
       <p class="ps-eyebrow"><span class="ps-dot" aria-hidden="true"></span><span id="heroEyebrow">Live now · Mississauga, ON · Proximity Care Services</span></p>
-      <h1 class="ps-h1" id="heroTitle">Your agency runs itself. <em>While you sleep.</em></h1>
+      <h1 class="ps-h1" id="heroTitle">Visits, invoices and pay stubs that run themselves</h1>
       <p class="ps-hero-sub" id="heroSub">Done-for-you home care agency software. We build yours in 7 days.</p>
       <div class="ps-hero-ctas"><a class="ps-btn ps-btn-gold ps-btn-lg" href="#book" data-ps-book>Build My Systems Today</a></div>
       <p class="ps-guarantee"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg><span><strong>Build first · Pay after · Live in 7 days</strong>, or you owe us nothing</span></p>
@@ -714,7 +754,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
     <ul class="ps-facts">
       <li>Built in Canada</li>
       <li>Serving Ontario</li>
-      <li>No software platforms. No templates. No DIY.</li>
+      <li>Built for your agency, not a template you set up yourself</li>
       <li>Live on Proximity Care Services, Mississauga</li>
       <li>100% Remote Setup</li>
     </ul>
@@ -723,7 +763,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 <section class="ps-sec" id="reviews" aria-labelledby="reviewsTitle">
   <div class="ps-wrap ps-proof">
     <div class="ps-sec-head">
-      <h2 class="ps-h2" id="reviewsTitle">The operator we built this for, <em>and the people who know them</em></h2>
+      <h2 class="ps-h2" id="reviewsTitle">What people say about the agency this was built in</h2>
       <p class="ps-lead">Reviews of Proximity Care Services from its Google listing, 5.0 across 13 reviews, quoted as written. The agency runs on Proximity OS every day.</p>
     </div>
     <ul class="ps-reviews">
@@ -763,18 +803,13 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
         </figure>
       </li>
     </ul>
-    <div class="ps-stats">
-      <p class="ps-stat"><strong>7 days</strong><span>From call to live</span></p>
-      <p class="ps-stat"><strong>10</strong><span>Systems in the Full Build</span></p>
-      <p class="ps-stat"><strong>$0</strong><span>Due today</span></p>
-    </div>
   </div>
 </section>
 <section class="ps-pain-sec" id="problem" aria-labelledby="problemTitle">
   <div class="ps-wrap ps-pain">
     <div class="ps-sec-head">
-      <h2 class="ps-h2" id="problemTitle">You didn't start this agency <em>to waste your life on admin</em></h2>
-      <p class="ps-lead">You started it to take care of people. But here's what running a 5 to 20 PSW agency actually looks like right now.</p>
+      <h2 class="ps-h2" id="problemTitle">Where the week goes in a 5 to 20 PSW agency</h2>
+      <p class="ps-lead">You started your agency to take care of people. This is what fills the hours instead.</p>
     </div>
     <ul class="ps-pains">
       <li>
@@ -815,33 +850,8 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 <section class="ps-sec ps-pricing-sec" id="pricing" aria-labelledby="pricingTitle">
   <div class="ps-wrap ps-price">
     <div class="ps-sec-head">
-      <h2 class="ps-h2" id="pricingTitle">Pick what you need. <em>Pay after we deliver.</em></h2>
+      <h2 class="ps-h2" id="pricingTitle">Three plans, paid after your system is live</h2>
       <p class="ps-lead">We build first. You pay after. Live in 7 days or you owe us nothing. <strong>First month free on every plan.</strong></p>
-    </div>
-    <div class="ps-bld">
-      <div class="bld-chips-area">
-        <div class="bld-chips-controls">
-          <span class="bld-chip-count"><span id="bldCount">0</span> of 10 selected</span>
-          <button class="bld-chip-selall" id="bldSelAll" type="button">Select all 10</button>
-        </div>
-        <div class="bld-chips-grid" id="bldGrid"></div>
-      </div>
-      <div class="bld-compact-panel">
-        <div class="bld-cp-head"><div class="bld-cp-title">Your Build</div></div>
-        <div class="bld-cp-body">
-          <div class="bld-cp-empty" id="bldEmpty">Select systems to build your package</div>
-          <div id="bldActive" hidden>
-            <div class="bld-cp-row"><span>Package</span><b id="bldTierName"></b></div>
-            <div class="bld-cp-row bld-cp-big"><span>Setup</span><b id="bldSetupVal"></b></div>
-            <div class="bld-cp-rule"></div>
-            <div class="bld-cp-row"><span>Month 1</span><b class="bld-cp-free">Free</b></div>
-            <div class="bld-cp-row"><span>Due today</span><b id="bldTotalVal">$0</b></div>
-            <div class="bld-cp-note" id="bldSaveNote" aria-live="polite"></div>
-          </div>
-          <button class="bld-cp-btn" id="bldBookBtn" type="button" disabled>Reserve My Spot</button>
-          <button class="bld-cp-ghost" id="bldUnsure" type="button">Not sure what I need</button>
-        </div>
-      </div>
     </div>
     <div class="ps-plans">
       <article class="ps-plan">
@@ -891,6 +901,37 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
         <a class="ps-btn ps-btn-navy ps-plan-btn" href="#book" data-ps-book>Reserve My Spot</a>
       </article>
     </div>
+    <!-- PS4 (2026-12-30). Hick's law: the three plans come first; picking systems one by one is one tap away,
+         not a second decision stacked on top of them. Shown only with the script, like the builder it holds.
+         Closing it clears any picks, so a plan's Reserve My Spot never books systems the visitor cannot see. -->
+    <details class="ps-bld-more" id="bldMore">
+      <summary class="ps-bld-sum">Rather pick systems one by one? <span>Build your own package</span></summary>
+      <div class="ps-bld">
+        <div class="bld-chips-area">
+          <div class="bld-chips-controls">
+            <span class="bld-chip-count"><span id="bldCount">0</span> of 10 selected</span>
+            <button class="bld-chip-selall" id="bldSelAll" type="button">Select all 10</button>
+          </div>
+          <div class="bld-chips-grid" id="bldGrid"></div>
+        </div>
+        <div class="bld-compact-panel">
+          <div class="bld-cp-head"><div class="bld-cp-title">Your Build</div></div>
+          <div class="bld-cp-body">
+            <div class="bld-cp-empty" id="bldEmpty">Select systems to build your package</div>
+            <div id="bldActive" hidden>
+              <div class="bld-cp-row"><span>Package</span><b id="bldTierName"></b></div>
+              <div class="bld-cp-row bld-cp-big"><span>Setup</span><b id="bldSetupVal"></b></div>
+              <div class="bld-cp-rule"></div>
+              <div class="bld-cp-row"><span>Month 1</span><b class="bld-cp-free">Free</b></div>
+              <div class="bld-cp-row"><span>Due today</span><b id="bldTotalVal">$0</b></div>
+              <div class="bld-cp-note" id="bldSaveNote" aria-live="polite"></div>
+            </div>
+            <button class="bld-cp-btn" id="bldBookBtn" type="button" disabled>Reserve My Spot</button>
+            <button class="bld-cp-ghost" id="bldUnsure" type="button">Not sure what I need</button>
+          </div>
+        </div>
+      </div>
+    </details>
     <ul class="ps-gband">
       <li><span class="ps-gband-mark" aria-hidden="true">✓</span><span>We build first</span></li>
       <li><span class="ps-gband-mark" aria-hidden="true">✓</span><span>7-day guarantee, top two plans</span></li>
@@ -902,8 +943,8 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 <section class="ps-sys-sec" id="product" aria-labelledby="productTitle">
   <div class="ps-wrap">
     <div class="ps-sec-head">
-      <h2 class="ps-h2" id="productTitle">Everything you need. <em>Nothing you don't.</em></h2>
-      <p class="ps-lead"><strong>We build it. We install it. We hand it to you running.</strong> Three apps, one for each person who touches a visit.</p>
+      <h2 class="ps-h2" id="productTitle">One app each for your office, your caregivers and your families</h2>
+      <p class="ps-lead">We build it, install it and hand it to you running, with your branding and your people already in it.</p>
     </div>
     <div class="ps-apps">
       <figure class="ps-apps-photo ps-apps-photo-office"><img src="img/home/photo-office-phone-6d8dbe13.webp" width="724" height="483" alt="A woman smiling at her phone beside a laptop" loading="lazy" decoding="async"></figure>
@@ -918,8 +959,8 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 <section class="ps-sec ps-how-sec" id="how" aria-labelledby="howTitle">
   <div class="ps-wrap">
     <div class="ps-sec-head">
-      <h2 class="ps-h2" id="howTitle">From call to live in <em>7 days</em></h2>
-      <p class="ps-lead">No drawn-out timelines. No endless revisions. We build fast because we've built this system for our own agency, we know exactly what works.</p>
+      <h2 class="ps-h2" id="howTitle">From call to live in 7 days</h2>
+      <p class="ps-lead">It goes fast because this is the system we already run in our own agency, so we know what works before we start.</p>
     </div>
     <ol class="ps-steps">
       <li class="ps-step">
@@ -930,7 +971,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
       <li class="ps-step">
         <p class="ps-step-day">Day 2 to 3</p>
         <h3 class="ps-step-title">We Build</h3>
-        <p class="ps-step-body">Systems built from scratch. Your branding, your PSW names, your clients. Nothing generic. Everything customized.</p>
+        <p class="ps-step-body">We build it for your agency, with your branding, your PSW names and your clients already in it.</p>
       </li>
       <li class="ps-step">
         <p class="ps-step-day">Day 5 to 6</p>
@@ -948,7 +989,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 </section>
 <section class="ps-band-sec" id="showcase" aria-labelledby="showcaseTitle">
   <div class="ps-wrap ps-band">
-    <h2 class="ps-h2 ps-band-h2" id="showcaseTitle">See exactly what you're buying. <em>Before you book a call.</em></h2>
+    <h2 class="ps-h2 ps-band-h2" id="showcaseTitle">Try the three apps before you book a call</h2>
     <p class="ps-band-line">Walk through the HQ dashboard, PSW app, and family portal. The same system running a real Mississauga agency right now.</p>
     <a class="ps-btn ps-btn-gold ps-band-btn" href="product.html">Explore the product</a>
   </div>
@@ -956,7 +997,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 <section class="ps-sec ps-secure-sec" id="security" aria-labelledby="securityTitle">
   <div class="ps-wrap">
     <div class="ps-sec-head">
-      <h2 class="ps-h2" id="securityTitle">Built for the data <em>your license depends on</em></h2>
+      <h2 class="ps-h2" id="securityTitle">Built for the data your license depends on</h2>
       <p class="ps-lead">Home care runs on personal health information. Most small-agency tools treat that as an afterthought. We built Proximity Systems around it from day one.</p>
     </div>
     <ul class="ps-sec-cards">
@@ -982,10 +1023,10 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
       <figcaption><cite>Lance Salazar</cite><span>Owner · Proximity Care Services, Mississauga</span></figcaption>
     </figure>
     <div class="ps-founder-proof">
-      <h2 class="ps-founder-h2" id="founderTitle">Built by a PSW. Proven in our own agency.</h2>
+      <h2 class="ps-founder-h2" id="founderTitle">Built by a PSW and run every day in his own agency</h2>
       <dl class="ps-founder-figs">
         <div><dt>Hours in the field</dt><dd>15,000</dd></div>
-        <div><dt>Hours logged</dt><dd>1,200+</dd></div>
+        <div><dt>Hours logged</dt><dd>Thousands</dd></div>
         <div><dt>Admin staff</dt><dd>$0</dd></div>
       </dl>
     </div>
@@ -993,9 +1034,9 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 </section>
 <section class="ps-cta-sec" id="book" aria-labelledby="bookTitle">
   <div class="ps-wrap ps-cta">
-    <h2 class="ps-cta-h2" id="bookTitle">Stop running your agency like it's <em>1998</em></h2>
+    <h2 class="ps-cta-h2" id="bookTitle">Stop running your agency like it's 1998</h2>
     <div class="ps-cta-body">
-      <p class="ps-cta-line">Book a 20-minute call. We'll show you the exact system we install, what it would look like inside your agency, and what we'd charge to build it for you. <strong>No pressure. No obligation. No demo wizardry.</strong></p>
+      <p class="ps-cta-line">Book a 20-minute call. We'll show you the exact system we install, what it would look like inside your agency, and what we'd charge to build it for you. <strong>The call is free.</strong></p>
       <p class="ps-cta-offer">We build first. You pay after. Live in 7 days or you owe us nothing. That's the whole offer.</p>
       <ul class="ps-cta-list">
         <li><span class="ps-cta-mark" aria-hidden="true">✓</span>Build first</li>
@@ -1522,20 +1563,7 @@ var bookingAttempted = false;
     }).catch(function () { btn.disabled = false; btn.lastChild.textContent = 'Try it live'; cap.textContent = 'The live demo did not load. Try again.'; });
   });
 })();
-/* PSV2-16 section 3: the section headings arrive once (see the ps-reveal rules). Skipped under reduced motion or
-   without IntersectionObserver; any error leaves every heading shown. At the very bottom of the page the rest arrive. */
-(function(){try{
-  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
-  var hs=['reviewsTitle','problemTitle','pricingTitle','productTitle','howTitle','showcaseTitle','securityTitle','founderTitle','bookTitle']
-    .map(function(id){ return document.getElementById(id); }).filter(Boolean);
-  if(!hs.length) return;
-  function show(h){ h.classList.add('in'); }
-  var io=new IntersectionObserver(function(es){ es.forEach(function(e){ if(e.isIntersecting){ show(e.target); io.unobserve(e.target); } }); }, {rootMargin:'0px 0px -10% 0px'});
-  hs.forEach(function(h){ h.classList.add('ps-reveal'); io.observe(h); });
-  document.documentElement.classList.add('ps-rv');
-  function atEnd(){ if(window.innerHeight+window.scrollY >= document.documentElement.scrollHeight-2){ hs.forEach(show); window.removeEventListener('scroll', atEnd); } }
-  window.addEventListener('scroll', atEnd, {passive:true});
-}catch(e){ document.documentElement.classList.remove('ps-rv'); console.warn('heading reveal isolated:', e); }})();
+/* PS2 (2026-12-30): the scroll fade on section headings is gone; every heading is simply there. */
 
 //  INDEX INLINE CHATBOT (PSV2-11, copied with the listed changes)
 const IX_RAIL = 'https://proximity-agent-production.up.railway.app/chat';
@@ -1782,6 +1810,111 @@ document.addEventListener('keydown', function(e) {
     var first = f[0], last = f[f.length - 1];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+})();
+</script>
+<script>
+/* PS3 (2026-12-30). Pill glide, pulse to confirm, origin-aware menu and booking window, button to progress.
+   Each part stands alone and fails alone; without this script the page works exactly as before. */
+(function(){
+  var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function safe(f){ try { f(); } catch (e) { console.warn('PS3 isolated:', e); } }
+
+  // 1. Pill glide. One ring follows whichever screen pill is pressed, by click or by the auto rotation.
+  safe(function(){
+    var ctl = document.querySelector('.ps-screen-ctl'); if (!ctl) return;
+    var tabs = ctl.querySelectorAll('.ps-screen-tab'); if (!tabs.length) return;
+    var ring = document.createElement('span'); ring.className = 'ps-glide-ring'; ring.setAttribute('aria-hidden', 'true'); ctl.appendChild(ring);
+    function place(){
+      var on = ctl.querySelector('.ps-screen-tab[aria-pressed="true"]');
+      if (!on || !on.offsetWidth) { ctl.classList.remove('ps-glide'); return; }
+      ring.style.width = on.offsetWidth + 'px'; ring.style.height = on.offsetHeight + 'px';
+      ring.style.transform = 'translate(' + on.offsetLeft + 'px,' + on.offsetTop + 'px)';
+      ctl.classList.add('ps-glide');
+    }
+    new MutationObserver(place).observe(ctl, { subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'hidden'] });
+    window.addEventListener('resize', place);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
+    place();
+  });
+
+  // 2. Pulse to confirm. A system that becomes ticked gives its box one pulse, and the count beside it too.
+  safe(function(){
+    var grid = document.getElementById('bldGrid'); if (!grid || still || !Element.prototype.animate) return;
+    grid.addEventListener('click', function(e){
+      var row = e.target.closest('.bld-row'); if (!row) return;
+      setTimeout(function(){
+        if (!row.classList.contains('sel')) return;
+        var box = row.querySelector('.bld-row-box');
+        if (box) box.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(.3,.7,.2,1)' });
+        var n = document.getElementById('bldCount');
+        if (n) n.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' });
+      }, 0);
+    });
+  });
+
+  // 3. Origin-aware menu. On phones the menu grows from the Menu button, not from nowhere.
+  safe(function(){
+    var btn = document.getElementById('ps-menu-btn'), nav = document.getElementById('ps-nav');
+    if (!btn || !nav || still || !Element.prototype.animate) return;
+    btn.addEventListener('click', function(){
+      setTimeout(function(){
+        if (btn.getAttribute('aria-expanded') !== 'true' || !nav.offsetHeight) return;
+        var b = btn.getBoundingClientRect(), n = nav.getBoundingClientRect();
+        nav.style.transformOrigin = Math.round(b.left + b.width / 2 - n.left) + 'px 0';
+        nav.animate([{ opacity: 0, transform: 'scale(.96) translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }, 0);
+    });
+  });
+
+  // 4. Origin-aware booking window. On a computer it grows out of the button that opened it.
+  safe(function(){
+    var overlay = document.getElementById('bldModalOverlay'); if (!overlay) return;
+    var modal = overlay.querySelector('.bld-modal'); if (!modal) return;
+    var wide = window.matchMedia('(min-width: 769px)'), from = null;
+    document.addEventListener('click', function(e){
+      var t = e.target.closest && e.target.closest('[data-ps-book], #bldBookBtn, #bldUnsure');
+      if (!t) return; var r = t.getBoundingClientRect(); from = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, true);
+    new MutationObserver(function(){
+      if (!overlay.classList.contains('open') || still || !wide.matches || !from || !modal.animate) { from = null; return; }
+      modal.style.transition = 'none';
+      var m = modal.getBoundingClientRect();
+      var dx = from.x - (m.left + m.width / 2), dy = from.y - (m.top + m.height / 2);
+      var a = modal.animate([{ opacity: 0, transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.4)' }, { opacity: 1, transform: 'none' }],
+        { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      // the window's own slide comes back once this has run, so closing and phone widths behave as before
+      a.onfinish = a.oncancel = function(){ modal.style.transition = ''; };
+      from = null;
+    }).observe(overlay, { attributes: true, attributeFilter: ['class'] });
+  });
+
+  // 6a. Closing "Build your own package" clears the picks, so the booking never carries systems the visitor cannot see.
+  safe(function(){
+    var more = document.getElementById('bldMore'); if (!more) return;
+    more.addEventListener('toggle', function(){
+      if (more.open) return;
+      more.querySelectorAll('.bld-row.sel').forEach(function(r){ r.click(); });
+    });
+  });
+
+  // 6. Expand the same element. Opening "Build your own package" grows the builder out of that button.
+  safe(function(){
+    var more = document.getElementById('bldMore'); if (!more || still || !Element.prototype.animate) return;
+    var body = more.querySelector('.ps-bld'); if (!body) return;
+    more.addEventListener('toggle', function(){
+      if (!more.open) return;
+      body.style.transformOrigin = '50% 0';
+      body.animate([{ opacity: 0, transform: 'translateY(-8px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    });
+  });
+
+  // 5. Button to progress. While the booking sends, Reserve My Spot fills like a bar instead of only changing its words.
+  safe(function(){
+    var go = document.getElementById('mfSubmit'); if (!go) return;
+    new MutationObserver(function(){
+      go.classList.toggle('is-busy', go.disabled && /^Reserving/.test(go.textContent));
+    }).observe(go, { attributes: true, attributeFilter: ['disabled'], childList: true, characterData: true, subtree: true });
   });
 })();
 </script>

@@ -636,6 +636,9 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 .psr-step-lbl{padding:0 12px;border-left:1px solid var(--ps-line);border-right:1px solid var(--ps-line);font-size:var(--ps-fs-micro);line-height:44px;color:var(--ps-muted);}
 .psr-compare{display:flex;flex-direction:column;gap:12px;}
 .psr-card{padding:20px 24px;border:1px solid var(--ps-line);border-radius:12px;background:var(--ps-white);}
+/* PS1. The calculator says what its numbers are based on. */
+.psr-row:has(+ .psr-basis){border-bottom:0}
+.psr-basis{margin:12px 0 0;font-size:var(--ps-fs-small);line-height:1.5;color:var(--ps-muted);}
 .psr-head{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:var(--ps-fs-small);font-weight:500;color:var(--ps-ink);}
 .psr-dot{width:8px;height:8px;border-radius:50%;}
 .psr-dot-hand{background:var(--ps-ink);}
@@ -646,6 +649,15 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 .psr-val{margin-left:auto;color:var(--ps-navy);font-size:26px;font-weight:500;letter-spacing:-0.02em;white-space:nowrap;font-variant-numeric:tabular-nums lining-nums;}
 .psr-row-big .psr-val{font-size:32px;}
 @media (max-width:768px){.psr-shell{grid-template-columns:1fr;gap:32px;}}
+
+/* PS3 (2026-12-30). Button to progress: Reserve My Spot fills like a bar while it sends. The menu and the booking
+   window grow out of the button that opened them (script at the end of the page). */
+.mf-submit { position: relative; overflow: hidden; }
+.mf-submit.is-busy:disabled { background: var(--ps-gold); color: var(--ps-ink); cursor: progress; }
+.mf-submit.is-busy::before { content: ""; position: absolute; inset: 0; background: rgba(11, 31, 58, 0.16); transform: scaleX(0); transform-origin: left center;
+  animation: psFill 2.4s cubic-bezier(.1,.6,.3,1) forwards; }
+@keyframes psFill { to { transform: scaleX(.92); } }
+@media (prefers-reduced-motion: reduce) { .mf-submit.is-busy::before { animation: none; transform: scaleX(.92); } }
 </style>
 </head>
 <body>
@@ -685,7 +697,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 <section class="ps-sec psv-sec" id="portal-showcase" aria-labelledby="psvTitle">
   <div class="ps-wrap">
     <div class="ps-sec-head psv-head">
-      <h1 class="ps-h2" id="psvTitle">See exactly what you're buying. <em>Before you book a call.</em></h1>
+      <h1 class="ps-h2" id="psvTitle">The three apps you're buying, before you book a call</h1>
       <p class="ps-lead">The same three apps your office, your caregivers and your families use, at 8 a.m. on a Wednesday.</p>
     </div>
     <div class="psv-three"><figure class="psv-col"><div class="psv-phone"><span class="psv-keys" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="psv-screen"><div class="psv-bar8" aria-hidden="true"><span>8:00</span><span class="psv-ic"><svg viewBox="0 0 18 12" focusable="false"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" focusable="false"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.3-1.4C13.3 1.3 10.8.3 8 .3S2.7 1.3.7 3.2L2 4.6c1.6-1.5 3.7-2.4 6-2.4Z"/><path d="M8 5.6c1.4 0 2.6.5 3.6 1.4l1.3-1.4C11.6 4.4 9.9 3.7 8 3.7s-3.6.7-4.9 1.9L4.4 7c1-.9 2.2-1.4 3.6-1.4Z"/><path d="M8 9c.6 0 1.1.2 1.5.6L8 11.2 6.5 9.6C6.9 9.2 7.4 9 8 9Z"/></svg><svg viewBox="0 0 27 12" focusable="false"><rect x=".5" y=".5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="16" height="8" rx="2"/><path d="M24 4v4c.8-.3 1.4-1.1 1.4-2S24.8 4.3 24 4Z" opacity=".4"/></svg></span></div><i class="psv-island" aria-hidden="true"></i><img src="img/product/demo-hq-phone-1bbeacbe.webp" width="660" height="1240" alt="HQ, the office, in the live demo: one visit running and the next at 8:10 a.m." decoding="async"><div class="psv-homebar" aria-hidden="true"><i></i></div></div></div><figcaption><p class="psv-who"><i class="ps-c-hq" aria-hidden="true"></i>HQ</p><p class="psv-colline">One visit running, and the next at 8:10 a.m.</p></figcaption></figure><figure class="psv-col"><div class="psv-phone"><span class="psv-keys" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="psv-screen"><div class="psv-bar8" aria-hidden="true"><span>8:00</span><span class="psv-ic"><svg viewBox="0 0 18 12" focusable="false"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" focusable="false"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.3-1.4C13.3 1.3 10.8.3 8 .3S2.7 1.3.7 3.2L2 4.6c1.6-1.5 3.7-2.4 6-2.4Z"/><path d="M8 5.6c1.4 0 2.6.5 3.6 1.4l1.3-1.4C11.6 4.4 9.9 3.7 8 3.7s-3.6.7-4.9 1.9L4.4 7c1-.9 2.2-1.4 3.6-1.4Z"/><path d="M8 9c.6 0 1.1.2 1.5.6L8 11.2 6.5 9.6C6.9 9.2 7.4 9 8 9Z"/></svg><svg viewBox="0 0 27 12" focusable="false"><rect x=".5" y=".5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="16" height="8" rx="2"/><path d="M24 4v4c.8-.3 1.4-1.1 1.4-2S24.8 4.3 24 4Z" opacity=".4"/></svg></span></div><i class="psv-island" aria-hidden="true"></i><img src="img/product/demo-psw-phone-57e90d14.webp" width="660" height="1240" alt="The caregiver's app in the live demo: Amara's next visit in 10 minutes and the Sign In button" loading="lazy" decoding="async"><div class="psv-homebar" aria-hidden="true"><i></i></div></div></div><figcaption><p class="psv-who"><i class="ps-c-psw" aria-hidden="true"></i>PSW app</p><p class="psv-colline">Her next visit and one Sign In button.</p></figcaption></figure><figure class="psv-col"><div class="psv-phone"><span class="psv-keys" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="psv-screen psv-cream"><div class="psv-bar8" aria-hidden="true"><span>8:00</span><span class="psv-ic"><svg viewBox="0 0 18 12" focusable="false"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" focusable="false"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.3-1.4C13.3 1.3 10.8.3 8 .3S2.7 1.3.7 3.2L2 4.6c1.6-1.5 3.7-2.4 6-2.4Z"/><path d="M8 5.6c1.4 0 2.6.5 3.6 1.4l1.3-1.4C11.6 4.4 9.9 3.7 8 3.7s-3.6.7-4.9 1.9L4.4 7c1-.9 2.2-1.4 3.6-1.4Z"/><path d="M8 9c.6 0 1.1.2 1.5.6L8 11.2 6.5 9.6C6.9 9.2 7.4 9 8 9Z"/></svg><svg viewBox="0 0 27 12" focusable="false"><rect x=".5" y=".5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="16" height="8" rx="2"/><path d="M24 4v4c.8-.3 1.4-1.1 1.4-2S24.8 4.3 24 4Z" opacity=".4"/></svg></span></div><i class="psv-island" aria-hidden="true"></i><img src="img/product/demo-family-phone-89509636.webp" width="660" height="1240" alt="The family portal in the live demo: Amara arrives at 8:10 a.m., with a message and a call button" loading="lazy" decoding="async"><div class="psv-homebar" aria-hidden="true"><i></i></div></div></div><figcaption><p class="psv-who"><i class="ps-c-fam" aria-hidden="true"></i>Family portal</p><p class="psv-colline">When the caregiver arrives, and how to reach her.</p></figcaption></figure></div>
@@ -715,7 +727,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 <section class="ps-sec psr-sec" id="roi-calc" aria-labelledby="roiTitle">
   <div class="ps-wrap">
     <div class="ps-sec-head">
-      <h2 class="ps-h2" id="roiTitle">What are you spending <em>right now?</em></h2>
+      <h2 class="ps-h2" id="roiTitle">What doing it by hand costs you now</h2>
       <p class="ps-lead">This is the admin time and money your agency burns every month doing it by hand.</p>
     </div>
     <div class="psr-shell">
@@ -741,6 +753,7 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
           <p class="psr-row"><span class="psr-label">Hours wasted / mo</span><span class="psr-val" id="roiHrsOut">30 hrs</span></p>
           <p class="psr-row"><span class="psr-label">Monthly cost</span><span class="psr-val" id="roiCostOut">$1,200</span></p>
           <p class="psr-row psr-row-big"><span class="psr-label">Annual admin cost</span><span class="psr-val" id="roiAnnualOut">$14,400</span></p>
+          <p class="psr-basis">Worked out at 3 hours of admin per client a month, at $40 an hour.</p>
         </div>
         <div class="psr-card">
           <p class="psr-head"><span class="psr-dot psr-dot-build" aria-hidden="true"></span>The Full Build</p>
@@ -754,9 +767,9 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
 </section>
 <section class="ps-cta-sec" id="book" aria-labelledby="bookTitle">
   <div class="ps-wrap ps-cta">
-    <h2 class="ps-cta-h2" id="bookTitle">Stop running your agency like it's <em>1998</em></h2>
+    <h2 class="ps-cta-h2" id="bookTitle">Stop running your agency like it's 1998</h2>
     <div class="ps-cta-body">
-      <p class="ps-cta-line">Book a 20-minute call. We'll show you the exact system we install, what it would look like inside your agency, and what we'd charge to build it for you. <strong>No pressure. No obligation. No demo wizardry.</strong></p>
+      <p class="ps-cta-line">Book a 20-minute call. We'll show you the exact system we install, what it would look like inside your agency, and what we'd charge to build it for you. <strong>The call is free.</strong></p>
       <p class="ps-cta-offer">We build first. You pay after. Live in 7 days or you owe us nothing. That's the whole offer.</p>
       <ul class="ps-cta-list">
         <li><span class="ps-cta-mark" aria-hidden="true">✓</span>Build first</li>
@@ -1446,6 +1459,91 @@ document.addEventListener('keydown', function(e) {
   less.addEventListener('click', function () { CL = Math.max(5, CL - 5); draw(); });
   more.addEventListener('click', function () { CL = Math.min(50, CL + 5); draw(); });
   draw();
+})();
+</script>
+<script>
+/* PS3 (2026-12-30). Pill glide, pulse to confirm, origin-aware menu and booking window, button to progress.
+   Each part stands alone and fails alone; without this script the page works exactly as before. */
+(function(){
+  var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function safe(f){ try { f(); } catch (e) { console.warn('PS3 isolated:', e); } }
+
+  // 1. Pill glide. One ring follows whichever screen pill is pressed, by click or by the auto rotation.
+  safe(function(){
+    var ctl = document.querySelector('.ps-screen-ctl'); if (!ctl) return;
+    var tabs = ctl.querySelectorAll('.ps-screen-tab'); if (!tabs.length) return;
+    var ring = document.createElement('span'); ring.className = 'ps-glide-ring'; ring.setAttribute('aria-hidden', 'true'); ctl.appendChild(ring);
+    function place(){
+      var on = ctl.querySelector('.ps-screen-tab[aria-pressed="true"]');
+      if (!on || !on.offsetWidth) { ctl.classList.remove('ps-glide'); return; }
+      ring.style.width = on.offsetWidth + 'px'; ring.style.height = on.offsetHeight + 'px';
+      ring.style.transform = 'translate(' + on.offsetLeft + 'px,' + on.offsetTop + 'px)';
+      ctl.classList.add('ps-glide');
+    }
+    new MutationObserver(place).observe(ctl, { subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'hidden'] });
+    window.addEventListener('resize', place);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
+    place();
+  });
+
+  // 2. Pulse to confirm. A system that becomes ticked gives its box one pulse, and the count beside it too.
+  safe(function(){
+    var grid = document.getElementById('bldGrid'); if (!grid || still || !Element.prototype.animate) return;
+    grid.addEventListener('click', function(e){
+      var row = e.target.closest('.bld-row'); if (!row) return;
+      setTimeout(function(){
+        if (!row.classList.contains('sel')) return;
+        var box = row.querySelector('.bld-row-box');
+        if (box) box.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(.3,.7,.2,1)' });
+        var n = document.getElementById('bldCount');
+        if (n) n.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' });
+      }, 0);
+    });
+  });
+
+  // 3. Origin-aware menu. On phones the menu grows from the Menu button, not from nowhere.
+  safe(function(){
+    var btn = document.getElementById('ps-menu-btn'), nav = document.getElementById('ps-nav');
+    if (!btn || !nav || still || !Element.prototype.animate) return;
+    btn.addEventListener('click', function(){
+      setTimeout(function(){
+        if (btn.getAttribute('aria-expanded') !== 'true' || !nav.offsetHeight) return;
+        var b = btn.getBoundingClientRect(), n = nav.getBoundingClientRect();
+        nav.style.transformOrigin = Math.round(b.left + b.width / 2 - n.left) + 'px 0';
+        nav.animate([{ opacity: 0, transform: 'scale(.96) translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }, 0);
+    });
+  });
+
+  // 4. Origin-aware booking window. On a computer it grows out of the button that opened it.
+  safe(function(){
+    var overlay = document.getElementById('bldModalOverlay'); if (!overlay) return;
+    var modal = overlay.querySelector('.bld-modal'); if (!modal) return;
+    var wide = window.matchMedia('(min-width: 769px)'), from = null;
+    document.addEventListener('click', function(e){
+      var t = e.target.closest && e.target.closest('[data-ps-book], #bldBookBtn, #bldUnsure');
+      if (!t) return; var r = t.getBoundingClientRect(); from = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, true);
+    new MutationObserver(function(){
+      if (!overlay.classList.contains('open') || still || !wide.matches || !from || !modal.animate) { from = null; return; }
+      modal.style.transition = 'none';
+      var m = modal.getBoundingClientRect();
+      var dx = from.x - (m.left + m.width / 2), dy = from.y - (m.top + m.height / 2);
+      var a = modal.animate([{ opacity: 0, transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.4)' }, { opacity: 1, transform: 'none' }],
+        { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      // the window's own slide comes back once this has run, so closing and phone widths behave as before
+      a.onfinish = a.oncancel = function(){ modal.style.transition = ''; };
+      from = null;
+    }).observe(overlay, { attributes: true, attributeFilter: ['class'] });
+  });
+
+  // 5. Button to progress. While the booking sends, Reserve My Spot fills like a bar instead of only changing its words.
+  safe(function(){
+    var go = document.getElementById('mfSubmit'); if (!go) return;
+    new MutationObserver(function(){
+      go.classList.toggle('is-busy', go.disabled && /^Reserving/.test(go.textContent));
+    }).observe(go, { attributes: true, attributeFilter: ['disabled'], childList: true, characterData: true, subtree: true });
+  });
 })();
 </script>
 </body>
