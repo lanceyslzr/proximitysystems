@@ -680,6 +680,40 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
   }
 }
 </script>
+<style>
+/* PS-HERO2 (2027-01-01): the caregiver photo between two phones (Lance's reference layout), and the walk bar under the phone. */
+.ps-phone-side { display: none; }
+.ps-hero-photo { display: block; position: relative; width: 100%; max-width: 440px; margin: 0 auto -130px; aspect-ratio: 6 / 5; overflow: hidden; border-radius: 12px; background: var(--ps-line); }
+.ps-hero-photo img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 60% 10%; }
+.ps-phone-stage { display: flex; flex-direction: column; align-items: center; margin-right: 0; }
+.ps-phone-stage .ps-phone-main { z-index: 1; }
+.ps-walk { display: flex; gap: 6px; justify-content: center; min-height: 3px; margin-top: 4px; }
+#psShots .ps-walk + .ps-phone-cap { margin-top: -8px; }
+.ps-walk i { width: 26px; height: 3px; border-radius: 2px; background: var(--ps-line); overflow: hidden; position: relative; }
+.ps-walk i.is-done { background: var(--ps-navy); }
+.ps-walk i.is-on::after { content: ""; position: absolute; inset: 0; background: var(--ps-navy); transform-origin: 0 50%; animation: psStep 3s linear forwards; }
+#psShots.is-paused .ps-walk i.is-on::after { animation: none; transform: none; }
+@keyframes psStep { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.ps-shot { transition: opacity 0.5s ease, transform 0.5s ease; transform: translateY(6px); }
+.ps-shot.is-on { transform: none; }
+@media (min-width: 1200px) {
+  .ps-phone-stage { display: block; position: relative; width: 476px; height: 490px; margin: 0; }
+  .ps-hero-photo { position: absolute; left: 108px; top: 0; width: 282px; height: 470px; max-width: none; margin: 0; aspect-ratio: auto; }
+  .ps-hero-photo img { object-position: 57% 30%; }
+  .ps-phone-stage .ps-phone-main { position: absolute; left: 0; bottom: 0; z-index: 2; --k: 0.76; }
+  .ps-phone-side { display: block; position: absolute; right: 0; top: 50px; z-index: 1; --k: 0.58; }
+  .ps-hero-media { justify-content: flex-start; }
+}
+@media (min-width: 1400px) {
+  .ps-phone-stage { width: 580px; height: 560px; margin: 0; }
+  .ps-hero-photo { left: 130px; width: 324px; height: 540px; }
+  .ps-phone-stage .ps-phone-main { --k: 0.86; }
+  .ps-phone-side { top: 56px; --k: 0.66; }
+}
+#psShots:has(.ps-live:not([hidden])) .ps-walk { visibility: hidden; }
+@media (max-width: 600px) { .ps-hero-photo { margin-bottom: -110px; } }
+@media (prefers-reduced-motion: reduce) { .ps-shot { transition: none; transform: none; } .ps-walk i.is-on::after { animation: none; transform: none; } }
+</style>
 </head>
 <body>
 <a class="ps-skip" href="#main">Skip to content</a>
@@ -725,18 +759,46 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
       <p class="ps-guarantee"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg><span><strong>Build first · Pay after</strong></span></p>
     </div>
     <div class="ps-hero-media">
-      <figure class="ps-phone-fig" id="psShots">
-        <div class="ps-phone-stage"><figure class="ps-hero-photo"><img src="img/home/photo-caregiver-chair-172e1f15.webp" width="600" height="896" alt="A caregiver in scrubs checking her phone in a client's living room" decoding="async"></figure>
-        <div class="ps-phone"><span class="ps-phone-keys" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="ps-phone-screen">
+      <figure class="ps-phone-fig" id="psShots" aria-label="Screens from the demo agency's portals">
+        <!-- PS-HERO2 (2027-01-01): a caregiver photo Lance supplied, between two phones. The front phone walks through each portal's screens, then the next
+             portal; the phone behind shows the portal after it. Every screen is a capture of the demo agency's real portals. -->
+        <div class="ps-phone-stage"><figure class="ps-hero-photo"><img src="img/home/photo-caregiver-coffee-bb9dff0e.webp" width="960" height="728" alt="A caregiver in scrubs reading her phone, a coffee in her other hand" decoding="async"></figure>
+        <div class="ps-phone ps-phone-main"><span class="ps-phone-keys" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="ps-phone-screen">
         <div class="ps-phone-bar" aria-hidden="true"><span>8:00</span><span class="ps-phone-ic"><svg viewBox="0 0 18 12" aria-hidden="true" focusable="false"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" aria-hidden="true" focusable="false"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.3-1.4C13.3 1.3 10.8.3 8 .3S2.7 1.3.7 3.2L2 4.6c1.6-1.5 3.7-2.4 6-2.4Z"/><path d="M8 5.6c1.4 0 2.6.5 3.6 1.4l1.3-1.4C11.6 4.4 9.9 3.7 8 3.7s-3.6.7-4.9 1.9L4.4 7c1-.9 2.2-1.4 3.6-1.4Z"/><path d="M8 9c.6 0 1.1.2 1.5.6L8 11.2 6.5 9.6C6.9 9.2 7.4 9 8 9Z"/></svg><svg viewBox="0 0 27 12" aria-hidden="true" focusable="false"><rect x=".5" y=".5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="16" height="8" rx="2"/><path d="M24 4v4c.8-.3 1.4-1.1 1.4-2S24.8 4.3 24 4Z" opacity=".4"/></svg></span></div><i class="ps-phone-island" aria-hidden="true"></i>
         <div class="ps-shots">
-          <img class="ps-shot is-on" src="img/home/screen-hq-c3dbee99.webp" width="512" height="1001" alt="HQ Today screen, from the demo agency" fetchpriority="high" decoding="async">
-          <img class="ps-shot" src="img/home/screen-psw-54518aea.webp" width="512" height="1001" alt="PSW app home screen with her next visit and today's route map, from the demo agency" aria-hidden="true" decoding="async">
-          <img class="ps-shot" src="img/home/screen-fam-c59e4a0e.webp" width="512" height="1001" alt="Family portal home with the caregiver's arrival and the live map, from the demo agency" aria-hidden="true" decoding="async">
+          <img class="ps-shot is-on" src="img/home/screen-hq-c3dbee99.webp" width="512" height="1001" data-portal="hq" data-step="0" data-name="Today" alt="HQ Today screen, from the demo agency" fetchpriority="high" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-hq-schedule-db7454d5.webp" width="512" height="1001" data-portal="hq" data-step="1" data-name="Schedule" alt="HQ Schedule screen with the week's shifts, from the demo agency" aria-hidden="true" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-hq-clients-bfd85283.webp" width="512" height="1001" data-portal="hq" data-step="2" data-name="Clients" alt="HQ Clients screen, from the demo agency" aria-hidden="true" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-hq-messages-196871c2.webp" width="512" height="1001" data-portal="hq" data-step="3" data-name="Messages" alt="HQ Messages screen with a caregiver's question waiting for a reply, from the demo agency" aria-hidden="true" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-psw-54518aea.webp" width="512" height="1001" data-portal="psw" data-step="0" data-name="Home" alt="PSW app home screen with her next visit and today's route map, from the demo agency" aria-hidden="true" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-psw-schedule-419e155e.webp" width="512" height="1001" data-portal="psw" data-step="1" data-name="Schedule" alt="PSW app schedule with today's visit and the week's hours, from the demo agency" aria-hidden="true" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-psw-pay-112a196a.webp" width="512" height="1001" data-portal="psw" data-step="2" data-name="My pay" alt="PSW app My pay screen with this pay period's visits, from the demo agency" aria-hidden="true" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-fam-c59e4a0e.webp" width="512" height="1001" data-portal="family" data-step="0" data-name="Home" alt="Family portal home with the caregiver's arrival and the live map, from the demo agency" aria-hidden="true" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-fam-visits-0fc2e10c.webp" width="512" height="1001" data-portal="family" data-step="1" data-name="Visits" alt="Family portal Visits screen with the coming visits, from the demo agency" aria-hidden="true" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-fam-care-ce4a7a11.webp" width="512" height="1001" data-portal="family" data-step="2" data-name="Care plan" alt="Family portal Care Plan screen, from the demo agency" aria-hidden="true" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-fam-ask-136e50fc.webp" width="512" height="1001" data-portal="family" data-step="3" data-name="Ask" alt="Family portal Ask screen, questions about a parent's care answered from the visit notes, from the demo agency" aria-hidden="true" decoding="async">
           <iframe class="ps-live" id="psLive" title="Live demo" hidden></iframe>
         </div><div class="ps-phone-home" aria-hidden="true"><i></i></div>
         </div></div>
+        <div class="ps-phone ps-phone-side" aria-hidden="true"><span class="ps-phone-keys" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div class="ps-phone-screen">
+        <div class="ps-phone-bar" aria-hidden="true"><span>8:00</span><span class="ps-phone-ic"><svg viewBox="0 0 18 12" aria-hidden="true" focusable="false"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" aria-hidden="true" focusable="false"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.3-1.4C13.3 1.3 10.8.3 8 .3S2.7 1.3.7 3.2L2 4.6c1.6-1.5 3.7-2.4 6-2.4Z"/><path d="M8 5.6c1.4 0 2.6.5 3.6 1.4l1.3-1.4C11.6 4.4 9.9 3.7 8 3.7s-3.6.7-4.9 1.9L4.4 7c1-.9 2.2-1.4 3.6-1.4Z"/><path d="M8 9c.6 0 1.1.2 1.5.6L8 11.2 6.5 9.6C6.9 9.2 7.4 9 8 9Z"/></svg><svg viewBox="0 0 27 12" aria-hidden="true" focusable="false"><rect x=".5" y=".5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="16" height="8" rx="2"/><path d="M24 4v4c.8-.3 1.4-1.1 1.4-2S24.8 4.3 24 4Z" opacity=".4"/></svg></span></div><i class="ps-phone-island" aria-hidden="true"></i>
+        <div class="ps-shots">
+          <img class="ps-shot" data-src="img/home/screen-hq-c3dbee99.webp" width="512" height="1001" data-portal="hq" data-step="0" data-name="Today" alt="" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-hq-schedule-db7454d5.webp" width="512" height="1001" data-portal="hq" data-step="1" data-name="Schedule" alt="" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-hq-clients-bfd85283.webp" width="512" height="1001" data-portal="hq" data-step="2" data-name="Clients" alt="" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-hq-messages-196871c2.webp" width="512" height="1001" data-portal="hq" data-step="3" data-name="Messages" alt="" decoding="async">
+          <img class="ps-shot is-on" src="img/home/screen-psw-54518aea.webp" width="512" height="1001" data-portal="psw" data-step="0" data-name="Home" alt="" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-psw-schedule-419e155e.webp" width="512" height="1001" data-portal="psw" data-step="1" data-name="Schedule" alt="" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-psw-pay-112a196a.webp" width="512" height="1001" data-portal="psw" data-step="2" data-name="My pay" alt="" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-fam-c59e4a0e.webp" width="512" height="1001" data-portal="family" data-step="0" data-name="Home" alt="" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-fam-visits-0fc2e10c.webp" width="512" height="1001" data-portal="family" data-step="1" data-name="Visits" alt="" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-fam-care-ce4a7a11.webp" width="512" height="1001" data-portal="family" data-step="2" data-name="Care plan" alt="" decoding="async">
+          <img class="ps-shot" data-src="img/home/screen-fam-ask-136e50fc.webp" width="512" height="1001" data-portal="family" data-step="3" data-name="Ask" alt="" decoding="async">
+        </div><div class="ps-phone-home"><i></i></div>
+        </div></div>
         </div>
+        <div class="ps-walk" id="psSteps" aria-hidden="true"></div>
+        <p class="ps-phone-cap" id="psShotCap">For you and your office: Today</p>
         <div class="ps-screen-ctl" role="group" aria-label="Choose a screen">
           <button class="ps-screen-tab" type="button" aria-pressed="true" data-cap="For you and your office"><i class="ps-c-hq" aria-hidden="true"></i>HQ</button>
           <button class="ps-screen-tab" type="button" aria-pressed="false" data-cap="For your caregivers"><i class="ps-c-psw" aria-hidden="true"></i>PSW app</button>
@@ -744,7 +806,6 @@ body:has(.ps-hdr.is-open) .ix-bubble, body:has(.bld-modal-overlay.open) .ix-bubb
           <button class="ps-live-btn" type="button" id="psLiveBtn"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M4 2l10 6-10 6z" fill="currentColor"/></svg>Try it live</button>
           <button class="ps-screen-pause" id="psShotPause" type="button" aria-label="Pause the screens"><svg class="ps-ic-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><rect x="3" y="2" width="3.5" height="12" fill="currentColor"/><rect x="9.5" y="2" width="3.5" height="12" fill="currentColor"/></svg><svg class="ps-ic-play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 2l10 6-10 6z" fill="currentColor"/></svg></button>
         </div>
-        <figcaption class="ps-phone-cap" id="psShotCap">For you and your office</figcaption>
       </figure>
     </div>
   </div>
@@ -1512,21 +1573,54 @@ var bookingAttempted = false;
   }, 90000);
 })();
 
-/* The hero screens: one at a time, every 4 seconds. Choosing a screen or the pause button stops the turning (WCAG
-   2.2.2); reduced motion never starts it. */
+/* PS-HERO2 (2027-01-01). The hero walks through each portal's screens, 3 seconds each, then moves to the next portal; the
+   portal buttons and the steps under the phone follow. The phone behind shows the portal after the front one, at the same
+   step. Choosing a portal or the pause button stops the walk (WCAG 2.2.2); reduced motion never starts it. */
 (function () {
-  var fig = document.getElementById('psShots'), cap = document.getElementById('psShotCap'), pause = document.getElementById('psShotPause');
+  var fig = document.getElementById('psShots'), cap = document.getElementById('psShotCap'), pause = document.getElementById('psShotPause'), steps = document.getElementById('psSteps');
   if (!fig || !cap || !pause) return;
-  var shots = fig.querySelectorAll('.ps-shot'), tabs = fig.querySelectorAll('.ps-screen-tab'), at = 0, timer = null;
-  function show(i) {
-    at = i;
-    for (var k = 0; k < shots.length; k++) { shots[k].classList.toggle('is-on', k === i); shots[k].setAttribute('aria-hidden', k === i ? 'false' : 'true'); tabs[k].setAttribute('aria-pressed', k === i ? 'true' : 'false'); }
-    cap.textContent = tabs[i].getAttribute('data-cap');
+  var main = fig.querySelector('.ps-phone-main'), side = fig.querySelector('.ps-phone-side');
+  var tabs = fig.querySelectorAll('.ps-screen-tab'), names = ['hq', 'psw', 'family'], p = 0, st = 0, timer = null;
+  function list(phone, portal) { return phone ? phone.querySelectorAll('.ps-shot[data-portal="' + portal + '"]') : []; }
+  function light(phone, portal, step, speak) {
+    if (!phone) return;
+    var all = phone.querySelectorAll('.ps-shot');
+    for (var k = 0; k < all.length; k++) {
+      var on = all[k].getAttribute('data-portal') === portal && +all[k].getAttribute('data-step') === step;
+      all[k].classList.toggle('is-on', on);
+      if (speak) all[k].setAttribute('aria-hidden', on ? 'false' : 'true');
+    }
   }
-  function stop() { if (timer) { clearInterval(timer); timer = null; } pause.classList.add('is-paused'); pause.setAttribute('aria-label', 'Play the screens'); }
-  function play() { if (timer) clearInterval(timer); timer = setInterval(function () { show((at + 1) % shots.length); }, 4000); pause.classList.remove('is-paused'); pause.setAttribute('aria-label', 'Pause the screens'); }
-  for (var k = 0; k < tabs.length; k++) (function (i) { tabs[i].addEventListener('click', function () { show(i); stop(); }); })(k);
+  function show(pi, si) {
+    p = pi; st = si;
+    var here = list(main, names[p]), n = here.length;
+    light(main, names[p], st, true);
+    var q = (p + 1) % names.length, there = list(side, names[q]), sj = there.length ? st % there.length : 0;
+    if (!side || ready(there[sj])) light(side, names[q], sj, false);
+    for (var k = 0; k < tabs.length; k++) { var want = k === p ? 'true' : 'false'; if (tabs[k].getAttribute('aria-pressed') !== want) tabs[k].setAttribute('aria-pressed', want); }
+    var live = document.getElementById('psLive');
+    cap.textContent = tabs[p].getAttribute('data-cap') + (live && !live.hidden ? '' : ': ' + (here[st] ? here[st].getAttribute('data-name') : ''));
+    if (steps) {
+      var html = ''; for (var k = 0; k < n; k++) html += '<i class="' + (k < st ? 'is-done' : k === st ? 'is-on' : '') + '"></i>';
+      steps.innerHTML = html;
+    }
+  }
+  // The screens after the first load once the page has; the walk moves on only to a screen that has loaded (a slow line never
+  // fades to a blank phone), and the phone behind shows a screen only when it has loaded too.
+  function fill() { var d = fig.querySelectorAll('img[data-src]'); for (var k = 0; k < d.length; k++) { d[k].src = d[k].getAttribute('data-src'); d[k].removeAttribute('data-src'); } }
+  if (document.readyState === 'complete') fill(); else window.addEventListener('load', fill);
+  function ready(img) { return img && !img.hasAttribute('data-src') && img.complete && img.naturalWidth > 0; }
+  function next() {
+    var n = list(main, names[p]).length, pi = st + 1 < n ? p : (p + 1) % names.length, si = st + 1 < n ? st + 1 : 0;
+    if (ready(list(main, names[pi])[si])) show(pi, si);
+  }
+  function stop() { if (timer) { clearInterval(timer); timer = null; } pause.classList.add('is-paused'); pause.setAttribute('aria-label', 'Play the screens'); fig.classList.add('is-paused'); }
+  function play() { if (timer) clearInterval(timer); timer = setInterval(next, 3000); pause.classList.remove('is-paused'); pause.setAttribute('aria-label', 'Pause the screens'); fig.classList.remove('is-paused'); show(p, st); }
+  for (var k = 0; k < tabs.length; k++) (function (i) { tabs[i].addEventListener('click', function () { fill(); show(i, 0); stop(); }); })(k);
   pause.addEventListener('click', function () { if (timer) stop(); else play(); });
+  var liveBtn = document.getElementById('psLiveBtn');
+  if (liveBtn) liveBtn.addEventListener('click', function () { cap.textContent = tabs[p].getAttribute('data-cap'); });
+  show(0, 0);
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) stop(); else play();
 })();
 /* PSV2-17 step 5b: Try it live. The pill stops the turning (through the pause button, as a visitor would), then loads
